@@ -10,7 +10,7 @@ env:
   ZIG: 0.17.1
 
 jobs:
-  test:
+  pack:
     strategy:
       matrix:
         include:
@@ -55,7 +55,7 @@ jobs:
           path: colibri-${{ matrix.name }}.*
 
   publish:
-    needs: test
+    needs: pack
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

@@ -220,6 +220,7 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Catching errors, programs in several files, folders
 - [x] Colors in VS Code
 - [ ] Ready-to-use downloads, without Rust or Zig to install
+- [ ] Packages: install and `import` what others made
 - [ ] Loops that use every core of the processor
 - [ ] A page to try it in the browser
 - [ ] Network

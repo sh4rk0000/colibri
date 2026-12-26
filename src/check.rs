@@ -128,7 +128,7 @@ fn closest<'a>(name: &str, options: impl Iterator<Item = &'a str>) -> Option<Str
 pub const BUILTINS: &[&str] = &[
     "print", "write", "ask", "number", "text", "is_number", "round", "floor", "ceil", "abs", "min", "max", "sum", "sqrt", "sin", "cos",
     "tan", "asin", "acos", "atan", "atan2", "exp", "log", "log10", "random", "pick", "wait", "time", "date", "args", "quit", "len",
-    "read_file", "write_file", "append_file", "file_exists", "delete_file",
+    "read_file", "write_file", "append_file", "file_exists", "delete_file", "list_files", "make_folder", "folder_exists", "color", "clear", "fail",
 ];
 const OTHER_NAMES: &[(&str, &str)] = &[
     ("str", "use text(...)"),
@@ -143,6 +143,11 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("open", "use read_file(...) or write_file(...)"),
     ("exit", "use quit()"),
     ("sorted", "use list.sort()"),
+    ("raise", "use fail(\"what went wrong\")"),
+    ("throw", "use fail(\"what went wrong\")"),
+    ("error", "use fail(\"what went wrong\")"),
+    ("mkdir", "use make_folder(...)"),
+    ("listdir", "use list_files(...)"),
     ("randint", "use random(1, 6)"),
     ("length", "use len(...)"),
     ("size", "use len(...)"),
@@ -195,6 +200,10 @@ fn collect(body: &[Stmt], names: &mut HashSet<String>, globals: &mut HashSet<Str
     for s in body {
         match &s.kind {
             Do::If(_, a, b) => {
+                collect(a, names, globals, ret);
+                collect(b, names, globals, ret);
+            }
+            Do::Try(a, _, b) => {
                 collect(a, names, globals, ret);
                 collect(b, names, globals, ret);
             }
@@ -274,7 +283,7 @@ pub fn check(prog: Program) -> Res<Checker> {
         c.finish()?;
         return Ok(c);
     }
-    err(Pos { line: 1, col: 1 }, "this program is too complicated for me to understand its types")
+    err(Pos { line: 1, col: 1, file: 0 }, "this program is too complicated for me to understand its types")
 }
 
 impl Checker {
@@ -509,7 +518,7 @@ impl Checker {
         let mut globals = HashSet::new();
         collect(&prog.main, &mut declared, &mut globals, &mut false);
         self.main_declared = declared.clone();
-        self.new_inst(Code::Main, None, vec![], None, Pos { line: 1, col: 1 });
+        self.new_inst(Code::Main, None, vec![], None, Pos { line: 1, col: 1, file: 0 });
         let mut cx = Ctx {
             inst: 0,
             key: "main".into(),
@@ -936,21 +945,9 @@ impl Checker {
             Do::For(names, e, b) => {
                 let types = self.loop_types(cx, names.len(), e)?;
                 let before = cx.assigned.clone();
-                let mut saved = vec![];
-                for ((n, id), t) in names.iter().zip(types) {
-                    saved.push((n, cx.names.get(n).copied()));
-                    let i = self.local(cx, n, true);
-                    self.insts[cx.inst].vars.insert(*id, VarRef::Local(i));
-                    let ty = self.insts[cx.inst].locals[i].ty.clone();
-                    self.give(&ty, &t, e.at);
-                }
+                let saved = self.enter(cx, names, types, e.at);
                 self.looped(cx, b)?;
-                for (n, old) in saved.into_iter().rev() {
-                    match old {
-                        Some(i) => cx.names.insert(n.clone(), i),
-                        None => cx.names.remove(n),
-                    };
-                }
+                self.leave(cx, names, saved);
                 cx.assigned = before;
             }
             Do::Return(v) => {
@@ -984,8 +981,39 @@ impl Checker {
             }
             Do::Global(_) if cx.inst == 0 => return err_hint(s.at, "`global` is only for functions", "you can remove this line"),
             Do::Global(_) => {}
+            Do::Try(a, name, b) => {
+                let before = cx.assigned.clone();
+                self.block(cx, a)?;
+                // the try can stop anywhere: the catch only knows what was there before
+                let after = std::mem::replace(&mut cx.assigned, before);
+                let names: Vec<(String, u32)> = name.iter().cloned().collect();
+                let saved = self.enter(cx, &names, vec![Ty::Text], s.at);
+                self.block(cx, b)?;
+                self.leave(cx, &names, saved);
+                cx.assigned = join(after, cx.assigned.take());
+            }
         }
         Ok(())
+    }
+    /// Names that only live inside a loop (or a catch). `leave` gives back what they were before.
+    fn enter(&mut self, cx: &mut Ctx, names: &[(String, u32)], types: Vec<Ty>, at: Pos) -> Vec<Option<usize>> {
+        let mut saved = vec![];
+        for ((n, id), t) in names.iter().zip(types) {
+            saved.push(cx.names.get(n).copied());
+            let i = self.local(cx, n, true);
+            self.insts[cx.inst].vars.insert(*id, VarRef::Local(i));
+            let ty = self.insts[cx.inst].locals[i].ty.clone();
+            self.give(&ty, &t, at);
+        }
+        saved
+    }
+    fn leave(&mut self, cx: &mut Ctx, names: &[(String, u32)], saved: Vec<Option<usize>>) {
+        for ((n, _), old) in names.iter().zip(saved).rev() {
+            match old {
+                Some(i) => cx.names.insert(n.clone(), i),
+                None => cx.names.remove(n),
+            };
+        }
     }
     fn loop_types(&mut self, cx: &mut Ctx, n: usize, e: &Expr) -> Res<Vec<Ty>> {
         if let Kind::Range(a, b, step) = &e.kind {
@@ -1125,6 +1153,31 @@ impl Checker {
                     self.item(&item, &t, i.at)?;
                 }
                 Ty::List(Box::new(item))
+            }
+            Kind::Each(v, names, list, test) => {
+                let types = self.loop_types(cx, names.len(), list)?;
+                let before = cx.assigned.clone();
+                let saved = self.enter(cx, names, types, list.at);
+                if let Some(t) = test {
+                    self.condition(cx, t)?;
+                }
+                let item = self.var(format!("{}#{}", cx.key, e.id));
+                let t = self.expr(cx, v)?;
+                self.item(&item, &t, v.at)?;
+                self.leave(cx, names, saved);
+                cx.assigned = before;
+                Ty::List(Box::new(item))
+            }
+            Kind::Pick(test, a, b) => {
+                self.condition(cx, test)?;
+                let r = self.var(format!("{}#{}", cx.key, e.id));
+                let x = self.expr(cx, a)?;
+                self.give(&r, &x, a.at);
+                let y = self.expr(cx, b)?;
+                if !self.give(&r, &y, b.at) {
+                    return err(b.at, format!("both sides must be the same kind: here {}, there {}", self.describe(&x), self.describe(&y)));
+                }
+                r
             }
             Kind::Map(items) => {
                 let k = self.var(format!("{}#{}k", cx.key, e.id));
@@ -1480,12 +1533,31 @@ impl Checker {
                     Some(x) => return err(at(0), format!("{} has no length", self.describe(&x))),
                 }
             }
-            "read_file" | "file_exists" | "delete_file" => {
+            "clear" => {
+                count(0, 0)?;
+                None
+            }
+            "fail" => {
+                count(1, 1)?;
+                cx.assigned = None;
+                None
+            }
+            "color" => {
+                count(2, 2)?;
+                self.want(&t[1], Ty::Text, at(1))?;
+                Some(Ty::Text)
+            }
+            "list_files" => {
+                count(1, 1)?;
+                self.want(&t[0], Ty::Text, at(0))?;
+                Some(Ty::List(Box::new(Ty::Text)))
+            }
+            "read_file" | "file_exists" | "delete_file" | "make_folder" | "folder_exists" => {
                 count(1, 1)?;
                 self.want(&t[0], Ty::Text, at(0))?;
                 match n {
                     "read_file" => Some(Ty::Text),
-                    "file_exists" => Some(Ty::Bool),
+                    "file_exists" | "folder_exists" => Some(Ty::Bool),
                     _ => None,
                 }
             }

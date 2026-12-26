@@ -75,6 +75,8 @@ while x > 0
 
 `repeat` tout seul répète sans fin, jusqu'à un `break`. Ce qui est « dedans » est décalé de 4 espaces.
 
+En une ligne : `word = "big" if x > 10 else "small"`.
+
 ## Les listes
 
 La première place est la **0**. `-1` est la dernière.
@@ -91,6 +93,8 @@ for x in l
 for i, x in l                  # la place et la valeur
     print(i, x)
 zeros = [0] * 100
+doubles = [x * 2 for x in l]           # une nouvelle liste à partir d'une autre
+small = [x for x in l if x < 5]        # n'en garder que certains
 ```
 
 | | |
@@ -188,6 +192,27 @@ print(players[0].name)
 
 Dans la thing, on utilise directement `life`. `self` désigne la thing entière, par exemple pour la mettre dans une liste.
 
+## Quand ça se passe mal
+
+```python coli
+try
+    age = number(ask("Your age? "))
+    print("In 10 years: {age + 10}")
+catch error
+    print("Sorry: {error}")
+
+func pay(money, price)
+    if price > money
+        fail("not enough money")
+    return money - price
+```
+
+Quand une ligne du `try` échoue, le programme saute au `catch`. `fail(...)` crée ta propre erreur. Sans `try`, une erreur arrête le programme avec un message clair.
+
+## Plusieurs fichiers
+
+`use "tools"`, collé au bord gauche, apporte tout ce qu'il y a dans `tools.coli`, dans le même dossier : ses fonctions, ses things et ses variables. Un fichier utilisé plusieurs fois n'est ajouté qu'une fois.
+
 ## Toutes les fonctions prêtes à l'emploi
 
 | | |
@@ -201,6 +226,9 @@ Dans la thing, on utilise directement `life`. `self` désigne la thing entière,
 | `len(x)` | taille d'un texte, d'une liste, d'un dictionnaire |
 | `wait(0.5)` `time()` `date()` | attendre, secondes, date et heure |
 | `read_file(f)` `write_file(f, t)` `append_file(f, t)` `file_exists(f)` `delete_file(f)` | fichiers |
+| `list_files(d)` `make_folder(d)` `folder_exists(d)` | dossiers |
+| `color(t, "red")` `clear()` | colorer un texte (red, green, yellow, blue, pink, cyan, white, gray, bold), effacer le terminal |
+| `fail("why")` | arrêter avec une erreur |
 | `args()` `quit()` | mots donnés au lancement, arrêter |
 
 ## Donner ton programme
@@ -212,4 +240,4 @@ Dans la thing, on utilise directement `life`. `self` désigne la thing entière,
 - Un nombre entier va jusqu'à environ 9 milliards de milliards. Au-delà, le programme s'arrête avec une erreur au lieu de donner un résultat faux.
 - Les nombres à virgule affichent 15 chiffres au maximum.
 - Une fonction que personne n'appelle n'est pas vérifiée entièrement. `coli check` te dit lesquelles.
-- Une erreur pendant l'exécution arrête le programme : vérifie avant, avec `is_number`, `in`, `file_exists`.
+- Quelques erreurs ne se rattrapent pas, comme un ordinateur qui n'a plus de mémoire.

@@ -6,6 +6,7 @@
 #endif
 #include <errno.h>
 #include <math.h>
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -15,13 +16,16 @@
 #include <time.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#include <direct.h>
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
 #include <shellapi.h> // must come after windows.h
 #else
+#include <dirent.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -86,17 +90,39 @@ static void before_exit(void) {
 #endif
 }
 
+// try / catch: `fail` jumps back to the nearest try
+typedef struct Try {
+    jmp_buf jump;
+    struct Try *prev;
+} Try;
+static Try *try_top;
+static char try_text[1024];
+#ifdef _WIN32
+#define TRY(b) _setjmp(b, NULL) // NULL: jump straight back, without Windows unwinding
+#else
+#define TRY(b) _setjmp(b)
+#define longjmp _longjmp
+#endif
+static const char *const *file_names;
+
 COLD _Noreturn void fail(int line, const char *fmt, ...) {
-    out_flush();
     char msg[1024];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
-    char all[1100];
-    int n = line ? snprintf(all, sizeof all, "Error on line %d: %s\n", line, msg)
-                 : snprintf(all, sizeof all, "Error: %s\n", msg);
-    raw_write(2, all, (size_t)n);
+    if (try_top) {
+        memcpy(try_text, msg, sizeof msg);
+        longjmp(try_top->jump, 1);
+    }
+    out_flush();
+    char all[2100];
+    int file = line >> 20, n;
+    line &= (1 << 20) - 1;
+    if (!line) n = snprintf(all, sizeof all, "Error: %s\n", msg);
+    else if (!file) n = snprintf(all, sizeof all, "Error on line %d: %s\n", line, msg);
+    else n = snprintf(all, sizeof all, "Error in %.900s, line %d: %s\n", file_names[file], line, msg);
+    raw_write(2, all, (size_t)n < sizeof all ? (size_t)n : sizeof all - 1);
     before_exit();
     exit(1);
 }
@@ -147,7 +173,10 @@ typedef struct {
 static Todo *mark_stack;
 static size_t mark_len, mark_cap;
 
-COLD _Noreturn void out_of_memory(void) { fail(0, "the computer has no more memory for this program"); }
+COLD _Noreturn void out_of_memory(void) {
+    try_top = NULL; // nothing can be saved
+    fail(0, "the computer has no more memory for this program");
+}
 
 static void *os_alloc(size_t n) { // n is a multiple of BLOCK, result is aligned on BLOCK
 #ifdef _WIN32
@@ -320,7 +349,12 @@ static __attribute__((noinline)) void gc_collect(void) {
         }
     }
     gc_since = 0;
-    gc_limit = live > ((size_t)16 << 20) ? live * 2 : (size_t)32 << 20;
+    // Clean again after 4 times what is alive, but between 32 and 128 MB,
+    // or after as much as what is alive for the big programs.
+    gc_limit = live * 4;
+    if (gc_limit < (size_t)32 << 20) gc_limit = (size_t)32 << 20;
+    if (gc_limit > (size_t)128 << 20) gc_limit = (size_t)128 << 20;
+    if (gc_limit < live) gc_limit = live;
 }
 
 static __attribute__((noinline)) void *gc_refill(Bin *b, int atomic) {
@@ -1450,23 +1484,45 @@ static Text *ask(Text *prompt) {
     free(line);
     return t;
 }
-static FILE *file_open(Text *path, const char *mode) {
-    char *p = malloc((size_t)path->len + 1);
-    if (!p) out_of_memory();
-    memcpy(p, path->data, (size_t)path->len);
-    p[path->len] = 0;
 #ifdef _WIN32
-    int n = MultiByteToWideChar(CP_UTF8, 0, p, -1, NULL, 0);
-    wchar_t *w = malloc((size_t)(n + 1) * sizeof *w), wm[4] = {(wchar_t)mode[0], (wchar_t)mode[1], 0, 0};
-    if (!w) out_of_memory();
-    MultiByteToWideChar(CP_UTF8, 0, p, -1, w, n);
-    FILE *f = mode[0] == 'd' ? (_wremove(w) == 0 ? stdin : NULL) : _wfopen(w, wm);
-    free(w);
+typedef wchar_t PathChar; // Windows wants wide letters
 #else
-    FILE *f = mode[0] == 'd' ? (remove(p) == 0 ? stdin : NULL) : fopen(p, mode);
+typedef char PathChar;
+#endif
+// a path for the system, with room for 2 more letters; to be freed
+static PathChar *sys_path(Text *path) {
+    size_t n = (size_t)path->len;
+    PathChar *p = calloc(n + 3, sizeof *p);
+    if (!p) out_of_memory();
+#ifdef _WIN32
+    if (n) MultiByteToWideChar(CP_UTF8, 0, path->data, (int)n, p, (int)n);
+#else
+    memcpy(p, path->data, n);
+#endif
+    return p;
+}
+static FILE *file_open(Text *path, const char *mode) {
+    PathChar *p = sys_path(path);
+#ifdef _WIN32
+    wchar_t wm[3] = {(wchar_t)mode[0], (wchar_t)mode[1], 0};
+    FILE *f = _wfopen(p, wm);
+#else
+    FILE *f = fopen(p, mode);
 #endif
     free(p);
     return f;
+}
+static int path_kind(Text *path) { // 0: nothing there, 1: a file, 2: a folder
+    PathChar *p = sys_path(path);
+#ifdef _WIN32
+    DWORD a = GetFileAttributesW(p);
+    int kind = a == INVALID_FILE_ATTRIBUTES ? 0 : a & FILE_ATTRIBUTE_DIRECTORY ? 2 : 1;
+#else
+    struct stat s;
+    int kind = stat(p, &s) ? 0 : S_ISDIR(s.st_mode) ? 2 : 1;
+#endif
+    free(p);
+    return kind;
 }
 COLD _Noreturn void file_fail(Text *path, const char *what, int line) {
     const char *why = strerror(errno);
@@ -1500,13 +1556,82 @@ static void write_file(Text *path, Text *t, const char *mode, int line) {
     size_t w = fwrite(t->data, 1, (size_t)t->len, f);
     if (fclose(f) || w != (size_t)t->len) file_fail(path, "write", line);
 }
-static uint8_t file_exists(Text *path) {
-    FILE *f = file_open(path, "rb");
-    if (f) fclose(f);
-    return f != NULL;
-}
 static void delete_file(Text *path, int line) {
-    if (!file_open(path, "d")) file_fail(path, "delete", line);
+    PathChar *p = sys_path(path);
+#ifdef _WIN32
+    int bad = _wunlink(p);
+#else
+    int bad = unlink(p);
+#endif
+    free(p);
+    if (bad) file_fail(path, "delete", line);
+}
+static void make_folder(Text *path, int line) { // and the ones above it
+    PathChar *p = sys_path(path);
+    for (size_t i = 1; path->len && p[i - 1]; i++) {
+        PathChar c = p[i];
+#ifdef _WIN32
+        if (c == '\\') c = '/';
+#endif
+        if (c && c != '/') continue;
+        p[i] = 0;
+#ifdef _WIN32
+        _wmkdir(p);
+#else
+        mkdir(p, 0777);
+#endif
+        p[i] = c;
+    }
+    free(p);
+    if (path_kind(path) != 2) fail(line, "can't make the folder \"%.*s\"", (int)(path->len > 200 ? 200 : path->len), path->data);
+}
+static ListP *list_files(Text *path, int line) { // names of the files and folders inside, sorted
+    ListP *l = lP_new(0);
+    if (path_kind(path) != 2) fail(line, "the folder \"%.*s\" doesn't exist", (int)(path->len > 200 ? 200 : path->len), path->data);
+    PathChar *p = sys_path(path);
+#ifdef _WIN32
+    size_t n = wcslen(p);
+    p[n] = '/';
+    p[n + 1] = '*';
+    WIN32_FIND_DATAW d;
+    HANDLE h = FindFirstFileW(p, &d);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!wcscmp(d.cFileName, L".") || !wcscmp(d.cFileName, L"..")) continue;
+            char name[1024];
+            int k = WideCharToMultiByte(CP_UTF8, 0, d.cFileName, -1, name, sizeof name, NULL, NULL);
+            if (k > 1) lP_add(l, t_new(name, (size_t)k - 1));
+        } while (FindNextFileW(h, &d));
+        FindClose(h);
+    }
+#else
+    DIR *d = opendir(p);
+    struct dirent *e;
+    while (d && (e = readdir(d)))
+        if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) lP_add(l, t_new(e->d_name, strlen(e->d_name)));
+    if (d) closedir(d);
+#endif
+    free(p);
+    sort_P(l->data, l->len);
+    return l;
+}
+COLD _Noreturn void fail_text(Text *t, int line) { fail(line, "%.*s", (int)(t->len > 1000 ? 1000 : t->len), t->data); }
+
+// Colors only when a person is looking: a file or another program gets the plain text.
+static Text *color_text(Text *t, Text *name, int line) {
+    static const char *const names[] = {"red", "green", "yellow", "blue", "pink", "cyan", "white", "gray", "bold"};
+    static const char *const codes[] = {"\x1b[31m", "\x1b[32m", "\x1b[33m", "\x1b[34m", "\x1b[35m", "\x1b[36m", "\x1b[97m", "\x1b[90m", "\x1b[1m"};
+    for (int i = 0; i < 9; i++) {
+        if (strlen(names[i]) != (size_t)name->len || memcmp(names[i], name->data, (size_t)name->len)) continue;
+        if (!out_tty || getenv("NO_COLOR")) return t;
+        return t_concat(t_concat(t_new(codes[i], strlen(codes[i])), t), t_new("\x1b[0m", 4));
+    }
+    fail(line, "the color \"%.*s\" doesn't exist (try red, green, yellow, blue, pink, cyan, white, gray or bold)",
+         (int)(name->len > 40 ? 40 : name->len), name->data);
+}
+static void clear_screen(void) {
+    if (out_tty) out_bytes("\x1b[2J\x1b[H", 7);
+    out_end();
 }
 static double now_seconds(void) {
 #ifdef _WIN32
@@ -1558,6 +1683,9 @@ static void rt_init(int argc, char **argv, void *base) {
     _setmode(1, _O_BINARY);
     _setmode(2, _O_BINARY);
     out_tty = _isatty(1);
+    DWORD mode; // lets old consoles understand colors
+    HANDLE screen = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (GetConsoleMode(screen, &mode)) SetConsoleMode(screen, mode | 4);
     int wn;
     wchar_t **w = CommandLineToArgvW(GetCommandLineW(), &wn);
     if (w) {

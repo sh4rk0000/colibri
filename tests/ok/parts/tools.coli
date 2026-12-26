@@ -1,0 +1,13 @@
+# used by tests/ok/several.coli
+use "more"
+print("tools start")
+count = 0
+func plus(a, b)
+    global count
+    count += 1
+    return a + b
+thing Box
+    size = 1
+    func bigger()
+        size = plus(size, step)
+        return self

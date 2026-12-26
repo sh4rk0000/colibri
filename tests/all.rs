@@ -67,7 +67,11 @@ fn mistakes_are_explained() {
         if let Some(h) = err.lines().find(|l| l.starts_with("Hint")) {
             got += &format!("{h}\n");
         }
-        if got.trim() != want.trim() || code != Some(1) {
+        let fits = match want.trim().strip_suffix('*') {
+            Some(start) => got.starts_with(start),
+            None => got.trim() == want.trim(),
+        };
+        if !fits || code != Some(1) {
             bad.push(format!("--- program\n{src}--- wanted\n{want}--- got (exit {code:?})\n{got}"));
         }
     }

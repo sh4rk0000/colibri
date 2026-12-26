@@ -1,0 +1,24 @@
+{
+  "name": "colibri",
+  "displayName": "Colibri",
+  "description": "Colors for the Colibri language (.coli)",
+  "version": "0.2.0",
+  "publisher": "sh4rk0000",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/sh4rk0000/colibri" },
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "colibri",
+        "aliases": ["Colibri"],
+        "extensions": [".coli"],
+        "configuration": "./language.json",
+        "icon": { "light": "./icon.svg", "dark": "./icon.svg" }
+      }
+    ],
+    "grammars": [{ "language": "colibri", "scopeName": "source.colibri", "path": "./syntaxes/colibri.json" }],
+    "configurationDefaults": { "[colibri]": { "editor.tabSize": 4, "editor.insertSpaces": true } }
+  }
+}

@@ -40,7 +40,11 @@ fn stop(msg: &str) -> ! {
     exit(1)
 }
 
-fn show_error(file: &str, src: &str, e: &syntax::Error) -> ! {
+fn show_error(files: &syntax::Files, e: &syntax::Error) -> ! {
+    if e.line == 0 {
+        stop(&format!("Error: {}", e.msg));
+    }
+    let (file, src) = (&files.names[e.file as usize], &files.texts[e.file as usize]);
     use std::io::IsTerminal;
     let color = std::io::stderr().is_terminal();
     let (red, blue, off) = if color { ("\x1b[1;31m", "\x1b[1;36m", "\x1b[0m") } else { ("", "", "") };
@@ -59,19 +63,16 @@ fn show_error(file: &str, src: &str, e: &syntax::Error) -> ! {
     exit(1)
 }
 
-fn load(file: &str) -> check::Checker {
-    let bytes = std::fs::read(file).unwrap_or_else(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => stop(&format!("Error: the file {file} doesn't exist")),
-        _ => stop(&format!("Error: can't read {file} ({e})")),
-    });
-    let Ok(src) = String::from_utf8(bytes) else { stop(&format!("Error: {file} is not a text file (save it as UTF-8)")) };
-    match syntax::parse(&src).and_then(check::check) {
-        Ok(c) => c,
-        Err(e) => show_error(file, &src, &e),
+fn load(file: &str) -> (check::Checker, syntax::Files) {
+    let mut files = syntax::Files::default();
+    match syntax::parse(&mut files, Path::new(file)).and_then(check::check) {
+        Ok(c) => (c, files),
+        Err(e) => show_error(&files, &e),
     }
 }
 fn to_c(file: &str) -> String {
-    format!("{RUNTIME}{}", gen::generate(&load(file)))
+    let (c, files) = load(file);
+    format!("{RUNTIME}{}", gen::generate(&c, &files.names))
 }
 
 /// Zig comes next to `coli`: in `zig/` or `toolchain/zig/`, here or in a parent folder.
@@ -243,7 +244,7 @@ fn start() {
         Some("run") => run(need_file(), &args[2..]),
         Some("build") => build(need_file(), &args[2..]),
         Some("check") => {
-            let unused = load(need_file()).unused();
+            let unused = load(need_file()).0.unused();
             println!("No mistakes found.");
             if !unused.is_empty() {
                 println!("Not checked, because nothing uses them yet: {}", unused.join(", "));

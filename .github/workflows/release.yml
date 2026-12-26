@@ -1,0 +1,67 @@
+# Makes the ready-to-use downloads (on an older Ubuntu, so that they work on most Linux systems). Starts when a version tag is pushed: git tag v0.2.0 && git push origin v0.2.0
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+
+env:
+  ZIG: 0.17.1
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, zig: x86_64-windows }
+          - { os: ubuntu-22.04, name: linux, zig: x86_64-linux }
+          - { os: ubuntu-22.04-arm, name: linux-arm, zig: aarch64-linux }
+          - { os: macos-latest, name: mac, zig: aarch64-macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get Zig and check it
+        run: |
+          ext=tar.xz; [ "$RUNNER_OS" = Windows ] && ext=zip
+          file="zig-${{ matrix.zig }}-$ZIG.$ext"
+          curl -sSfL --retry 5 https://ziglang.org/download/index.json -o index.json
+          curl -sSfL --retry 5 "https://ziglang.org/download/$ZIG/$file" -o "$file"
+          py=python3; command -v python3 > /dev/null || py=python
+          want=$($py -c "import json; print(json.load(open('index.json'))['$ZIG']['${{ matrix.zig }}']['shasum'])")
+          echo "$want  $file" > sum.txt
+          if command -v sha256sum > /dev/null; then sha256sum -c sum.txt; else shasum -a 256 -c sum.txt; fi
+          mkdir -p toolchain
+          if [ "$ext" = zip ]; then 7z x "$file" -otoolchain > /dev/null; else tar -xJf "$file" -C toolchain; fi
+          mv "toolchain/zig-${{ matrix.zig }}-$ZIG" toolchain/zig
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Pack
+        run: |
+          mkdir colibri
+          cp target/release/coli* colibri/ && rm -f colibri/*.d colibri/*.pdb
+          cp -r examples GUIDE.md GUIDE.fr.md LICENSE toolchain/zig colibri/
+          # the packed copy works alone, far from the sources
+          cp -r colibri "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try" && ./coli run examples/game.coli && cd -
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "colibri-${{ matrix.name }}.zip" colibri > /dev/null
+          else tar -cJf "colibri-${{ matrix.name }}.tar.xz" colibri; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: colibri-${{ matrix.name }}
+          path: colibri-${{ matrix.name }}.*
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "Colibri $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

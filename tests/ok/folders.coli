@@ -1,0 +1,18 @@
+d = args()[0] + "/colibri é"
+if not folder_exists(d)
+    make_folder(d + "/one/two")
+print(folder_exists(d + "/one/two"), file_exists(d), folder_exists(d + "/none"))
+write_file(d + "/one/b.txt", "b")
+write_file(d + "/one/a é.txt", "a")
+print(list_files(d + "/one"), file_exists(d + "/one/b.txt"), folder_exists(d + "/one/b.txt"))
+delete_file(d + "/one/b.txt")
+delete_file(d + "/one/a é.txt")
+print(list_files(d + "/one"))
+try
+    list_files(d + "/none")
+catch e
+    print("doesn't exist" in e)
+try
+    read_file(d + "/none.txt")
+catch e
+    print("can't read" in e)

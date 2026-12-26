@@ -1,9 +1,11 @@
 //! Text -> tokens -> syntax tree.
 
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
 pub struct Error {
+    pub file: u32,
     pub line: u32,
     pub col: u32,
     pub msg: String,
@@ -12,16 +14,23 @@ pub struct Error {
 pub type Res<T> = Result<T, Error>;
 
 pub fn err<T>(at: Pos, msg: impl Into<String>) -> Res<T> {
-    Err(Error { line: at.line, col: at.col, msg: msg.into(), hint: None })
+    Err(Error { file: at.file, line: at.line, col: at.col, msg: msg.into(), hint: None })
 }
 pub fn err_hint<T>(at: Pos, msg: impl Into<String>, hint: impl Into<String>) -> Res<T> {
-    Err(Error { line: at.line, col: at.col, msg: msg.into(), hint: Some(hint.into()) })
+    Err(Error { file: at.file, line: at.line, col: at.col, msg: msg.into(), hint: Some(hint.into()) })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Pos {
     pub line: u32,
     pub col: u32,
+    pub file: u32,
+}
+impl Pos {
+    /// Line and file in one number, for the messages of the compiled program.
+    pub fn code(self) -> u32 {
+        self.file.min(2000) << 20 | self.line.min((1 << 20) - 1)
+    }
 }
 
 // ------------------------------------------------------------------ tree
@@ -72,6 +81,10 @@ pub enum Kind {
     Method(Box<Expr>, String, Args),
     Field(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
+    /// a if test else b: (test, a, b)
+    Pick(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// [value for names in list if test]
+    Each(Box<Expr>, Vec<(String, u32)>, Box<Expr>, Option<Box<Expr>>),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -99,6 +112,7 @@ pub enum Do {
     Break,
     Continue,
     Global(Vec<String>),
+    Try(Vec<Stmt>, Option<(String, u32)>, Vec<Stmt>),
 }
 
 #[derive(Debug)]
@@ -170,7 +184,7 @@ impl Lexer {
         let c = self.peek(0);
         self.i += 1;
         if c == '\n' {
-            self.at = Pos { line: self.at.line + 1, col: 1 };
+            self.at = Pos { line: self.at.line + 1, col: 1, file: self.at.file };
         } else {
             self.at.col += 1;
         }
@@ -420,14 +434,46 @@ struct Parser {
 
 const KEYWORDS: &[&str] = &[
     "if", "else", "elif", "while", "repeat", "for", "in", "func", "thing", "return", "break", "continue", "and", "or", "not", "true",
-    "false", "global", "self",
+    "false", "global", "self", "try", "catch",
 ];
 
-pub fn parse(src: &str) -> Res<Program> {
-    let src = src.strip_prefix('\u{feff}').unwrap_or(src);
-    let toks = Lexer { src: src.chars().collect(), i: 0, at: Pos { line: 1, col: 1 }, depth: 0 }.tokens(false)?;
-    let mut p = Parser { toks, i: 0, ids: 0, depth: 0 };
+/// The files of a program. The first one is the one given to `coli`.
+#[derive(Default)]
+pub struct Files {
+    pub names: Vec<String>,
+    pub texts: Vec<String>,
+    paths: Vec<PathBuf>,
+}
+
+pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
     let mut prog = Program::default();
+    let mut ids = 0;
+    parse_file(files, path, &mut prog, &mut ids, Pos::default())?;
+    if let Some(t) = prog.things.iter().find(|t| prog.funcs.iter().any(|f| f.name == t.name)) {
+        return err(t.at, format!("`{}` is both a thing and a function: rename one", t.name));
+    }
+    Ok(prog)
+}
+
+fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32, from: Pos) -> Res<()> {
+    let real = path.canonicalize().unwrap_or(path.to_path_buf());
+    if files.paths.contains(&real) {
+        return Ok(()); // already there
+    }
+    let name = path.display().to_string();
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return err(from, format!("the file {name} doesn't exist")),
+        Err(e) => return err(from, format!("can't read {name} ({e})")),
+    };
+    let Ok(src) = String::from_utf8(bytes) else { return err(from, format!("{name} is not a text file (save it as UTF-8)")) };
+    let src = src.strip_prefix('\u{feff}').unwrap_or(&src).to_string();
+    let file = files.names.len() as u32;
+    files.names.push(name);
+    files.texts.push(src.clone());
+    files.paths.push(real);
+    let toks = Lexer { src: src.chars().collect(), i: 0, at: Pos { line: 1, col: 1, file }, depth: 0 }.tokens(false)?;
+    let mut p = Parser { toks, i: 0, ids: *ids, depth: 0 };
     while *p.peek() != Tok::End {
         if p.is_word("func") {
             let f = p.func()?;
@@ -441,14 +487,25 @@ pub fn parse(src: &str) -> Res<Program> {
                 return err(t.at, format!("the thing `{}` already exists", t.name));
             }
             prog.things.push(Rc::new(t));
+        } else if p.is_word("use") && matches!(p.toks[p.i + 1].0, Tok::Str(_)) {
+            p.next();
+            let at = p.at();
+            let Tok::Str(parts) = p.next() else { unreachable!() };
+            let [Part::Text(name)] = parts.as_slice() else { return err(at, "`use` needs a simple name, like use \"tools\"") };
+            p.end_line()?;
+            let mut other = path.parent().unwrap_or(Path::new("")).join(name);
+            if other.extension().is_none() {
+                other.set_extension("coli");
+            }
+            *ids = p.ids;
+            parse_file(files, &other, prog, ids, at)?;
+            p.ids = *ids;
         } else {
             p.stmt(&mut prog.main)?;
         }
     }
-    if let Some(t) = prog.things.iter().find(|t| prog.funcs.iter().any(|f| f.name == t.name)) {
-        return err(t.at, format!("`{}` is both a thing and a function: rename one", t.name));
-    }
-    Ok(prog)
+    *ids = p.ids;
+    Ok(())
 }
 
 impl Parser {
@@ -716,6 +773,29 @@ impl Parser {
                 self.end_line()?;
                 Do::Global(names)
             }
+            "try" => {
+                self.next();
+                let body = self.block("`try`")?;
+                if !self.eat_word("catch") {
+                    return err_hint(self.at(), "a `try` needs a `catch` after it", "catch error");
+                }
+                let name = if matches!(self.peek(), Tok::Line | Tok::Sym(":")) {
+                    None
+                } else {
+                    let n = self.name("a name")?;
+                    self.ids += 1;
+                    Some((n, self.ids))
+                };
+                Do::Try(body, name, self.block("`catch`")?)
+            }
+            "catch" => return err_hint(at, "this `catch` has no `try` before it", "line it up with its `try`"),
+            "except" if matches!(after, Tok::Name(_) | Tok::Sym(":") | Tok::Line) => {
+                return err_hint(at, "`except` doesn't exist here", "use `catch`")
+            }
+            "raise" | "throw" if matches!(after, Tok::Name(_) | Tok::Str(_)) => {
+                return err_hint(at, format!("`{word}` doesn't exist here"), "use fail(\"what went wrong\")")
+            }
+            "use" if matches!(after, Tok::Str(_)) => return err_hint(at, "`use` can't be inside a block", "move it to the left edge"),
             "else" | "elif" => return err_hint(at, format!("this `{word}` has no `if` before it"), "line it up with its `if`"),
             "func" | "thing" => return err_hint(at, format!("a {word} can't be inside another block"), "move it to the left edge"),
             "def" | "fn" | "function" if matches!(after, Tok::Name(_)) => {
@@ -820,6 +900,21 @@ impl Parser {
 
     // From loosest to tightest: or, and, not, comparisons, to, + -, * /, unary -, **, call.
     fn expr(&mut self) -> Res<Expr> {
+        let a = self.or()?;
+        let at = self.at();
+        if !self.eat_word("if") {
+            return Ok(a);
+        }
+        let test = self.or()?;
+        if !self.eat_word("else") {
+            return err_hint(self.at(), format!("I expected `else` here, but found {}", self.found()), "a if test else b");
+        }
+        self.depth += 1;
+        let b = self.expr()?;
+        self.depth -= 1;
+        Ok(self.mk(at, Kind::Pick(Box::new(test), Box::new(a), Box::new(b))))
+    }
+    fn or(&mut self) -> Res<Expr> {
         self.depth += 1;
         if self.depth > 400 {
             return err(self.at(), "this is too complicated, split it in several lines");
@@ -1095,6 +1190,27 @@ impl Parser {
                 let mut v = vec![];
                 while !self.is("]") {
                     v.push(self.expr()?);
+                    if v.len() == 1 && self.eat_word("for") {
+                        let mut names = vec![];
+                        loop {
+                            let n = self.name("a name")?;
+                            self.ids += 1;
+                            names.push((n, self.ids));
+                            if !self.eat(",") {
+                                break;
+                            }
+                        }
+                        if names.len() > 2 {
+                            return err(at, "`for` can have one or two names, not more");
+                        }
+                        if !self.eat_word("in") {
+                            return err_hint(self.at(), format!("I expected `in` here, but found {}", self.found()), "[x * 2 for x in list]");
+                        }
+                        let list = self.or()?;
+                        let test = if self.eat_word("if") { Some(Box::new(self.or()?)) } else { None };
+                        self.expect("]")?;
+                        return Ok(self.mk(at, Kind::Each(Box::new(v.pop().unwrap()), names, Box::new(list), test)));
+                    }
                     if !self.eat(",") {
                         break;
                     }

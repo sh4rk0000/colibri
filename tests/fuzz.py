@@ -57,8 +57,9 @@ class Gen:
     def int(self, d):
         r = self.r
         if d == 0 or r.random() < .2: return r.choice(self.vars["int"] + [str(r.randrange(-20, 100))])
-        c = r.randrange(9)
+        c = r.randrange(10)
         a, b = self.int(d - 1), self.int(d - 1)
+        if c == 9: return f"({a} if {self.bool(0)} else {b})"
         if c < 3: return f"({a} {r.choice('+-*')} {b})"
         if c == 3: return f"({a} // {r.choice([-7, -2, 3, 5])})"
         if c == 4: return f"({a} % {r.choice([-7, 3, 10])})"
@@ -91,7 +92,7 @@ class Gen:
         pad = "    " * ind
         saved = {k: list(v) for k, v in self.vars.items()}
         for _ in range(r.randrange(2, 6)):
-            c = r.randrange(12)
+            c = r.randrange(14)
             if c < 4:
                 k = r.choice(["int", "dec", "text"])
                 e = {"int": self.int, "dec": self.dec, "text": self.text}[k](2)
@@ -112,6 +113,16 @@ class Gen:
             elif c == 6:
                 l = r.choice(self.vars["list"])
                 out.append((pad + f"{l}.sort()",) * 2)
+            elif c == 12:
+                l = r.choice(self.vars["list"]); self.n += 1; v = f"it{self.n}"
+                self.vars["int"].append(v)
+                out.append((pad + f"{l} = [{self.int(1)} % 1000 for {v} in {l} if {self.bool(0)}] + [{r.randrange(9)}]",) * 2)
+                self.vars["int"].remove(v)
+            elif c == 13 and d:
+                out.append((pad + "try", pad + "try:")); out += self.block(d - 1, ind + 1)
+                x, y = r.choice(self.vars["int"]), self.int(1)
+                out.append((pad + "    " + f"{x} = 1000 // ({y} % 3)",) * 2); out += self.block(d - 1, ind + 1)
+                out.append((pad + "catch", pad + "except Exception:")); out += self.block(d - 1, ind + 1)
             elif c in (7, 8) and d:
                 b = self.bool(1)
                 out.append((pad + f"if {b}", pad + f"if {b}:")); out += self.block(d - 1, ind + 1)
@@ -158,8 +169,9 @@ def compare(i):
         p = subprocess.run([coli, "run", f + ".coli"], capture_output=True, timeout=60, env=env)
     except subprocess.TimeoutExpired as e:
         return ("too slow", a, "") if coli in e.cmd else None
-    if q.returncode: return ("python refuses", b, q.stderr.decode())
-    if p.stdout != q.stdout or p.returncode:
+    if q.returncode and b"IndexError" not in q.stderr: return ("python refuses", b, q.stderr.decode())
+    # when Python stops on a mistake, Colibri must stop at the same place
+    if p.stdout != q.stdout or p.returncode != q.returncode:
         x, y = p.stdout.decode().split("\n"), q.stdout.decode().split("\n")
         diff = next((f"line {n}: {u!r} instead of {v!r}" for n, (u, v) in enumerate(zip(x, y)) if u != v), "")
         return ("different from python", a, p.stderr.decode() + diff)

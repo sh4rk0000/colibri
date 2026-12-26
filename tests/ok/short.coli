@@ -1,0 +1,29 @@
+l = [1, 2, 3, 4, 5]
+print([x * 2 for x in l], [x for x in l if x % 2 == 1], [i * 1.5 for i in 1 to 3])
+print([c.upper() for c in "abc"], ["{k}={v}" for k, v in {"a": 1, "b": 2}], [i + x for i, x in [10, 20]])
+print([[x * y for x in 1 to 3] for y in 1 to 3], [0 for x in []], sum([x * x for x in l]))
+age = 20
+print("adult" if age >= 18 else "child", 1 if age < 3 else 2.5, "a" if false else "b" if false else "c")
+func sign(n)
+    return -1 if n < 0 else 1 if n > 0 else 0
+print([sign(x) for x in [-5, 0, 7]], [x if x > 2 else 0 for x in l if x != 4])
+thing P
+    name = ""
+    age = 0
+people = [P(n, len(n)) for n in ["bob", "zoe marie", "al"]]
+print([p.name for p in people if p.age > 2], max([p.age for p in people]))
+x = "outside"
+print([x for x in 1 to 2], x)
+print(color("plain when nobody looks", "red"), color(5, "bold"))
+clear()
+try
+    color("a", "purpel")
+catch e
+    print(e)
+words = [w for w in "the cat  sat".split()]
+for w in [w + "!" for w in words]
+    write(w, "")
+print()
+# a list made while memory is being cleaned
+big = [[text(i), "x" * (i % 7)] for i in 1 to 3000]
+print(len(big), big[2999], sum([len(b[1]) for b in big]))

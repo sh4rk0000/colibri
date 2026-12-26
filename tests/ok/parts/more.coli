@@ -1,0 +1,6 @@
+use "tools"
+step = 10
+func broken(l)
+    x = 1
+
+    return l[x + 5]

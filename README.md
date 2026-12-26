@@ -8,7 +8,7 @@
 A tiny programming language that compiles to small native programs for Windows, Linux and Mac.
 
 [![Tests](../../actions/workflows/test.yml/badge.svg)](../../actions/workflows/test.yml)
-![Version 0.1](https://img.shields.io/badge/version-0.1-00a888?style=flat)
+![Version 0.2](https://img.shields.io/badge/version-0.2-00a888?style=flat)
 ![Windows, Linux, Mac](https://img.shields.io/badge/makes-Windows%20%C2%B7%20Linux%20%C2%B7%20Mac-00a888?style=flat)
 [![MIT license](https://img.shields.io/badge/license-MIT-00a888?style=flat)](LICENSE)
 
@@ -61,7 +61,7 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 </table>
 
 > [!NOTE]
-> Colibri is young. Version 0.1 is great for small tools and for learning, and the language may still change. So far it has only been run on Macs: if you try it on Windows or Linux, [tell us](../../issues).
+> Colibri is young. Version 0.2 is great for small tools and for learning, and the language may still change. Something odd? [Tell us](../../issues).
 
 ## Start
 
@@ -80,6 +80,8 @@ target/release/coli run examples/guess.coli
 | `coli run game.coli` | runs the program |
 | `coli build game.coli` | makes the Windows, Linux and Mac programs |
 | `coli check game.coli` | looks for mistakes without running |
+
+Colors for VS Code are in [`editors/vscode`](editors/vscode).
 
 ## A one-minute tour
 
@@ -103,6 +105,12 @@ for who, age in ages
 func double(x)                       # works with numbers, texts, lists...
     return x * 2
 print(double(21), double("ha"))
+print([double(i) for i in 1 to 5 if i != 3])
+
+try
+    print(100 / number("zero"))
+catch error                          # nothing crashes
+    print(color("Oops: {error}", "red"))
 ```
 
 **The same thing, with less around it**
@@ -180,7 +188,7 @@ Hint: use another name for the new value
 | fib | 0.226 | **0.174** | 0.227 | 14.2 |
 | sieve | 0.046 | **0.033** | 0.041 | 3.1 |
 | nbody | 0.179 | **0.124** | 0.125 | 31.2 |
-| trees | 0.140 | **0.092** | 0.092 | 14.2 |
+| trees | 0.104 | **0.095** | 0.095 | 14.2 |
 
 Apple M4, best of 5 runs (one run for Python), Rust with `opt-level=3`. The [three versions](bench) use the same algorithm and are written simply: an expert could make some of the Rust ones faster. Colibri always checks that whole numbers don't overflow, Rust doesn't by default. Try it with `python3 bench/run.py`.
 
@@ -209,10 +217,11 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 
 - [x] Lists, maps, things, files, maths, random
 - [x] Windows, Linux and Mac programs from one computer
+- [x] Catching errors, programs in several files, folders
+- [x] Colors in VS Code
 - [ ] Ready-to-use downloads, without Rust or Zig to install
-- [ ] Colors in VS Code
-- [ ] Programs in several files
-- [ ] Catching errors while running
+- [ ] Loops that use every core of the processor
+- [ ] A page to try it in the browser
 - [ ] Network
 - [ ] Graphics and games
 

@@ -237,3 +237,58 @@ if true
 ---
 line 3: this line is not lined up with the lines above
 Hint: use 4 spaces for each level
+===
+fail("my own error")
+---
+line 1: my own error
+===
+try
+    x = 1
+print(x)
+---
+line 3: a `try` needs a `catch` after it
+Hint: catch error
+===
+try
+    x = number("5")
+catch
+    print("no")
+print(x)
+---
+line 5: `x` may not have a value here
+Hint: give it a first value above, before the `if` or the loop: x = ...
+===
+raise "x"
+---
+line 1: `raise` doesn't exist here
+Hint: use fail("what went wrong")
+===
+use "nothing here"
+---
+line 1: the file*
+===
+x = 1 if true
+---
+line 1: I expected `else` here, but found the end of the line
+Hint: a if test else b
+===
+x = "a" if true else 2
+---
+line 1: both sides must be the same kind: here a text, there a number
+===
+try
+    fail("one")
+catch e
+    fail("two")
+---
+line 4: two
+===
+func f(l)
+    try
+        return l[9]
+    catch
+        print("ok")
+    return l[8]
+f([1])
+---
+line 6: there is no item number 8: this list has 1 (numbers go from 0 to 0)

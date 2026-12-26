@@ -1,0 +1,112 @@
+try
+    print("start")
+    print([1, 2][5])
+    print("never")
+catch error
+    print("oops: {error}")
+try
+    print("fine")
+catch
+    print("never")
+# variables changed inside the try keep their last value
+n = 0
+word = "a"
+items = []
+for i in 1 to 5
+    try
+        n += i
+        word += text(i)
+        items.add(i)
+        if i % 2 == 0
+            fail("even {i}")
+        n += 100
+    catch e
+        n += 1000
+        word += "!"
+        items.add(-1)
+print(n, word, items)
+func safe(t)
+    try
+        return number(t)
+    catch
+        return -1
+print(safe("12"), safe("x"), safe("3.5"))
+# leaving a try with return, break and continue must not leave it active
+func early(l)
+    for x in l
+        try
+            if x == 0
+                continue
+            if x > 10
+                break
+            if x == 5
+                return "five"
+            try
+                y = 10 // (x - 3)
+                if x == 4
+                    return "four"
+            catch
+                write("three ")
+                fail("again")
+        catch e
+            write(e, "")
+    return "end"
+try
+    print(early([0, 1, 3, 5]), early([0, 20, 5]), early([3, 4]))
+    fail("still caught here")
+catch e
+    print(e)
+# inside other functions, and errors in a catch
+func deep(n)
+    if n < 0
+        return 0
+    if n == 0
+        fail("bottom")
+    return deep(n - 1) + 1
+try
+    try
+        print(deep(50))
+    catch e
+        fail(e + ", then again")
+catch e
+    print(e)
+func forever(n)
+    if n < 0
+        return 0
+    return forever(n + 1) + 1
+repeat 3
+    try
+        print(forever(1))
+    catch e
+        print(e)
+errors = 0
+repeat 20000
+    try
+        m = {"a": 1}
+        print(m["b"])
+    catch
+        errors += 1
+print(errors)
+for bad in ["a", "", "7"]
+    try
+        print(100 / (number(bad) - 7))
+    catch e
+        print(e)
+x = 1
+try
+    x = 9223372036854775807
+    x += 1
+catch e
+    print(x, e)
+thing Bank
+    money = 10
+    func take(n)
+        if n > money
+            fail("only {money} left")
+        money -= n
+b = Bank()
+try
+    b.take(4)
+    b.take(40)
+catch e
+    print(e, b)

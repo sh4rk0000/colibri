@@ -75,6 +75,8 @@ while x > 0
 
 `repeat` alone repeats forever, until a `break`. What is "inside" is moved 4 spaces to the right.
 
+In one line: `word = "big" if x > 10 else "small"`.
+
 ## Lists
 
 The first place is **0**. `-1` is the last one.
@@ -91,6 +93,8 @@ for x in l
 for i, x in l                  # the place and the value
     print(i, x)
 zeros = [0] * 100
+doubles = [x * 2 for x in l]           # a new list from another one
+small = [x for x in l if x < 5]        # keep only some
 ```
 
 | | |
@@ -188,6 +192,27 @@ print(players[0].name)
 
 Inside the thing, use `life` directly. `self` is the whole thing, for example to put it in a list.
 
+## When something goes wrong
+
+```python coli
+try
+    age = number(ask("Your age? "))
+    print("In 10 years: {age + 10}")
+catch error
+    print("Sorry: {error}")
+
+func pay(money, price)
+    if price > money
+        fail("not enough money")
+    return money - price
+```
+
+When a line of the `try` fails, the program jumps to the `catch`. `fail(...)` makes your own error. Without a `try`, an error stops the program with a clear message.
+
+## Several files
+
+`use "tools"` at the left edge brings everything from `tools.coli`, in the same folder: its functions, its things and its variables. A file used several times is only added once.
+
 ## Every ready-to-use function
 
 | | |
@@ -201,6 +226,9 @@ Inside the thing, use `life` directly. `self` is the whole thing, for example to
 | `len(x)` | size of a text, a list, a map |
 | `wait(0.5)` `time()` `date()` | wait, seconds, date and time |
 | `read_file(f)` `write_file(f, t)` `append_file(f, t)` `file_exists(f)` `delete_file(f)` | files |
+| `list_files(d)` `make_folder(d)` `folder_exists(d)` | folders |
+| `color(t, "red")` `clear()` | color a text (red, green, yellow, blue, pink, cyan, white, gray, bold), clear the terminal |
+| `fail("why")` | stop with an error |
 | `args()` `quit()` | words given at the start, stop |
 
 ## Share your program
@@ -212,4 +240,4 @@ Inside the thing, use `life` directly. `self` is the whole thing, for example to
 - Whole numbers go up to about 9 billion billion. Past that, the program stops with an error instead of giving a wrong result.
 - Decimal numbers show 15 digits at most.
 - A function that nobody calls is not fully checked. `coli check` tells you which ones.
-- An error while running stops the program: check before, with `is_number`, `in`, `file_exists`.
+- A few errors can't be caught, like a computer with no memory left.

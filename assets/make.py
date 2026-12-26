@@ -14,7 +14,7 @@ SPEED = [
     ("fib", "function calls", 0.226, 0.174, 14.2),
     ("sieve", "true/false list", 0.046, 0.033, 3.1),
     ("nbody", "decimals in things", 0.179, 0.124, 31.2),
-    ("trees", "many small objects", 0.140, 0.092, 14.2),
+    ("trees", "many small objects", 0.104, 0.095, 14.2),
 ]
 THEMES = {
     "light": dict(ink="#191919", soft="#59636e", line="#d1d9e0", word="#0b1f1c", a="#00b894", b="#f47230",

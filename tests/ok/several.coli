@@ -1,0 +1,7 @@
+use "parts/tools"
+use "parts/more.coli"
+print(plus(1, 2), Box().bigger().bigger(), count, step)
+try
+    broken([1, 2])
+catch e
+    print("caught:", e)

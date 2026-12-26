@@ -1,0 +1,27 @@
+# A to-do list kept in a file. Try: coli run examples/todo.coli add "feed the bird"
+file = "todo.txt"
+tasks = [line for line in read_file(file).lines() if line != ""] if file_exists(file) else []
+
+func save()
+    write_file(file, tasks.join("\n"))
+
+func show()
+    if len(tasks) == 0
+        print(color("Nothing to do!", "green"))
+    for i, task in tasks
+        print(color(i + 1, "cyan"), task)
+
+words = args()
+action = words[0] if len(words) > 0 else "list"
+try
+    if action == "add"
+        tasks.add(words[1 to -1].join(" "))
+        save()
+    else if action == "done"
+        print("Done: " + tasks.remove_at(number(words[1]) - 1))
+        save()
+    else if action != "list"
+        fail("I only know: list, add, done")
+    show()
+catch error
+    print(color(error, "red"))

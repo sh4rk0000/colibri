@@ -1,0 +1,264 @@
+//! The `coli` command.
+
+mod check;
+mod gen;
+mod syntax;
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::{exit, Command};
+
+const RUNTIME: &str = include_str!("../runtime/colibri.c");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const HELP: &str = "\
+Colibri, the tiny fast language
+
+  coli run game.coli        run a program
+  coli build game.coli      make the programs for Windows, Linux and Mac
+  coli check game.coli      look for mistakes without running
+
+Options for build:
+  --windows  --linux  --mac    only these systems
+  -o name                      name of the program
+
+Other:
+  coli version
+";
+
+/// (option, zig target, end of the file name)
+const TARGETS: &[(&str, &str, &str)] = &[
+    ("--windows", "x86_64-windows-gnu", "-windows.exe"),
+    ("--linux", "x86_64-linux-musl", "-linux"),
+    ("--linux", "aarch64-linux-musl", "-linux-arm"),
+    ("--mac", "aarch64-macos", "-mac"),
+    ("--mac", "x86_64-macos", "-mac-intel"),
+];
+
+fn stop(msg: &str) -> ! {
+    eprintln!("{msg}");
+    exit(1)
+}
+
+fn show_error(file: &str, src: &str, e: &syntax::Error) -> ! {
+    use std::io::IsTerminal;
+    let color = std::io::stderr().is_terminal();
+    let (red, blue, off) = if color { ("\x1b[1;31m", "\x1b[1;36m", "\x1b[0m") } else { ("", "", "") };
+    eprintln!("{red}Error{off} in {file}, line {}: {}", e.line, e.msg);
+    if let Some(text) = src.lines().nth(e.line.saturating_sub(1) as usize) {
+        let text = text.trim_end();
+        let shown = text.replace('\t', " ");
+        let n = e.line.to_string();
+        let pad = " ".repeat(n.len());
+        let col = (e.col.saturating_sub(1) as usize).min(text.chars().count());
+        eprintln!("\n  {n} | {shown}\n  {pad} | {}{red}^{off}", " ".repeat(col));
+    }
+    if let Some(h) = &e.hint {
+        eprintln!("{blue}Hint{off}: {h}");
+    }
+    exit(1)
+}
+
+fn load(file: &str) -> check::Checker {
+    let bytes = std::fs::read(file).unwrap_or_else(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => stop(&format!("Error: the file {file} doesn't exist")),
+        _ => stop(&format!("Error: can't read {file} ({e})")),
+    });
+    let Ok(src) = String::from_utf8(bytes) else { stop(&format!("Error: {file} is not a text file (save it as UTF-8)")) };
+    match syntax::parse(&src).and_then(check::check) {
+        Ok(c) => c,
+        Err(e) => show_error(file, &src, &e),
+    }
+}
+fn to_c(file: &str) -> String {
+    format!("{RUNTIME}{}", gen::generate(&load(file)))
+}
+
+/// Zig comes next to `coli`: in `zig/` or `toolchain/zig/`, here or in a parent folder.
+fn find_zig() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "zig.exe" } else { "zig" };
+    if let Some(p) = std::env::var_os("COLIBRI_ZIG") {
+        return Some(PathBuf::from(p));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.canonicalize().unwrap_or(exe);
+    for dir in exe.ancestors().skip(1).take(5) {
+        for sub in ["zig", "toolchain/zig"] {
+            let p = dir.join(sub).join(name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
+}
+
+fn cache_dir() -> PathBuf {
+    let home = |v: &str| std::env::var_os(v).map(PathBuf::from);
+    let base = if cfg!(target_os = "macos") {
+        home("HOME").map(|h| h.join("Library/Caches"))
+    } else if cfg!(windows) {
+        home("LOCALAPPDATA")
+    } else {
+        home("XDG_CACHE_HOME").or_else(|| home("HOME").map(|h| h.join(".cache")))
+    };
+    let dir = base.unwrap_or_else(std::env::temp_dir).join("colibri");
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        stop(&format!("Error: can't create the folder {} ({e})", dir.display()));
+    }
+    dir
+}
+
+/// Compiles C to a program. `target` is None for this computer.
+fn compile(c: &str, target: Option<&str>, out: &Path) {
+    let cache = cache_dir();
+    let id = std::process::id();
+    let tag = target.unwrap_or("here");
+    let src = cache.join(format!("{id}-{tag}.c"));
+    let tmp = cache.join(format!("{id}-{tag}.out{}", if target.map_or(cfg!(windows), |t| t.contains("windows")) { ".exe" } else { "" }));
+    if let Err(e) = std::fs::write(&src, c) {
+        stop(&format!("Error: can't write {} ({e})", src.display()));
+    }
+    let zig = find_zig();
+    let mut cmd = match (&zig, target) {
+        // on a Mac, the system compiler starts faster than zig
+        (_, None) if cfg!(target_os = "macos") && Path::new("/usr/bin/clang").exists() => Command::new("/usr/bin/clang"),
+        (Some(z), _) => {
+            let mut c = Command::new(z);
+            c.arg("cc");
+            if let Some(t) = target {
+                c.args(["-target", t]);
+            }
+            c.env("ZIG_GLOBAL_CACHE_DIR", cache.join("zig")).env("ZIG_LOCAL_CACHE_DIR", cache.join("zig"));
+            c
+        }
+        (None, None) if !cfg!(windows) => Command::new("cc"),
+        _ => stop("Error: zig is missing. Put it in a folder named `zig` next to coli (https://ziglang.org/download)"),
+    };
+    cmd.args(["-std=gnu11", "-O2", "-w", "-fno-strict-aliasing", "-fno-math-errno", "-ffp-contract=off"]).arg(&src).arg("-o").arg(&tmp);
+    if let Ok(extra) = std::env::var("COLIBRI_CFLAGS") {
+        cmd.args(extra.split_whitespace()); // for the tests of Colibri itself
+    }
+    if target.map_or(cfg!(windows), |t| t.contains("windows")) {
+        cmd.args(["-lshell32", "-Wl,--stack,67108864"]); // 64 MB, like rt_init expects
+    } else {
+        cmd.arg("-lm");
+    }
+    if target.is_some() {
+        cmd.arg("-s");
+    }
+    let result = cmd.output();
+    let clean = || {
+        let _ = std::fs::remove_file(&src);
+    };
+    match result {
+        Err(e) => {
+            clean();
+            stop(&format!("Error: can't start the C compiler ({e})"))
+        }
+        Ok(r) if !r.status.success() => {
+            let _ = std::fs::remove_file(&tmp);
+            for l in String::from_utf8_lossy(&r.stderr).lines().take(15) {
+                eprintln!("{l}");
+            }
+            stop(&format!("Error: this is a bug in Colibri, not in your program. The C file is {}", src.display()))
+        }
+        Ok(_) => clean(),
+    }
+    if std::fs::rename(&tmp, out).is_err() {
+        // another disk
+        if let Err(e) = std::fs::copy(&tmp, out) {
+            let _ = std::fs::remove_file(&tmp);
+            stop(&format!("Error: can't write {} ({e})", out.display()));
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+fn run(file: &str, args: &[String]) -> ! {
+    let c = to_c(file);
+    let mut h = DefaultHasher::new();
+    (&c, VERSION, std::env::var("COLIBRI_CFLAGS").ok()).hash(&mut h);
+    let dir = cache_dir().join("run");
+    let _ = std::fs::create_dir_all(&dir);
+    let exe = dir.join(format!("{:016x}{}", h.finish(), std::env::consts::EXE_SUFFIX));
+    if !exe.exists() {
+        // forget programs that were not used for a week
+        for f in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let age = f.metadata().and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok());
+            if age.is_some_and(|a| a.as_secs() > 7 * 86400) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+        compile(&c, None, &exe);
+    }
+    let mut cmd = Command::new(&exe);
+    cmd.args(args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let e = cmd.exec();
+        stop(&format!("Error: can't start the program ({e})"))
+    }
+    #[cfg(not(unix))]
+    match cmd.status() {
+        Ok(s) => exit(s.code().unwrap_or(1)),
+        Err(e) => stop(&format!("Error: can't start the program ({e})")),
+    }
+}
+
+fn build(file: &str, opts: &[String]) {
+    let mut name = None;
+    let mut systems: Vec<&str> = vec![];
+    let mut it = opts.iter();
+    while let Some(o) = it.next() {
+        match o.as_str() {
+            "-o" => name = Some(it.next().unwrap_or_else(|| stop("Error: -o needs a name after it")).clone()),
+            "--windows" | "--linux" | "--mac" => systems.push(o),
+            _ => stop(&format!("Error: I don't know the option {o}\n\n{HELP}")),
+        }
+    }
+    let c = to_c(file);
+    let name = name.unwrap_or_else(|| Path::new(file).with_extension("").to_string_lossy().into_owned());
+    let picked: Vec<_> = TARGETS.iter().filter(|t| systems.is_empty() || systems.contains(&t.0)).collect();
+    std::thread::scope(|s| {
+        for t in picked {
+            let (c, name) = (&c, &name);
+            s.spawn(move || {
+                let out = format!("{name}{}", t.2);
+                compile(c, Some(t.1), Path::new(&out));
+                let size = std::fs::metadata(&out).map_or(0, |m| m.len() / 1024);
+                println!("made {out} ({size} KB)");
+            });
+        }
+    });
+}
+
+fn start() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let need_file = || args.get(1).map(|s| s.as_str()).unwrap_or_else(|| stop(&format!("Error: which file?\n\n{HELP}")));
+    match args.first().map(|s| s.as_str()) {
+        None | Some("help" | "--help" | "-h") => print!("{HELP}"),
+        Some("version" | "--version" | "-v") => println!("colibri {VERSION}"),
+        Some("run") => run(need_file(), &args[2..]),
+        Some("build") => build(need_file(), &args[2..]),
+        Some("check") => {
+            let unused = load(need_file()).unused();
+            println!("No mistakes found.");
+            if !unused.is_empty() {
+                println!("Not checked, because nothing uses them yet: {}", unused.join(", "));
+            }
+        }
+        Some("c") => print!("{}", to_c(need_file())), // for people who work on Colibri
+        Some(f) if f.ends_with(".coli") => run(f, &args[1..]),
+        Some(x) => stop(&format!("Error: I don't know the command {x}\n\n{HELP}")),
+    }
+}
+
+fn main() {
+    // deep programs need a deep stack
+    let t = std::thread::Builder::new().stack_size(1 << 30).spawn(start).expect("start");
+    if t.join().is_err() {
+        exit(101);
+    }
+}

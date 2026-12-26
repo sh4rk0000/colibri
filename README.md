@@ -1,0 +1,233 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
+  <img alt="Colibri. Easy to write. Fast to run." src="assets/hero-light.svg" width="860">
+</picture>
+
+A tiny programming language that compiles to small native programs for Windows, Linux and Mac.
+
+[![Tests](../../actions/workflows/test.yml/badge.svg)](../../actions/workflows/test.yml)
+![Version 0.1](https://img.shields.io/badge/version-0.1-00a888?style=flat)
+![Windows, Linux, Mac](https://img.shields.io/badge/makes-Windows%20%C2%B7%20Linux%20%C2%B7%20Mac-00a888?style=flat)
+[![MIT license](https://img.shields.io/badge/license-MIT-00a888?style=flat)](LICENSE)
+
+[**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**Guide en français**](GUIDE.fr.md)
+
+</div>
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/code-dark.svg">
+  <img alt="A short Colibri program, its result, and the five programs made by coli build" src="assets/code-light.svg" width="100%">
+</picture>
+
+<br><br>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🪶 Easy
+
+No types to write, no `:`, no `self.`, no imports, no null. The whole language fits on [one page](GUIDE.md).
+
+</td>
+<td width="50%" valign="top">
+
+### ⚡ Fast
+
+The compiler works out every type, then LLVM optimizes. In the same league as Rust, [7 to 275 times faster than Python](#speed).
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🛟 Safe
+
+Most mistakes are found before the program runs. While it runs, a bad position or a number that is too big gives a clear message, not a wrong result.
+
+</td>
+<td valign="top">
+
+### 📦 Alone
+
+`coli build` makes one small file per system, often under 100 KB. Nothing to install on the other side.
+
+</td>
+</tr>
+</table>
+
+> [!NOTE]
+> Colibri is young. Version 0.1 is great for small tools and for learning, and the language may still change. So far it has only been run on Macs: if you try it on Windows or Linux, [tell us](../../issues).
+
+## Start
+
+You need [Rust](https://rustup.rs) and [Zig 0.17](https://ziglang.org/download/) in your `PATH`. Zig is what writes programs for every system.
+
+```sh
+cargo build --release
+```
+
+```sh
+target/release/coli run examples/guess.coli
+```
+
+| Command | What it does |
+|:--|:--|
+| `coli run game.coli` | runs the program |
+| `coli build game.coli` | makes the Windows, Linux and Mac programs |
+| `coli check game.coli` | looks for mistakes without running |
+
+## A one-minute tour
+
+```python coli
+name = "Ada"
+print("Hello {name}, 2 + 2 = {2 + 2}")
+
+for i in 1 to 3                      # 1, 2 and 3
+    print(i)
+
+fruits = ["kiwi", "apple"]           # lists
+fruits.add("banana")
+fruits.sort()
+print(fruits, fruits[0], fruits[-1])
+
+ages = {"bob": 12, "zoe": 30}        # maps
+for who, age in ages
+    if age >= 18
+        print("{who} is an adult")
+
+func double(x)                       # works with numbers, texts, lists...
+    return x * 2
+print(double(21), double("ha"))
+```
+
+**The same thing, with less around it**
+
+<table>
+<tr><th align="left">Colibri</th><th align="left">Python</th></tr>
+<tr><td valign="top">
+
+```python coli
+thing Dog
+    name = "Rex"
+    age = 1
+
+    func birthday()
+        age += 1
+
+rex = Dog(age = 4)
+rex.birthday()
+print("{rex.name} is {rex.age}")
+```
+
+</td><td valign="top">
+
+```python
+class Dog:
+    def __init__(self, name="Rex", age=1):
+        self.name = name
+        self.age = age
+
+    def birthday(self):
+        self.age += 1
+
+rex = Dog(age=4)
+rex.birthday()
+print(f"{rex.name} is {rex.age}")
+```
+
+</td></tr>
+</table>
+
+**Errors that help**
+
+```text
+Error in game.coli, line 2: `nmae` doesn't exist
+
+  2 | print(nmae)
+    |       ^
+Hint: did you mean `name`?
+```
+
+```text
+Error in game.coli, line 2: `age` is a number, it can't become a text
+
+  2 | age = "twelve"
+    |       ^
+Hint: use another name for the new value
+```
+
+## Speed
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
+  <img alt="Time of seven programs in Colibri and Rust. The numbers are in the table below." src="assets/speed-light.svg" width="100%">
+</picture>
+
+<details>
+<summary><b>The numbers, and how they were measured</b></summary>
+<br>
+
+| Seconds | Colibri | Rust 1.100 | Rust, overflow checks on | Python 3.9 |
+|:--|--:|--:|--:|--:|
+| matrix | **0.053** | 0.105 | 0.106 | 14.6 |
+| sort | **0.061** | 0.109 | 0.113 | 3.2 |
+| words | **0.208** | 0.274 | 0.270 | 1.5 |
+| fib | 0.226 | **0.174** | 0.227 | 14.2 |
+| sieve | 0.046 | **0.033** | 0.041 | 3.1 |
+| nbody | 0.179 | **0.124** | 0.125 | 31.2 |
+| trees | 0.140 | **0.092** | 0.092 | 14.2 |
+
+Apple M4, best of 5 runs (one run for Python), Rust with `opt-level=3`. The [three versions](bench) use the same algorithm and are written simply: an expert could make some of the Rust ones faster. Colibri always checks that whole numbers don't overflow, Rust doesn't by default. Try it with `python3 bench/run.py`.
+
+</details>
+
+## How it works
+
+```mermaid
+flowchart LR
+    A([game.coli]) --> B[Read<br><code>syntax.rs</code>]
+    B --> C[Work out types<br><code>check.rs</code>]
+    C --> D[Write C<br><code>gen.rs</code>]
+    R([Memory, texts, lists<br><code>colibri.c</code>]) --> E
+    D --> E[Zig + LLVM]
+    E --> W([Windows])
+    E --> L([Linux])
+    E --> M([Mac])
+```
+
+Each function is compiled once per kind of value it receives, so nothing is guessed while the program runs. Memory is cleaned automatically by a small garbage collector.
+
+<details>
+<summary><b>How it is tested</b></summary>
+<br>
+
+- `cargo test` runs the programs of [`tests/`](tests), including every example of the guides, then runs them again in a torture mode where memory is cleaned all the time.
+- `python3 tests/fuzz.py` breaks programs at random to look for crashes, and compares random programs with Python.
+- `python3 tests/cross.py` checks that programs built on one system work on the others.
+
+</details>
+
+## Next
+
+- [x] Lists, maps, things, files, maths, random
+- [x] Windows, Linux and Mac programs from one computer
+- [ ] Ready-to-use downloads, without Rust or Zig to install
+- [ ] Colors in VS Code
+- [ ] Programs in several files
+- [ ] Catching errors while running
+- [ ] Network
+- [ ] Graphics and games
+
+Ideas and bug reports are welcome in the [issues](../../issues). A good report has the `.coli` file and what you expected.
+
+<div align="center">
+<br>
+<img src="assets/logo.svg" width="72" alt="">
+<br>
+<sub><a href="LICENSE">MIT license</a></sub>
+</div>

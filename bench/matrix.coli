@@ -1,0 +1,28 @@
+func make(n, seed)
+    m = []
+    for i in 0 to n - 1
+        row = []
+        for j in 0 to n - 1
+            row.add((i * j + seed) % 10 + 0.5)
+        m.add(row)
+    return m
+
+func multiply(a, b, n)
+    c = []
+    for i in 0 to n - 1
+        row = [0.0] * n
+        line = a[i]
+        for k in 0 to n - 1
+            x = line[k]
+            other = b[k]
+            for j in 0 to n - 1
+                row[j] += x * other[j]
+        c.add(row)
+    return c
+
+n = 700
+c = multiply(make(n, 1), make(n, 2), n)
+total = 0
+for row in c
+    total += sum(row)
+print(total)

@@ -1,0 +1,70 @@
+# generics, promotion, recursion
+func fact(n)
+    if n > 1
+        return n * fact(n - 1)
+    return 1
+print(fact(20), 10 / 4, 7 // 2, -7 // 2, -7 % 3, 2 ** 10, 0.1 + 0.2)
+prices = []
+prices.add(5)
+prices.add(2.5)
+print(prices, sum(prices), max(prices))
+x = 1
+x += 0.5
+print(x)
+func pair(a, b = 2)
+    return [a, b]
+print(pair(1), pair(1.5, b = 3), pair("a", "b"))
+ages = {"bob": 12, "léa": 30}
+ages["max"] = 7
+for k, v in ages
+    print("{k}: {v}")
+if "bob" in ages and 5 in 1 to 10
+    print("yes", ages.get("zoe", 0), ages)
+thing Node
+    name = "root"
+    children = []
+    func add(n)
+        children.add(n)
+        return self
+    func count()
+        total = 1
+        for c in children
+            total += c.count()
+        return total
+t = Node("top")
+t.add(Node("a").add(Node("b"))).add(Node("c"))
+print(t.count(), t)
+score = 0
+func win()
+    global score
+    score += 10
+win()
+win()
+print(score)
+s = "Été à la plage"
+print(s.upper(), s.length, s[0], s[-1], s[0 to 2], s.split(" "))
+a, b = 1, 2
+a, b = b, a
+print(a, b, 1 < a < 3)
+words = "the cat the dog".split()
+count = {}
+for w in words
+    count[w] = count.get(w, 0) + 1
+print(count, count.keys(), count.values())
+n = number("4")
+for i in 1 to n
+    write(i, "")
+print()
+for i in 10 to 1 step -3
+    write(i, "")
+print()
+for i in 0 to 1 step 0.25
+    write(i, "")
+print()
+l = [3, 1, 2]
+l.sort()
+print(l, l.length, l == [1, 2, 3], [0] * 5, l + [9])
+people = [Node("z"), Node("b")]
+people.sort_by("name")
+print(people[0].name)
+print("{"in" + 'side'} {round(3.14159, 2)}")

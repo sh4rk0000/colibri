@@ -1,0 +1,42 @@
+m = {"a": 1, "b": 2}
+m["c"] = 3
+m["a"] += 10
+print(m, len(m), m["a"], "b" in m, "z" in m, m.get("z", -1))
+m.remove("b")
+m.remove("nope")
+print(m, m.keys(), m.values())
+m["b"] = 5
+for k in m
+    write(k, m[k], "")
+print()
+n = {1: "one", -5: "minus five"}
+n[number("7")] = "seven"
+print(n, n[-5], 7 in n)
+big = {}
+for i in 1 to 20000
+    big[i * 7919 % 100003] = i
+total = 0
+for k, v in big
+    total += k * v % 1000
+print(len(big), total)
+for i in 1 to 19990
+    big.remove(i * 7919 % 100003)
+print(len(big), big)
+texts = {}
+for i in 1 to 5000
+    texts["key {i}"] = [i]
+texts["key 77"].add(5)
+print(len(texts), texts["key 77"], texts["key 5000"])
+c = texts.copy()
+c.clear()
+print(len(c), len(texts), {"a": 1, "b": 2} == {"b": 2, "a": 1}, {"a": 1} == {"a": 2})
+deep = {"x": {"y": [1, 2]}}
+deep["x"]["z"] = []
+deep["x"]["z"].add(3)
+print(deep)
+flags = {"on": true}
+flags["off"] = false
+print(flags, flags["off"])
+money = {"bob": 1}
+money["bob"] += 0.5
+print(money)

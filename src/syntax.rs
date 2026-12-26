@@ -1,0 +1,1122 @@
+//! Text -> tokens -> syntax tree.
+
+use std::rc::Rc;
+
+#[derive(Debug, Clone)]
+pub struct Error {
+    pub line: u32,
+    pub col: u32,
+    pub msg: String,
+    pub hint: Option<String>,
+}
+pub type Res<T> = Result<T, Error>;
+
+pub fn err<T>(at: Pos, msg: impl Into<String>) -> Res<T> {
+    Err(Error { line: at.line, col: at.col, msg: msg.into(), hint: None })
+}
+pub fn err_hint<T>(at: Pos, msg: impl Into<String>, hint: impl Into<String>) -> Res<T> {
+    Err(Error { line: at.line, col: at.col, msg: msg.into(), hint: Some(hint.into()) })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Pos {
+    pub line: u32,
+    pub col: u32,
+}
+
+// ------------------------------------------------------------------ tree
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    IDiv,
+    Mod,
+    Pow,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(Debug, Clone)]
+pub struct Expr {
+    pub id: u32,
+    pub at: Pos,
+    pub kind: Kind,
+}
+
+#[derive(Debug, Clone)]
+pub enum Kind {
+    Int(i64),
+    Dec(f64),
+    Bool(bool),
+    Text(String),
+    Interp(Vec<Expr>),
+    Name(String),
+    SelfRef,
+    List(Vec<Expr>),
+    Map(Vec<(Expr, Expr)>),
+    Neg(Box<Expr>),
+    Not(Box<Expr>),
+    And(Box<Expr>, Box<Expr>),
+    Or(Box<Expr>, Box<Expr>),
+    In(Box<Expr>, Box<Expr>),
+    Bin(Op, Box<Expr>, Box<Expr>),
+    Range(Box<Expr>, Box<Expr>, Option<Box<Expr>>),
+    Call(String, Args),
+    Method(Box<Expr>, String, Args),
+    Field(Box<Expr>, String),
+    Index(Box<Expr>, Box<Expr>),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Args {
+    pub list: Vec<Expr>,
+    pub named: Vec<(String, Expr)>,
+}
+
+#[derive(Debug)]
+pub struct Stmt {
+    pub at: Pos,
+    pub kind: Do,
+}
+
+#[derive(Debug)]
+pub enum Do {
+    Expr(Expr),
+    Assign(Vec<Expr>, Vec<Expr>),
+    Change(Expr, Op, Expr),
+    If(Expr, Vec<Stmt>, Vec<Stmt>),
+    While(Expr, Vec<Stmt>),
+    Repeat(Option<Expr>, Vec<Stmt>),
+    For(Vec<(String, u32)>, Expr, Vec<Stmt>),
+    Return(Option<Expr>),
+    Break,
+    Continue,
+    Global(Vec<String>),
+}
+
+#[derive(Debug)]
+pub struct Param {
+    pub name: String,
+    pub default: Option<Expr>,
+}
+
+#[derive(Debug)]
+pub struct Func {
+    pub name: String,
+    pub at: Pos,
+    pub params: Vec<Param>,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Debug)]
+pub struct Thing {
+    pub name: String,
+    pub at: Pos,
+    pub fields: Vec<(String, Pos, Expr)>,
+    pub methods: Vec<Rc<Func>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Program {
+    pub funcs: Vec<Rc<Func>>,
+    pub things: Vec<Rc<Thing>>,
+    pub main: Vec<Stmt>,
+}
+
+// ------------------------------------------------------------------ tokens
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Int(i64),
+    Dec(f64),
+    Str(Vec<Part>),
+    Name(String),
+    Sym(&'static str),
+    Line,
+    Indent,
+    Dedent,
+    End,
+}
+#[derive(Debug, Clone, PartialEq)]
+enum Part {
+    Text(String),
+    Code(Vec<(Tok, Pos)>),
+}
+
+const SYMBOLS: &[&str] = &[
+    "**=", "//=", "**", "//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")",
+    "[", "]", "{", "}", ",", ".", ":",
+];
+
+struct Lexer {
+    src: Vec<char>,
+    i: usize,
+    at: Pos,
+    depth: u32,
+}
+
+impl Lexer {
+    fn peek(&self, n: usize) -> char {
+        self.src.get(self.i + n).copied().unwrap_or('\0')
+    }
+    fn next(&mut self) -> char {
+        let c = self.peek(0);
+        self.i += 1;
+        if c == '\n' {
+            self.at = Pos { line: self.at.line + 1, col: 1 };
+        } else {
+            self.at.col += 1;
+        }
+        c
+    }
+
+    /// Reads the whole file, or up to the closing `}` when inside "a {text}".
+    fn tokens(&mut self, in_text: bool) -> Res<Vec<(Tok, Pos)>> {
+        let mut out: Vec<(Tok, Pos)> = vec![];
+        let mut indents = vec![0u32];
+        let mut brackets: Vec<(char, Pos)> = vec![];
+        let mut line_start = !in_text;
+        loop {
+            if line_start && brackets.is_empty() {
+                line_start = false;
+                let mut width = 0;
+                loop {
+                    match self.peek(0) {
+                        ' ' => width += 1,
+                        '\t' => width = (width / 4 + 1) * 4,
+                        '\r' => {}
+                        _ => break,
+                    }
+                    self.next();
+                }
+                match self.peek(0) {
+                    '\n' => {
+                        self.next();
+                        line_start = true;
+                        continue;
+                    }
+                    '#' => {}
+                    '\0' if self.i >= self.src.len() => {}
+                    _ => {
+                        if width > *indents.last().unwrap() {
+                            indents.push(width);
+                            out.push((Tok::Indent, self.at));
+                        }
+                        while width < *indents.last().unwrap() {
+                            indents.pop();
+                            out.push((Tok::Dedent, self.at));
+                        }
+                        if width != *indents.last().unwrap() {
+                            return err_hint(self.at, "this line is not lined up with the lines above", "use 4 spaces for each level");
+                        }
+                    }
+                }
+            }
+            let at = self.at;
+            let c = self.peek(0);
+            if self.i >= self.src.len() {
+                if in_text {
+                    return err_hint(at, "a `{` in this text is never closed", "write \\{ if you want a real {");
+                }
+                if let Some((b, p)) = brackets.last() {
+                    return err(*p, format!("this `{b}` is never closed"));
+                }
+                if !matches!(out.last(), None | Some((Tok::Line, _))) {
+                    out.push((Tok::Line, at));
+                }
+                for _ in 1..indents.len() {
+                    out.push((Tok::Dedent, at));
+                }
+                out.push((Tok::End, at));
+                return Ok(out);
+            }
+            match c {
+                '\n' => {
+                    if in_text {
+                        return err_hint(at, "a `{` in this text is never closed", "write \\{ if you want a real {");
+                    }
+                    self.next();
+                    if brackets.is_empty() {
+                        if !matches!(out.last(), None | Some((Tok::Line, _))) {
+                            out.push((Tok::Line, at));
+                        }
+                        line_start = true;
+                    }
+                }
+                ' ' | '\t' | '\r' => {
+                    self.next();
+                }
+                '#' => {
+                    while self.i < self.src.len() && self.peek(0) != '\n' {
+                        self.next();
+                    }
+                }
+                '"' | '\'' => {
+                    let t = self.text(c)?;
+                    out.push((t, at));
+                }
+                '0'..='9' => {
+                    let t = self.number()?;
+                    out.push((t, at));
+                }
+                _ if c.is_alphabetic() || c == '_' => {
+                    let mut s = String::new();
+                    while self.peek(0).is_alphanumeric() || self.peek(0) == '_' {
+                        s.push(self.next());
+                    }
+                    out.push((Tok::Name(s), at));
+                }
+                _ => {
+                    let Some(sym) = SYMBOLS.iter().find(|s| s.chars().enumerate().all(|(k, ch)| self.peek(k) == ch)) else {
+                        return match c {
+                            '&' => err_hint(at, "`&` doesn't exist here", "write `and`"),
+                            '|' => err_hint(at, "`|` doesn't exist here", "write `or`"),
+                            '!' => err_hint(at, "`!` doesn't exist here", "write `not`"),
+                            ';' => err_hint(at, "`;` is not needed", "just start a new line"),
+                            '“' | '”' | '«' | '»' | '‘' | '’' => err_hint(at, "these quotes don't work", "use the simple ones: \"text\""),
+                            _ => err(at, format!("I don't understand the character `{c}`")),
+                        };
+                    };
+                    match *sym {
+                        "(" | "[" | "{" => brackets.push((c, at)),
+                        ")" | "]" | "}" => match brackets.pop() {
+                            None if in_text && c == '}' => {
+                                self.next();
+                                out.push((Tok::End, at));
+                                return Ok(out);
+                            }
+                            Some((b, _)) if matches!((b, c), ('(', ')') | ('[', ']') | ('{', '}')) => {}
+                            Some((b, _)) => return err(at, format!("this `{c}` doesn't match the `{b}` opened before")),
+                            None => return err(at, format!("this `{c}` closes nothing")),
+                        },
+                        _ => {}
+                    }
+                    for _ in 0..sym.len() {
+                        self.next();
+                    }
+                    out.push((Tok::Sym(sym), at));
+                }
+            }
+        }
+    }
+
+    fn number(&mut self) -> Res<Tok> {
+        let at = self.at;
+        let mut s = String::new();
+        let mut dec = false;
+        loop {
+            let c = self.peek(0);
+            if c.is_ascii_digit() {
+                s.push(c);
+            } else if c == '.' && !dec && self.peek(1).is_ascii_digit() {
+                dec = true;
+                s.push('.');
+            } else if (c == 'e' || c == 'E')
+                && !s.contains('e')
+                && (self.peek(1).is_ascii_digit() || (matches!(self.peek(1), '-' | '+') && self.peek(2).is_ascii_digit()))
+            {
+                dec = true;
+                s.push('e');
+                self.next();
+                s.push(self.peek(0));
+            } else if c != '_' {
+                break;
+            }
+            self.next();
+        }
+        if self.peek(0).is_alphabetic() {
+            return err_hint(at, "a name can't start with a number", "put the letters first, like `x2`");
+        }
+        if dec {
+            let v: f64 = s.parse().unwrap_or(f64::INFINITY);
+            return if v.is_finite() { Ok(Tok::Dec(v)) } else { err(at, "this number is too big") };
+        }
+        match s.parse() {
+            Ok(v) => Ok(Tok::Int(v)),
+            Err(_) => err_hint(at, "this whole number is too big", "add .0 at the end to make it a decimal number"),
+        }
+    }
+
+    fn text(&mut self, quote: char) -> Res<Tok> {
+        let start = self.at;
+        if self.depth > 20 {
+            return err(start, "too many texts inside texts");
+        }
+        self.next();
+        // """ long text on several lines """
+        let long = self.peek(0) == quote && self.peek(1) == quote;
+        if long {
+            self.next();
+            self.next();
+            if self.peek(0) == '\r' {
+                self.next();
+            }
+            if self.peek(0) == '\n' {
+                self.next();
+            }
+        }
+        let mut parts = vec![];
+        let mut s = String::new();
+        loop {
+            let at = self.at;
+            if self.i >= self.src.len() || (!long && self.peek(0) == '\n') {
+                return err_hint(start, "this text is never closed", format!("add {quote} at the end"));
+            }
+            let c = self.next();
+            match c {
+                _ if c == quote && !long => break,
+                _ if c == quote && self.peek(0) == quote && self.peek(1) == quote => {
+                    self.next();
+                    self.next();
+                    break;
+                }
+                '\\' => match self.next() {
+                    'n' => s.push('\n'),
+                    't' => s.push('\t'),
+                    'r' => s.push('\r'),
+                    '0' => s.push('\0'),
+                    'e' => s.push('\x1b'),
+                    c @ ('\\' | '"' | '\'' | '{' | '}') => s.push(c),
+                    c => return err_hint(at, format!("`\\{c}` means nothing"), "write \\\\ for a real \\"),
+                },
+                '{' => {
+                    if !s.is_empty() {
+                        parts.push(Part::Text(std::mem::take(&mut s)));
+                    }
+                    self.depth += 1;
+                    let code = self.tokens(true)?;
+                    self.depth -= 1;
+                    if code.len() == 1 {
+                        return err_hint(at, "there is nothing between { and }", "write \\{\\} if you want real braces");
+                    }
+                    parts.push(Part::Code(code));
+                }
+                '\r' if self.peek(0) == '\n' => {}
+                _ => s.push(c),
+            }
+        }
+        if !s.is_empty() || parts.is_empty() {
+            parts.push(Part::Text(s));
+        }
+        Ok(Tok::Str(parts))
+    }
+}
+
+// ------------------------------------------------------------------ parser
+
+struct Parser {
+    toks: Vec<(Tok, Pos)>,
+    i: usize,
+    ids: u32,
+    depth: u32,
+}
+
+const KEYWORDS: &[&str] = &[
+    "if", "else", "elif", "while", "repeat", "for", "in", "func", "thing", "return", "break", "continue", "and", "or", "not", "true",
+    "false", "global", "self",
+];
+
+pub fn parse(src: &str) -> Res<Program> {
+    let src = src.strip_prefix('\u{feff}').unwrap_or(src);
+    let toks = Lexer { src: src.chars().collect(), i: 0, at: Pos { line: 1, col: 1 }, depth: 0 }.tokens(false)?;
+    let mut p = Parser { toks, i: 0, ids: 0, depth: 0 };
+    let mut prog = Program::default();
+    while *p.peek() != Tok::End {
+        if p.is_word("func") {
+            let f = p.func()?;
+            if prog.funcs.iter().any(|g| g.name == f.name) {
+                return err(f.at, format!("the function `{}` already exists", f.name));
+            }
+            prog.funcs.push(Rc::new(f));
+        } else if p.is_word("thing") {
+            let t = p.thing()?;
+            if prog.things.iter().any(|g| g.name == t.name) {
+                return err(t.at, format!("the thing `{}` already exists", t.name));
+            }
+            prog.things.push(Rc::new(t));
+        } else {
+            p.stmt(&mut prog.main)?;
+        }
+    }
+    if let Some(t) = prog.things.iter().find(|t| prog.funcs.iter().any(|f| f.name == t.name)) {
+        return err(t.at, format!("`{}` is both a thing and a function: rename one", t.name));
+    }
+    Ok(prog)
+}
+
+impl Parser {
+    fn peek(&self) -> &Tok {
+        &self.toks[self.i].0
+    }
+    fn at(&self) -> Pos {
+        self.toks[self.i].1
+    }
+    fn next(&mut self) -> Tok {
+        let t = self.toks[self.i].0.clone();
+        if self.i + 1 < self.toks.len() {
+            self.i += 1;
+        }
+        t
+    }
+    fn is(&self, s: &str) -> bool {
+        matches!(self.peek(), Tok::Sym(x) if *x == s)
+    }
+    fn is_word(&self, s: &str) -> bool {
+        matches!(self.peek(), Tok::Name(x) if x == s)
+    }
+    fn eat(&mut self, s: &str) -> bool {
+        let yes = self.is(s);
+        if yes {
+            self.next();
+        }
+        yes
+    }
+    fn eat_word(&mut self, s: &str) -> bool {
+        let yes = self.is_word(s);
+        if yes {
+            self.next();
+        }
+        yes
+    }
+    fn found(&self) -> String {
+        match self.peek() {
+            Tok::Int(v) => format!("`{v}`"),
+            Tok::Dec(v) => format!("`{v}`"),
+            Tok::Str(_) => "a text".into(),
+            Tok::Name(n) => format!("`{n}`"),
+            Tok::Sym(s) => format!("`{s}`"),
+            Tok::Line | Tok::Dedent | Tok::End => "the end of the line".into(),
+            Tok::Indent => "extra spaces".into(),
+        }
+    }
+    fn expect(&mut self, s: &str) -> Res<()> {
+        if self.eat(s) {
+            return Ok(());
+        }
+        err(self.at(), format!("I expected `{s}` here, but found {}", self.found()))
+    }
+    fn name(&mut self, what: &str) -> Res<String> {
+        let at = self.at();
+        match self.peek().clone() {
+            Tok::Name(n) if KEYWORDS.contains(&n.as_str()) => {
+                err_hint(at, format!("`{n}` is a word of the language, it can't be {what}"), "choose another name")
+            }
+            Tok::Name(n) => {
+                self.next();
+                Ok(n)
+            }
+            _ => err(at, format!("I expected {what} here, but found {}", self.found())),
+        }
+    }
+    fn mk(&mut self, at: Pos, kind: Kind) -> Expr {
+        self.ids += 1;
+        Expr { id: self.ids, at, kind }
+    }
+    fn end_line(&mut self) -> Res<()> {
+        match self.peek() {
+            Tok::Line => {
+                self.next();
+                Ok(())
+            }
+            Tok::End | Tok::Dedent => Ok(()),
+            Tok::Sym("=") => err_hint(self.at(), "I didn't expect `=` here", "to compare two values, use =="),
+            _ => err(self.at(), format!("I didn't expect {} here", self.found())),
+        }
+    }
+
+    fn block(&mut self, what: &str) -> Res<Vec<Stmt>> {
+        let colon = self.eat(":");
+        let mut out = vec![];
+        if *self.peek() != Tok::Line {
+            if colon {
+                self.stmt(&mut out)?; // if x > 3: print("yes")
+                return Ok(out);
+            }
+            if self.is("=") {
+                return err_hint(self.at(), "`=` gives a value to a name", "to compare two values, use ==");
+            }
+            return err(self.at(), format!("I didn't expect {} here", self.found()));
+        }
+        let at = self.at();
+        self.next();
+        if *self.peek() != Tok::Indent {
+            return err_hint(at, format!("{what} needs something inside"), "put the lines below it 4 spaces to the right");
+        }
+        self.next();
+        while !matches!(self.peek(), Tok::Dedent | Tok::End) {
+            self.stmt(&mut out)?;
+        }
+        if *self.peek() == Tok::Dedent {
+            self.next();
+        }
+        Ok(out)
+    }
+
+    fn func(&mut self) -> Res<Func> {
+        self.next();
+        let at = self.at();
+        let name = self.name("the name of the function")?;
+        if !self.is("(") {
+            return err_hint(self.at(), "a function needs ( ) after its name", format!("func {name}()"));
+        }
+        self.next();
+        let mut params: Vec<Param> = vec![];
+        while !self.is(")") {
+            let pat = self.at();
+            let pname = self.name("a name")?;
+            if params.iter().any(|p| p.name == pname) {
+                return err(pat, format!("`{pname}` is there twice"));
+            }
+            let mut default = None;
+            if self.eat("=") {
+                let e = self.expr()?;
+                let simple = match &e.kind {
+                    Kind::Neg(x) => matches!(x.kind, Kind::Int(_) | Kind::Dec(_)),
+                    k => matches!(k, Kind::Int(_) | Kind::Dec(_) | Kind::Text(_) | Kind::Bool(_)),
+                };
+                if !simple {
+                    return err(e.at, "a default value must be a simple number, text, true or false");
+                }
+                default = Some(e);
+            } else if params.iter().any(|p| p.default.is_some()) {
+                return err(pat, format!("`{pname}` needs a default value too, because the one before has one"));
+            }
+            params.push(Param { name: pname, default });
+            if !self.eat(",") {
+                break;
+            }
+        }
+        self.expect(")")?;
+        let body = self.block("a function")?;
+        Ok(Func { name, at, params, body })
+    }
+
+    fn thing(&mut self) -> Res<Thing> {
+        self.next();
+        let at = self.at();
+        let name = self.name("the name of the thing")?;
+        let mut t = Thing { name, at, fields: vec![], methods: vec![] };
+        self.eat(":");
+        if *self.peek() != Tok::Line {
+            return err(self.at(), format!("I didn't expect {} here", self.found()));
+        }
+        self.next();
+        if *self.peek() != Tok::Indent {
+            return err_hint(at, "a thing needs something inside", "for example:  life = 100");
+        }
+        self.next();
+        while !matches!(self.peek(), Tok::Dedent | Tok::End) {
+            let fat = self.at();
+            if self.is_word("func") {
+                let f = self.func()?;
+                if t.fields.iter().any(|x| x.0 == f.name) || t.methods.iter().any(|m| m.name == f.name) {
+                    return err(f.at, format!("`{}` is there twice in this thing", f.name));
+                }
+                t.methods.push(Rc::new(f));
+                continue;
+            }
+            let fname = self.name("a name like `life = 100`, or a func")?;
+            if t.fields.iter().any(|x| x.0 == fname) || t.methods.iter().any(|m| m.name == fname) {
+                return err(fat, format!("`{fname}` is there twice in this thing"));
+            }
+            if !self.eat("=") {
+                return err_hint(self.at(), format!("`{fname}` needs a starting value"), format!("{fname} = 0"));
+            }
+            let e = self.expr()?;
+            self.end_line()?;
+            t.fields.push((fname, fat, e));
+        }
+        if *self.peek() == Tok::Dedent {
+            self.next();
+        }
+        Ok(t)
+    }
+
+    fn stmt(&mut self, out: &mut Vec<Stmt>) -> Res<()> {
+        self.depth += 1;
+        if self.depth > 200 {
+            return err(self.at(), "too many blocks inside blocks");
+        }
+        let r = self.stmt_inner(out);
+        self.depth -= 1;
+        r
+    }
+
+    fn stmt_inner(&mut self, out: &mut Vec<Stmt>) -> Res<()> {
+        let at = self.at();
+        let word = match self.peek() {
+            Tok::Indent => return err_hint(at, "this line starts too far to the right", "line it up with the line above"),
+            Tok::Name(n) => n.clone(),
+            _ => String::new(),
+        };
+        let after = self.toks.get(self.i + 1).map(|t| t.0.clone()).unwrap_or(Tok::End);
+        let kind = match word.as_str() {
+            "if" => {
+                self.next();
+                self.if_rest()?
+            }
+            "while" => {
+                self.next();
+                let c = self.expr()?;
+                Do::While(c, self.block("`while`")?)
+            }
+            "repeat" => {
+                self.next();
+                let n = if matches!(self.peek(), Tok::Line | Tok::Sym(":")) { None } else { Some(self.expr()?) };
+                Do::Repeat(n, self.block("`repeat`")?)
+            }
+            "for" => {
+                self.next();
+                let mut names = vec![];
+                loop {
+                    let n = self.name("a name")?;
+                    self.ids += 1;
+                    names.push((n, self.ids));
+                    if !self.eat(",") {
+                        break;
+                    }
+                }
+                if names.len() > 2 {
+                    return err(at, "`for` can have one or two names, not more");
+                }
+                if !self.eat_word("in") {
+                    return err_hint(self.at(), format!("I expected `in` here, but found {}", self.found()), "for i in 1 to 10");
+                }
+                let e = self.expr()?;
+                Do::For(names, e, self.block("`for`")?)
+            }
+            "return" => {
+                self.next();
+                let v = if matches!(self.peek(), Tok::Line | Tok::End | Tok::Dedent) { None } else { Some(self.expr()?) };
+                self.end_line()?;
+                Do::Return(v)
+            }
+            "break" | "continue" => {
+                self.next();
+                self.end_line()?;
+                if word == "break" {
+                    Do::Break
+                } else {
+                    Do::Continue
+                }
+            }
+            "global" => {
+                self.next();
+                let mut names = vec![self.name("a name")?];
+                while self.eat(",") {
+                    names.push(self.name("a name")?);
+                }
+                self.end_line()?;
+                Do::Global(names)
+            }
+            "else" | "elif" => return err_hint(at, format!("this `{word}` has no `if` before it"), "line it up with its `if`"),
+            "func" | "thing" => return err_hint(at, format!("a {word} can't be inside another block"), "move it to the left edge"),
+            "def" | "fn" | "function" if matches!(after, Tok::Name(_)) => {
+                return err_hint(at, format!("`{word}` doesn't exist here"), "use `func` to make a function")
+            }
+            "class" | "struct" if matches!(after, Tok::Name(_)) => {
+                return err_hint(at, format!("`{word}` doesn't exist here"), "use `thing`")
+            }
+            "import" | "from" | "using" | "include" if matches!(after, Tok::Name(_)) => {
+                return err_hint(at, "nothing to import here", "files, random, time and maths are already included")
+            }
+            "let" | "var" | "const" if matches!(after, Tok::Name(_)) => {
+                return err_hint(at, format!("`{word}` is not needed"), "just write `name = value`")
+            }
+            _ => {
+                let mut left = vec![self.expr()?];
+                while self.eat(",") {
+                    left.push(self.expr()?);
+                }
+                if self.eat("=") {
+                    let mut right = vec![self.expr()?];
+                    while self.eat(",") {
+                        right.push(self.expr()?);
+                    }
+                    if left.len() != right.len() {
+                        return err(at, format!("{} names on the left, but {} values on the right", left.len(), right.len()));
+                    }
+                    for l in &left {
+                        self.check_target(l)?;
+                    }
+                    self.end_line()?;
+                    Do::Assign(left, right)
+                } else {
+                    if left.len() > 1 {
+                        return err(self.at(), format!("I expected `=` here, but found {}", self.found()));
+                    }
+                    let e = left.pop().unwrap();
+                    let op = match self.peek() {
+                        Tok::Sym("+=") => Some(Op::Add),
+                        Tok::Sym("-=") => Some(Op::Sub),
+                        Tok::Sym("*=") => Some(Op::Mul),
+                        Tok::Sym("/=") => Some(Op::Div),
+                        Tok::Sym("//=") => Some(Op::IDiv),
+                        Tok::Sym("%=") => Some(Op::Mod),
+                        Tok::Sym("**=") => Some(Op::Pow),
+                        _ => None,
+                    };
+                    if let Some(op) = op {
+                        self.check_target(&e)?;
+                        self.next();
+                        let v = self.expr()?;
+                        self.end_line()?;
+                        Do::Change(e, op, v)
+                    } else {
+                        if let (Kind::Name(n), Tok::Str(_) | Tok::Int(_) | Tok::Name(_)) = (&e.kind, self.peek()) {
+                            return err_hint(
+                                self.at(),
+                                format!("I didn't expect {} here", self.found()),
+                                format!("to use a function, add ( ): {n}(...)"),
+                            );
+                        }
+                        self.end_line()?;
+                        match &e.kind {
+                            Kind::Call(..) | Kind::Method(..) => Do::Expr(e),
+                            Kind::Bin(Op::Eq, ..) => return err_hint(at, "this line does nothing", "to give a value, use a single ="),
+                            Kind::Name(n) => return err_hint(at, "this line does nothing", format!("to use a function, add ( ): {n}()")),
+                            _ => return err_hint(at, "this line does nothing", "use print(...) to show a value"),
+                        }
+                    }
+                }
+            }
+        };
+        out.push(Stmt { at, kind });
+        Ok(())
+    }
+
+    fn check_target(&self, e: &Expr) -> Res<()> {
+        match &e.kind {
+            Kind::Name(_) | Kind::Field(..) => Ok(()),
+            Kind::Index(_, i) if !matches!(i.kind, Kind::Range(..)) => Ok(()),
+            _ => err_hint(e.at, "I can't give a value to this", "on the left of = put a name, like `x = 5`"),
+        }
+    }
+
+    fn if_rest(&mut self) -> Res<Do> {
+        let c = self.expr()?;
+        let yes = self.block("`if`")?;
+        let at = self.at();
+        if self.eat_word("elif") {
+            let k = self.if_rest()?;
+            return Ok(Do::If(c, yes, vec![Stmt { at, kind: k }]));
+        }
+        if self.eat_word("else") {
+            if self.eat_word("if") {
+                let k = self.if_rest()?;
+                return Ok(Do::If(c, yes, vec![Stmt { at, kind: k }]));
+            }
+            return Ok(Do::If(c, yes, self.block("`else`")?));
+        }
+        Ok(Do::If(c, yes, vec![]))
+    }
+
+    // From loosest to tightest: or, and, not, comparisons, to, + -, * /, unary -, **, call.
+    fn expr(&mut self) -> Res<Expr> {
+        self.depth += 1;
+        if self.depth > 400 {
+            return err(self.at(), "this is too complicated, split it in several lines");
+        }
+        let mut l = self.and()?;
+        while self.is_word("or") {
+            let at = self.at();
+            self.next();
+            let r = self.and()?;
+            l = self.mk(at, Kind::Or(Box::new(l), Box::new(r)));
+        }
+        self.depth -= 1;
+        Ok(l)
+    }
+    fn and(&mut self) -> Res<Expr> {
+        let mut l = self.not()?;
+        while self.is_word("and") {
+            let at = self.at();
+            self.next();
+            let r = self.not()?;
+            l = self.mk(at, Kind::And(Box::new(l), Box::new(r)));
+        }
+        Ok(l)
+    }
+    fn not(&mut self) -> Res<Expr> {
+        let at = self.at();
+        let mut n = 0;
+        while self.eat_word("not") {
+            n += 1;
+        }
+        let mut e = self.compare()?;
+        for _ in 0..n {
+            e = self.mk(at, Kind::Not(Box::new(e)));
+        }
+        Ok(e)
+    }
+    fn compare(&mut self) -> Res<Expr> {
+        let l = self.range()?;
+        let Some((mut e, mut last)) = self.compare_one(l)? else { unreachable!() };
+        // 1 < x < 10
+        while let Some(right) = last.take() {
+            let at = self.at();
+            let again = matches!(self.peek(), Tok::Sym("==" | "!=" | "<" | "<=" | ">" | ">="));
+            if !again {
+                break;
+            }
+            if !matches!(right.kind, Kind::Name(_) | Kind::Int(_) | Kind::Dec(_)) {
+                return err_hint(at, "too many comparisons in a row", "join them with `and`");
+            }
+            let id_copy = self.mk(right.at, right.kind.clone());
+            let Some((next, l2)) = self.compare_one(id_copy)? else { unreachable!() };
+            last = l2;
+            e = self.mk(at, Kind::And(Box::new(e), Box::new(next)));
+        }
+        Ok(e)
+    }
+    #[allow(clippy::type_complexity)]
+    fn compare_one(&mut self, l: Expr) -> Res<Option<(Expr, Option<Expr>)>> {
+        let at = self.at();
+        let op = match self.peek() {
+            Tok::Sym("==") => Op::Eq,
+            Tok::Sym("!=") => Op::Ne,
+            Tok::Sym("<") => Op::Lt,
+            Tok::Sym("<=") => Op::Le,
+            Tok::Sym(">") => Op::Gt,
+            Tok::Sym(">=") => Op::Ge,
+            Tok::Name(n) if n == "in" => {
+                self.next();
+                let r = self.range()?;
+                return Ok(Some((self.mk(at, Kind::In(Box::new(l), Box::new(r))), None)));
+            }
+            Tok::Name(n) if n == "not" && matches!(&self.toks[self.i + 1].0, Tok::Name(m) if m == "in") => {
+                self.next();
+                self.next();
+                let r = self.range()?;
+                let e = self.mk(at, Kind::In(Box::new(l), Box::new(r)));
+                return Ok(Some((self.mk(at, Kind::Not(Box::new(e))), None)));
+            }
+            Tok::Name(n) if n == "is" => return err_hint(at, "`is` doesn't exist here", "use == to compare"),
+            _ => return Ok(Some((l, None))),
+        };
+        self.next();
+        let r = self.range()?;
+        let copy = r.clone();
+        Ok(Some((self.mk(at, Kind::Bin(op, Box::new(l), Box::new(r))), Some(copy))))
+    }
+    fn range(&mut self) -> Res<Expr> {
+        let l = self.sum()?;
+        if !self.is_word("to") {
+            return Ok(l);
+        }
+        let at = self.at();
+        self.next();
+        let r = self.sum()?;
+        let step = if self.eat_word("step") { Some(Box::new(self.sum()?)) } else { None };
+        Ok(self.mk(at, Kind::Range(Box::new(l), Box::new(r), step)))
+    }
+    fn sum(&mut self) -> Res<Expr> {
+        let mut l = self.product()?;
+        loop {
+            let op = match self.peek() {
+                Tok::Sym("+") => Op::Add,
+                Tok::Sym("-") => Op::Sub,
+                _ => return Ok(l),
+            };
+            let at = self.at();
+            self.next();
+            let r = self.product()?;
+            l = self.mk(at, Kind::Bin(op, Box::new(l), Box::new(r)));
+        }
+    }
+    fn product(&mut self) -> Res<Expr> {
+        let mut l = self.unary()?;
+        loop {
+            let op = match self.peek() {
+                Tok::Sym("*") => Op::Mul,
+                Tok::Sym("/") => Op::Div,
+                Tok::Sym("//") => Op::IDiv,
+                Tok::Sym("%") => Op::Mod,
+                _ => return Ok(l),
+            };
+            let at = self.at();
+            self.next();
+            let r = self.unary()?;
+            l = self.mk(at, Kind::Bin(op, Box::new(l), Box::new(r)));
+        }
+    }
+    fn unary(&mut self) -> Res<Expr> {
+        let at = self.at();
+        if self.eat("-") {
+            self.depth += 1;
+            if self.depth > 400 {
+                return err(at, "too many `-` in a row");
+            }
+            let e = self.unary()?;
+            self.depth -= 1;
+            return Ok(self.mk(at, Kind::Neg(Box::new(e))));
+        }
+        let l = self.postfix()?;
+        let at = self.at();
+        if self.eat("**") {
+            self.depth += 1;
+            if self.depth > 400 {
+                return err(at, "too many `**` in a row");
+            }
+            let r = self.unary()?;
+            self.depth -= 1;
+            return Ok(self.mk(at, Kind::Bin(Op::Pow, Box::new(l), Box::new(r))));
+        }
+        Ok(l)
+    }
+    fn args(&mut self) -> Res<Args> {
+        self.expect("(")?;
+        let mut a = Args::default();
+        while !self.is(")") {
+            let at = self.at();
+            if let (Tok::Name(n), Some((Tok::Sym("="), _))) = (self.peek().clone(), self.toks.get(self.i + 1)) {
+                self.next();
+                self.next();
+                if a.named.iter().any(|x| x.0 == n) {
+                    return err(at, format!("`{n}` is there twice"));
+                }
+                a.named.push((n, self.expr()?));
+            } else {
+                if !a.named.is_empty() {
+                    return err(at, "values without a name must come first");
+                }
+                a.list.push(self.expr()?);
+            }
+            if !self.eat(",") {
+                break;
+            }
+        }
+        if !self.is(")") {
+            return err_hint(self.at(), format!("I expected `,` or `)` here, but found {}", self.found()), "separate the values with ,");
+        }
+        self.next();
+        Ok(a)
+    }
+    fn postfix(&mut self) -> Res<Expr> {
+        let mut e = self.atom()?;
+        loop {
+            let at = self.at();
+            if self.eat(".") {
+                let nat = self.at();
+                let Tok::Name(n) = self.next() else { return err(nat, "I expected a name after the dot") };
+                e = if self.is("(") {
+                    let a = self.args()?;
+                    self.mk(nat, Kind::Method(Box::new(e), n, a))
+                } else {
+                    self.mk(nat, Kind::Field(Box::new(e), n))
+                };
+            } else if self.is("[") {
+                self.next();
+                let i = self.expr()?;
+                if self.is(":") {
+                    return err_hint(self.at(), "to take a part, use `to`", "like names[0 to 2]");
+                }
+                self.expect("]")?;
+                e = self.mk(at, Kind::Index(Box::new(e), Box::new(i)));
+            } else if self.is("(") {
+                return err(at, "only a function name can be followed by ( )");
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+    fn atom(&mut self) -> Res<Expr> {
+        let at = self.at();
+        match self.peek().clone() {
+            Tok::Int(v) => {
+                self.next();
+                Ok(self.mk(at, Kind::Int(v)))
+            }
+            Tok::Dec(v) => {
+                self.next();
+                Ok(self.mk(at, Kind::Dec(v)))
+            }
+            Tok::Str(parts) => {
+                self.next();
+                if let [Part::Text(s)] = parts.as_slice() {
+                    return Ok(self.mk(at, Kind::Text(s.clone())));
+                }
+                let mut out = vec![];
+                for p in parts {
+                    match p {
+                        Part::Text(s) => out.push(self.mk(at, Kind::Text(s))),
+                        Part::Code(toks) => {
+                            let mut sub = Parser { toks, i: 0, ids: self.ids, depth: self.depth };
+                            let e = sub.expr()?;
+                            if *sub.peek() != Tok::End {
+                                return err_hint(
+                                    sub.at(),
+                                    format!("I didn't expect {} inside {{ }}", sub.found()),
+                                    "write \\{ if you want a real {",
+                                );
+                            }
+                            self.ids = sub.ids;
+                            out.push(e);
+                        }
+                    }
+                }
+                Ok(self.mk(at, Kind::Interp(out)))
+            }
+            Tok::Name(n) => {
+                self.next();
+                match n.as_str() {
+                    "true" | "false" => return Ok(self.mk(at, Kind::Bool(n == "true"))),
+                    "True" | "False" => {
+                        return err_hint(at, format!("`{n}` doesn't exist here"), format!("write `{}`", n.to_lowercase()))
+                    }
+                    "None" | "null" | "nil" => {
+                        return err_hint(at, format!("`{n}` doesn't exist here"), "give a real value, like 0, \"\" or []")
+                    }
+                    "self" => return Ok(self.mk(at, Kind::SelfRef)),
+                    _ if KEYWORDS.contains(&n.as_str()) => return err(at, format!("I didn't expect `{n}` here")),
+                    _ => {}
+                }
+                if self.is("(") {
+                    let a = self.args()?;
+                    return Ok(self.mk(at, Kind::Call(n, a)));
+                }
+                Ok(self.mk(at, Kind::Name(n)))
+            }
+            Tok::Sym("(") => {
+                self.next();
+                let e = self.expr()?;
+                self.expect(")")?;
+                Ok(e)
+            }
+            Tok::Sym("[") => {
+                self.next();
+                let mut v = vec![];
+                while !self.is("]") {
+                    v.push(self.expr()?);
+                    if !self.eat(",") {
+                        break;
+                    }
+                }
+                self.expect("]")?;
+                Ok(self.mk(at, Kind::List(v)))
+            }
+            Tok::Sym("{") => {
+                self.next();
+                let mut v = vec![];
+                while !self.is("}") {
+                    let k = self.expr()?;
+                    self.expect(":")?;
+                    v.push((k, self.expr()?));
+                    if !self.eat(",") {
+                        break;
+                    }
+                }
+                self.expect("}")?;
+                Ok(self.mk(at, Kind::Map(v)))
+            }
+            _ => err(at, format!("I expected a value here, but found {}", self.found())),
+        }
+    }
+}

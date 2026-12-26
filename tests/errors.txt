@@ -1,0 +1,239 @@
+name = "Bob"
+print(nmae)
+---
+line 2: `nmae` doesn't exist
+Hint: did you mean `name`?
+===
+age = 5
+age = "old"
+---
+line 2: `age` is a number, it can't become a text
+Hint: use another name for the new value
+===
+if 3 > 2
+print("x")
+---
+line 1: `if` needs something inside
+Hint: put the lines below it 4 spaces to the right
+===
+x = 5
+if x = 5
+    print("x")
+---
+line 2: `=` gives a value to a name
+Hint: to compare two values, use ==
+===
+print("hello)
+---
+line 1: this text is never closed
+Hint: add " at the end
+===
+print("5" - 2)
+---
+line 1: can't subtract a text and a number
+Hint: number(...) turns a text into a number
+===
+l = [1, "a"]
+---
+line 1: everything inside must be the same kind: here it's a number, but this is a text
+===
+print("5" == 5)
+---
+line 1: can't compare a text with a number
+Hint: number(...) turns a text into a number
+===
+def hello()
+    print("x")
+---
+line 1: `def` doesn't exist here
+Hint: use `func` to make a function
+===
+import random
+---
+line 1: nothing to import here
+Hint: files, random, time and maths are already included
+===
+x = True
+---
+line 1: `True` doesn't exist here
+Hint: write `true`
+===
+score = 0
+func win()
+    score = score + 1
+win()
+---
+line 3: `score` belongs to the main program, this function can read it but not change it
+Hint: to change it, add `global score` at the start of the function
+===
+x = 3
+if x > 2
+    y = 1
+print(y)
+---
+line 4: `y` may not have a value here
+Hint: give it a first value above, before the `if` or the loop: y = ...
+===
+func f()
+    return base
+print(f())
+base = 2
+---
+line 3: this uses `base`, which may not have a value yet
+Hint: move `base = ...` above this line
+===
+func f(x)
+    if x
+        return 1
+print(f(true))
+---
+line 1: `f` doesn't always return a value
+Hint: add a `return` at the end
+===
+func f(a, b)
+    return a
+print(f(1))
+---
+line 3: `f` also needs a value for `b`
+===
+func f(a)
+    print(a)
+x = f(1)
+---
+line 3: `f` gives no value back, so it can't be used here
+===
+prnt("x")
+---
+line 1: the function `prnt` doesn't exist
+Hint: did you mean `print`?
+===
+l = [1]
+l.append(2)
+---
+line 2: a list of numbers has no function `append`
+Hint: use add(...)
+===
+thing P
+    life = 1
+p = P()
+print(p.lief)
+---
+line 4: a P has no `lief`
+Hint: did you mean `life`?
+===
+thing P
+    other = P()
+p = P()
+---
+line 1: a P would contain a P, which contains a P... without end
+Hint: use a list instead, like `children = []`
+===
+break
+---
+line 1: `break` and `continue` only work inside a loop
+===
+x = [1, 2
+print(x)
+---
+line 1: this `[` is never closed
+===
+x = (1 + 2
+---
+line 1: this `(` is never closed
+===
+l = []
+l.add(l)
+---
+line 2: everything inside must be the same kind: here it's something unknown, but this is a list of something
+===
+func f(n)
+    return f(n - 1)
+print(f(3) + 1)
+---
+line 3: I can't tell what kind of value this is
+Hint: does this function always call itself, without an end?
+===
+func f(x)
+    return f([x])
+f(1)
+---
+line 2: `f` calls itself with a different kind of value each time, without end
+===
+l = [1, 2, 3]
+i = 3
+print("before")
+print(l[i])
+---
+line 4: there is no item number 3: this list has 3 (numbers go from 0 to 2)
+===
+l = []
+l.add(1)
+l.pop()
+print(l[0])
+---
+line 4: this list is empty, so there is no item number 0
+===
+a = 0
+print(5 / a)
+---
+line 2: can't divide by zero
+===
+a = 9223372036854775807
+a += 1
+---
+line 2: this whole number is too big (the limit is about 9 billion billion)
+===
+func f(n)
+    return 1 + f(n + 1) + (n * 0)
+func g(n)
+    if n < 0
+        return 0
+    return 1 + g(n + 1)
+print(g(1))
+---
+line 3: a function calls itself too many times without stopping
+===
+print(number("12a"))
+---
+line 1: "12a" is not a number (check first with is_number)
+===
+m = {"a": 1}
+print(m["b"])
+---
+line 2: "b" is not in this map (check with `in`, or use get)
+===
+print(read_file("/nope/x.txt"))
+---
+line 1: can't read the file "/nope/x.txt" (No such file or directory)
+===
+n = 2.5
+repeat n
+    print("x")
+---
+line 2: a whole number is needed here, but this is 2.5 (you can use round)
+===
+for i in 0 to 3
+    l = [1, 2, 3]
+    x = l[i]
+---
+line 3: there is no item number 3: this list has 3 (numbers go from 0 to 2)
+===
+print(sqrt(-1))
+---
+line 1: can't take the square root of a negative number
+===
+x = 5 +
+---
+line 1: I expected a value here, but found the end of the line
+===
+print "hello"
+---
+line 1: I didn't expect a text here
+Hint: to use a function, add ( ): print(...)
+===
+if true
+    print("a")
+  print("b")
+---
+line 3: this line is not lined up with the lines above
+Hint: use 4 spaces for each level

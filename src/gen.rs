@@ -1,0 +1,1303 @@
+//! Typed program -> C. Every step gets its own temporary, so the order of
+//! evaluation is always the order of the source; the C optimizer removes them.
+
+use crate::check::*;
+use crate::syntax::*;
+use std::collections::HashMap;
+use std::fmt::Write;
+
+struct Gen<'a> {
+    c: &'a Checker,
+    out: String,
+    texts: HashMap<String, usize>,
+    text_defs: String,
+    descs: HashMap<String, usize>,
+    desc_defs: String,
+    inst: usize,
+    tmp: usize,
+    /// Places like `list[i]` already known to be inside the list, by expression.
+    fast: HashMap<u32, String>,
+}
+
+fn kind_letter(t: &Ty) -> &'static str {
+    match t {
+        Ty::Int => "I",
+        Ty::Dec => "F",
+        Ty::Bool => "B",
+        _ => "P",
+    }
+}
+fn ctype(t: &Ty) -> String {
+    match t {
+        Ty::Int | Ty::Var(_) => "int64_t ".into(),
+        Ty::Dec => "double ".into(),
+        Ty::Bool => "uint8_t ".into(),
+        Ty::Text => "Text *".into(),
+        Ty::List(e) => format!("List{} *", kind_letter(e)),
+        Ty::Map(..) => "Map *".into(),
+        Ty::Thing(n) => format!("struct Thing{n} *"),
+    }
+}
+fn is_ptr(t: &Ty) -> bool {
+    !matches!(t, Ty::Int | Ty::Dec | Ty::Bool)
+}
+fn to_val(v: &str, t: &Ty) -> String {
+    let f = match t {
+        Ty::Int | Ty::Bool => "i",
+        Ty::Dec => "f",
+        _ => "p",
+    };
+    format!("(Val){{.{f} = {v}}}")
+}
+fn slot(v: &str, t: &Ty) -> String {
+    match t {
+        Ty::Int => format!("{v}.i"),
+        Ty::Bool => format!("(uint8_t){v}.i"),
+        Ty::Dec => format!("{v}.f"),
+        _ => format!("({}){v}.p", ctype(t)),
+    }
+}
+fn slot_place(v: &str, t: &Ty) -> String {
+    let f = match t {
+        Ty::Int | Ty::Bool => "i",
+        Ty::Dec => "f",
+        _ => "p",
+    };
+    format!("{v}.{f}")
+}
+fn is_text(t: &Ty) -> u8 {
+    (*t == Ty::Text) as u8
+}
+
+pub fn generate(c: &Checker) -> String {
+    let mut g = Gen {
+        c,
+        out: String::new(),
+        texts: HashMap::new(),
+        text_defs: String::new(),
+        descs: HashMap::new(),
+        desc_defs: String::new(),
+        inst: 0,
+        tmp: 0,
+        fast: HashMap::new(),
+    };
+    let mut head = String::new();
+    for i in 0..c.things.len() {
+        let _ = writeln!(head, "struct Thing{i} {{");
+        for (n, t) in &c.things[i].fields {
+            let _ = writeln!(head, "    {}f_{n};", ctype(&c.ty(t)));
+        }
+        head.push_str("    char end;\n};\n");
+    }
+    let mut shared: Vec<usize> = c.shared.iter().copied().collect();
+    shared.sort();
+    head.push_str("static struct {\n");
+    for i in &shared {
+        let _ = writeln!(head, "    {}v{i};", ctype(&c.ty(&c.insts[0].locals[*i].ty)));
+    }
+    head.push_str("    void *end;\n} G;\n");
+    for i in 1..c.insts.len() {
+        let _ = writeln!(head, "{};", g.signature(i));
+    }
+    for i in 0..c.insts.len() {
+        g.function(i);
+    }
+    format!(
+        "{head}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
+        g.text_defs, g.desc_defs, g.out
+    )
+}
+
+impl Gen<'_> {
+    fn line(&mut self, s: &str) {
+        self.out.push_str(s);
+        self.out.push('\n');
+    }
+    fn new_tmp(&mut self) -> String {
+        self.tmp += 1;
+        format!("t{}", self.tmp)
+    }
+    fn hold(&mut self, t: &Ty, v: &str) -> String {
+        let n = self.new_tmp();
+        self.line(&format!("{}{n} = {v};", ctype(t)));
+        n
+    }
+    fn ty_of(&self, e: &Expr) -> Ty {
+        self.c.ty(&self.c.insts[self.inst].types[&e.id])
+    }
+
+    fn signature(&self, i: usize) -> String {
+        let inst = &self.c.insts[i];
+        let mut params = vec![];
+        if let Code::Init = inst.code {
+            let t = inst.thing.unwrap();
+            return format!("static inline struct Thing{t} *fn{i}(void)");
+        }
+        if let Some(t) = inst.thing {
+            params.push(format!("struct Thing{t} *self"));
+        }
+        for (k, a) in inst.args.iter().enumerate() {
+            params.push(format!("{}p{k}", ctype(&self.c.ty(a))));
+        }
+        let ret = inst.ret.as_ref().map_or("void ".to_string(), |t| ctype(&self.c.ty(t)));
+        format!("static {ret}fn{i}({})", if params.is_empty() { "void".into() } else { params.join(", ") })
+    }
+
+    fn function(&mut self, i: usize) {
+        self.inst = i;
+        self.tmp = 0;
+        let c = self.c;
+        let inst = &c.insts[i];
+        let sig = if i == 0 { "static __attribute__((noinline)) void program(void)".into() } else { self.signature(i) };
+        self.line(&format!("\n{sig} {{"));
+        if let Code::Init = inst.code {
+            let t = inst.thing.unwrap();
+            let info = &c.things[t];
+            let mut vals = vec![];
+            for (k, (_, _, e)) in info.ast.fields.iter().enumerate() {
+                let ty = c.ty(&info.fields[k].1);
+                let v = self.coerced(e, &ty);
+                vals.push(v);
+            }
+            let atomic = !info.fields.iter().any(|f| is_ptr(&c.ty(&f.1)));
+            self.line(&format!("struct Thing{t} *self = gc_alloc(sizeof *self, {});", atomic as u8));
+            for (v, (n, ..)) in vals.iter().zip(&info.ast.fields) {
+                self.line(&format!("self->f_{n} = {v};"));
+            }
+            self.line("return self;\n}");
+            return;
+        }
+        for (k, l) in inst.locals.iter().enumerate() {
+            if l.is_loop || (i == 0 && c.shared.contains(&k)) {
+                continue;
+            }
+            let ty = c.ty(&l.ty);
+            let init = match inst.params.iter().position(|p| *p == k) {
+                Some(p) => self.convert(&format!("p{p}"), &c.ty(&inst.args[p]), &ty, 0),
+                None => "0".into(),
+            };
+            self.line(&format!("{}v{k} = {init};", ctype(&ty)));
+        }
+        match &inst.code {
+            Code::Main => {
+                let prog = c.program();
+                self.block(&prog.main);
+            }
+            Code::Func(f) => {
+                if c.reach(i).contains(&i) {
+                    self.line(&format!("STACK_CHECK({});", f.at.line));
+                }
+                self.block(&f.body);
+                if inst.ret.is_some() {
+                    self.line("__builtin_unreachable();");
+                }
+            }
+            Code::Init => {}
+        }
+        self.line("}");
+    }
+
+    // -------------------------------------------------------------- constants
+
+    fn text(&mut self, s: &str) -> String {
+        if let Some(n) = self.texts.get(s) {
+            return format!("(&S{n})");
+        }
+        let n = self.texts.len();
+        self.texts.insert(s.to_string(), n);
+        let mut lit = String::new();
+        for b in s.bytes() {
+            match b {
+                b' '..=b'~' if !matches!(b, b'"' | b'\\' | b'?') => lit.push(b as char),
+                _ => {
+                    let _ = write!(lit, "\\{b:03o}");
+                }
+            }
+        }
+        let _ = writeln!(self.text_defs, "static Text S{n} = {{{}, {}, \"{lit}\", NULL}};", s.len(), s.chars().count());
+        format!("(&S{n})")
+    }
+    /// The run-time description of a type, for print and ==.
+    fn desc(&mut self, t: &Ty) -> String {
+        let key = format!("{t:?}");
+        match t {
+            Ty::Int | Ty::Var(_) => return "(&T_INT)".into(),
+            Ty::Dec => return "(&T_DEC)".into(),
+            Ty::Bool => return "(&T_BOOL)".into(),
+            Ty::Text => return "(&T_TEXT)".into(),
+            _ => {}
+        }
+        if let Some(n) = self.descs.get(&key) {
+            return format!("(&D{n})");
+        }
+        let n = self.descs.len();
+        self.descs.insert(key, n);
+        let _ = writeln!(self.desc_defs, "static const Type D{n};");
+        let def = match t {
+            Ty::List(e) => format!(".kind = K_LIST, .a = {}", self.desc(e)),
+            Ty::Map(k, v) => format!(".kind = K_MAP, .a = {}, .b = {}", self.desc(k), self.desc(v)),
+            Ty::Thing(i) => {
+                let info = &self.c.things[*i];
+                let types: Vec<String> = info.fields.iter().map(|f| self.desc(&self.c.ty(&f.1))).collect();
+                let names: Vec<String> = info.fields.iter().map(|f| format!("\"{}\"", f.0)).collect();
+                let offs: Vec<String> = info.fields.iter().map(|f| format!("offsetof(struct Thing{i}, f_{})", f.0)).collect();
+                let _ = writeln!(self.desc_defs, "static const char *const D{n}n[] = {{{}}};", [names, vec!["0".into()]].concat().join(", "));
+                let _ =
+                    writeln!(self.desc_defs, "static const Type *const D{n}t[] = {{{}}};", [types, vec!["0".into()]].concat().join(", "));
+                let _ = writeln!(self.desc_defs, "static const uint32_t D{n}o[] = {{{}}};", [offs, vec!["0".into()]].concat().join(", "));
+                format!(
+                    ".kind = K_THING, .name = \"{}\", .fields = {}, .names = D{n}n, .types = D{n}t, .offsets = D{n}o",
+                    info.ast.name,
+                    info.fields.len()
+                )
+            }
+            _ => unreachable!(),
+        };
+        let _ = writeln!(self.desc_defs, "static const Type D{n} = {{{def}}};");
+        format!("(&D{n})")
+    }
+
+    // -------------------------------------------------------------- lines
+
+    fn block(&mut self, b: &[Stmt]) {
+        for s in b {
+            self.line("{");
+            self.stmt(s);
+            self.line("}");
+        }
+    }
+
+    fn var_ref(&self, id: u32, name: &str) -> (String, Ty) {
+        let c = self.c;
+        match c.insts[self.inst].vars[&id] {
+            VarRef::Local(i) => {
+                let ty = c.ty(&c.insts[self.inst].locals[i].ty);
+                (if self.inst == 0 && c.shared.contains(&i) { format!("G.v{i}") } else { format!("v{i}") }, ty)
+            }
+            VarRef::Global(i) => (format!("G.v{i}"), c.ty(&c.insts[0].locals[i].ty)),
+            VarRef::Field => {
+                let t = c.insts[self.inst].thing.unwrap();
+                (format!("self->f_{name}"), c.ty(&c.things[t].fields.iter().find(|f| f.0 == name).unwrap().1))
+            }
+        }
+    }
+
+    /// Prepares the object and the index of a target; `place` then gives the C place to write to.
+    fn target(&mut self, e: &Expr) -> Target {
+        match &e.kind {
+            Kind::Name(n) => {
+                let (p, t) = self.var_ref(e.id, n);
+                Target::Place(p, t)
+            }
+            Kind::Field(o, n) => {
+                let ot = self.ty_of(o);
+                let v = self.expr(o);
+                let Ty::Thing(k) = ot else { unreachable!() };
+                let t = self.c.ty(&self.c.things[k].fields.iter().find(|f| f.0 == *n).unwrap().1);
+                Target::Place(format!("{v}->f_{n}"), t)
+            }
+            Kind::Index(o, i) => {
+                let ot = self.ty_of(o);
+                if let (Some(p), Ty::List(t)) = (self.fast.get(&e.id), &ot) {
+                    return Target::Place(p.clone(), (**t).clone());
+                }
+                let v = self.expr(o);
+                match ot {
+                    Ty::List(t) => {
+                        let i = self.coerced(i, &Ty::Int);
+                        Target::Item(v, i, *t)
+                    }
+                    Ty::Map(k, t) => {
+                        let i = self.coerced(i, &k);
+                        Target::Entry(v, i, *k, *t)
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    fn target_type(t: &Target) -> Ty {
+        match t {
+            Target::Place(_, t) | Target::Item(_, _, t) | Target::Entry(_, _, _, t) => t.clone(),
+        }
+    }
+    /// Checks an item once, so that reading then writing it costs one check.
+    fn pin(&mut self, t: Target, line: u32) -> Target {
+        let (p, ty) = match t {
+            Target::Item(l, i, ty) => (format!("l{}_at({l}, {i}, {line})", kind_letter(&ty)), ty),
+            Target::Entry(m, k, kt, ty) => {
+                let p = self.new_tmp();
+                self.line(&format!("Val *{p} = map_at({m}, {}, {}, {line});", to_val(&k, &kt), is_text(&kt)));
+                return Target::Place(slot_place(&format!("(*{p})"), &ty), ty);
+            }
+            t => return t,
+        };
+        let n = self.new_tmp();
+        let c = if is_ptr(&ty) { "Ptr ".to_string() } else { ctype(&ty) };
+        self.line(&format!("{c}*{n} = {p};"));
+        Target::Place(format!("*{n}"), ty)
+    }
+    fn store(&mut self, t: &Target, v: &str, line: u32) {
+        let s = match t {
+            Target::Place(p, _) => format!("{p} = {v};"),
+            Target::Item(l, i, t) => format!("*l{}_at({l}, {i}, {line}) = {v};", kind_letter(t)),
+            Target::Entry(m, k, kt, t) => {
+                format!("{} = {v};", slot_place(&format!("(*map_put({m}, {}, {}))", to_val(k, kt), is_text(kt)), t))
+            }
+        };
+        self.line(&s);
+    }
+    fn load(&mut self, t: &Target, line: u32) -> String {
+        let (s, ty) = match t {
+            Target::Place(p, t) => (p.clone(), t),
+            Target::Item(l, i, t) => (format!("*l{}_at({l}, {i}, {line})", kind_letter(t)), t),
+            Target::Entry(m, k, kt, t) => (slot(&format!("(*map_at({m}, {}, {}, {line}))", to_val(k, kt), is_text(kt)), t), t),
+        };
+        self.hold(ty, &s)
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        let line = s.at.line;
+        match &s.kind {
+            Do::Expr(e) => {
+                self.any(e);
+            }
+            Do::Assign(l, r) if l.len() == 1 => {
+                // the value first, then the place
+                let vt = self.ty_of(&r[0]);
+                let v = self.expr(&r[0]);
+                let t = self.target(&l[0]);
+                let v = self.convert(&v, &vt, &Self::target_type(&t), line);
+                self.store(&t, &v, line);
+            }
+            Do::Assign(l, r) => {
+                let vals: Vec<(String, Ty)> = r.iter().map(|e| (self.expr(e), self.ty_of(e))).collect();
+                for (t, (v, vt)) in l.iter().zip(vals) {
+                    let t = self.target(t);
+                    let v = self.convert(&v, &vt, &Self::target_type(&t), line);
+                    self.store(&t, &v, line);
+                }
+            }
+            Do::Change(t, op, e) => {
+                let t = self.target(t);
+                let vt = self.ty_of(e);
+                let v = self.expr(e);
+                let ty = Self::target_type(&t);
+                let t = self.pin(t, line);
+                let old = self.load(&t, line);
+                let (new, nt) = self.math(*op, &old, &ty, &v, &vt, line);
+                let new = self.convert(&new, &nt, &ty, line);
+                self.store(&t, &new, line);
+            }
+            Do::If(c, a, b) => {
+                let c = self.expr(c);
+                self.line(&format!("if ({c}) {{"));
+                self.block(a);
+                if !b.is_empty() {
+                    self.line("} else {");
+                    self.block(b);
+                }
+                self.line("}");
+            }
+            Do::While(c, b) => {
+                self.line("for (;;) {");
+                let c = self.expr(c);
+                self.line(&format!("if (!{c}) break;"));
+                self.block(b);
+                self.line("}");
+            }
+            Do::Repeat(None, b) => {
+                self.line("for (;;) {");
+                self.block(b);
+                self.line("}");
+            }
+            Do::Repeat(Some(n), b) => {
+                let n = self.coerced(n, &Ty::Int);
+                let k = self.new_tmp();
+                self.line(&format!("for (int64_t {k} = 0; {k} < {n}; {k}++) {{"));
+                self.block(b);
+                self.line("}");
+            }
+            Do::For(names, e, b) => self.for_loop(names, e, b),
+            Do::Return(None) => self.line("return;"),
+            Do::Return(Some(e)) => {
+                let ret = self.c.ty(self.c.insts[self.inst].ret.as_ref().unwrap());
+                let v = self.coerced(e, &ret);
+                self.line(&format!("return {v};"));
+            }
+            Do::Break => self.line("break;"),
+            Do::Continue => self.line("continue;"),
+            Do::Global(_) => {}
+        }
+    }
+
+    fn loop_var(&mut self, id: u32, v: &str, t: &Ty, line: u32) {
+        let (name, ty) = self.var_ref(id, "");
+        let v = self.convert(v, t, &ty, line);
+        self.line(&format!("{}{name} = {v};", ctype(&ty)));
+    }
+
+    fn for_loop(&mut self, names: &[(String, u32)], e: &Expr, b: &[Stmt]) {
+        let line = e.at.line;
+        let k = self.new_tmp();
+        if let Kind::Range(from, to, step) = &e.kind {
+            let step_ty = step.as_ref().map(|s| self.ty_of(s));
+            if step_ty == Some(Ty::Dec) {
+                let a = self.coerced(from, &Ty::Dec);
+                let z = self.coerced(to, &Ty::Dec);
+                let s = self.coerced(step.as_ref().unwrap(), &Ty::Dec);
+                self.line(&format!("if ({s} == 0) fail({line}, \"step can't be zero\");"));
+                self.line(&format!("double n{k} = floor(({z} - {a}) / {s} + 1e-9);"));
+                self.line(&format!("for (int64_t {k} = 0; (double){k} <= n{k}; {k}++) {{"));
+                self.loop_var(names[0].1, &format!("({a} + (double){k} * {s})"), &Ty::Dec, line);
+                self.block(b);
+                self.line("}");
+                return;
+            }
+            let a = self.coerced(from, &Ty::Int);
+            let z = self.coerced(to, &Ty::Int);
+            let step = step.as_ref().map(|s| self.coerced(s, &Ty::Int));
+            // When every list[i] of the loop is surely inside its list, one check
+            // before the loop replaces all the checks inside.
+            let lists = self.safe_lists(names[0].1, b);
+            if !lists.is_empty() {
+                let mut test = vec![];
+                let mut places = vec![];
+                for l in &lists {
+                    let (v, t) = self.var_ref(l.id, &l.name);
+                    let Ty::List(x) = &t else { unreachable!() };
+                    let v = self.hold(&t, &v);
+                    test.push(format!("{a} >= {} && {z} < {v}->len - {}", -l.low, l.high));
+                    places.push((v, (**x).clone()));
+                }
+                if let Some(s) = &step {
+                    test.push(format!("{s} > 0 && {s} < (1ll << 60)"));
+                }
+                self.line(&format!("if ({}) {{", test.join(" && ")));
+                for ((v, x), l) in places.iter().zip(&lists) {
+                    let c = if is_ptr(x) { "Ptr ".to_string() } else { ctype(x) };
+                    self.line(&format!("{c}*d{v} = {v}->data;"));
+                    for (id, add) in &l.uses {
+                        let cast = if is_ptr(x) { format!("({})", ctype(x)) } else { String::new() };
+                        // a cast can't be written to, so pointers go through *(T *)&
+                        let place = format!("d{v}[{k} + {add}]");
+                        let place = if cast.is_empty() { place } else { format!("(*({}*)&{place})", ctype(x)) };
+                        self.fast.insert(*id, place);
+                    }
+                }
+                self.line(&format!("for (int64_t {k} = {a}; {k} <= {z}; {k} += {}) {{", step.as_deref().unwrap_or("1")));
+                self.loop_var(names[0].1, &k, &Ty::Int, line);
+                self.block(b);
+                self.line("}");
+                for ((v, _), l) in places.iter().zip(&lists) {
+                    self.line(&format!("KEEP({v});"));
+                    for (id, _) in &l.uses {
+                        self.fast.remove(id);
+                    }
+                }
+                self.line("} else {");
+            }
+            match step {
+                None => {
+                    self.line(&format!("if ({z} == INT64_MAX) fail_big({line});"));
+                    self.line(&format!("for (int64_t {k} = {a}; {k} <= {z}; {k}++) {{"));
+                }
+                Some(s) => {
+                    self.line(&format!("if ({s} == 0) fail({line}, \"step can't be zero\");"));
+                    self.line(&format!(
+                        "for (long long {k} = {a}, o{k} = 0; !o{k} && ({s} > 0 ? {k} <= {z} : {k} >= {z}); o{k} = __builtin_add_overflow({k}, {s}, &{k})) {{"
+                    ));
+                }
+            }
+            self.loop_var(names[0].1, &k, &Ty::Int, line);
+            self.block(b);
+            self.line("}");
+            if !lists.is_empty() {
+                self.line("}");
+            }
+            return;
+        }
+        let t = self.ty_of(e);
+        let v = self.expr(e);
+        let last = names[names.len() - 1].1;
+        match &t {
+            Ty::List(x) if !self.can_resize(b) => {
+                let c = if is_ptr(x) { "Ptr ".to_string() } else { ctype(x) };
+                self.line(&format!("{c}*d{k} = {v}->data;"));
+                self.line(&format!("for (int64_t {k} = 0, n{k} = {v}->len; {k} < n{k}; {k}++) {{"));
+                if names.len() == 2 {
+                    self.loop_var(names[0].1, &k, &Ty::Int, line);
+                }
+                self.loop_var(last, &format!("({})d{k}[{k}]", ctype(x)), x, line);
+                self.block(b);
+                self.line("}");
+                self.line(&format!("KEEP({v});"));
+                return;
+            }
+            Ty::List(x) => {
+                self.line(&format!("for (int64_t {k} = 0, n{k} = {v}->len; {k} < n{k} && {k} < {v}->len; {k}++) {{"));
+                if names.len() == 2 {
+                    self.loop_var(names[0].1, &k, &Ty::Int, line);
+                }
+                self.loop_var(last, &format!("({}){v}->data[{k}]", ctype(x)), x, line);
+            }
+            Ty::Text => {
+                self.line(&format!("for (int64_t {k} = 0, p{k} = 0; p{k} < {v}->len; {k}++) {{"));
+                if names.len() == 2 {
+                    self.loop_var(names[0].1, &k, &Ty::Int, line);
+                }
+                self.loop_var(last, &format!("t_next({v}, &p{k})"), &Ty::Text, line);
+            }
+            Ty::Map(kt, vt) => {
+                self.line(&format!("for (int64_t {k} = 0, n{k} = {v}->used; {k} < n{k} && {k} < {v}->used; {k}++) {{"));
+                self.line(&format!("if (!{v}->items[{k}].live) continue;"));
+                self.loop_var(names[0].1, &slot(&format!("{v}->items[{k}].key"), kt), kt, line);
+                if names.len() == 2 {
+                    self.loop_var(last, &slot(&format!("{v}->items[{k}].val"), vt), vt, line);
+                }
+            }
+            _ => unreachable!(),
+        }
+        self.block(b);
+        self.line("}");
+    }
+
+    // -------------------------------------------------------------- list[i] without checks
+
+    /// Could these lines change the size of a list? (calling a function: maybe)
+    fn can_resize(&self, b: &[Stmt]) -> bool {
+        let mut yes = false;
+        walk(b, &mut |n| match n {
+            Node::Expr(e) => match &e.kind {
+                Kind::Method(_, m, _) if matches!(m.as_str(), "add" | "insert" | "remove" | "remove_at" | "pop" | "clear") => yes = true,
+                Kind::Call(..) | Kind::Method(..) if self.c.insts[self.inst].calls.contains_key(&e.id) => yes = true,
+                _ => {}
+            },
+            Node::Stmt(_) => {}
+        });
+        yes
+    }
+
+    /// The lists used as `list[i]`, `list[i + 1]`... in a loop over `i`, if nothing in it
+    /// can change these lists, their size, or `i`.
+    fn safe_lists(&self, loop_id: u32, b: &[Stmt]) -> Vec<SafeList> {
+        let vars = &self.c.insts[self.inst].vars;
+        let i = vars[&loop_id];
+        if self.can_resize(b) {
+            return vec![];
+        }
+        let mut written = vec![]; // variables that change
+        let mut fields = vec![];
+        let mut found: Vec<SafeList> = vec![];
+        let mut loops = false;
+        walk(b, &mut |n| match n {
+            Node::Stmt(s) => {
+                let mut change = |t: &Expr| match &t.kind {
+                    Kind::Name(n) => {
+                        written.push((vars[&t.id], n.clone()));
+                        fields.push(n.clone());
+                    }
+                    Kind::Field(_, n) => fields.push(n.clone()),
+                    _ => {}
+                };
+                match &s.kind {
+                    Do::Assign(l, _) => l.iter().for_each(change),
+                    Do::Change(t, ..) => change(t),
+                    Do::For(..) | Do::While(..) | Do::Repeat(..) => loops = true,
+                    _ => {}
+                }
+            }
+            Node::Expr(e) => {
+                let Kind::Index(l, x) = &e.kind else { return };
+                let Kind::Name(name) = &l.kind else { return };
+                let is_i = |e: &Expr| matches!(e.kind, Kind::Name(_)) && vars.get(&e.id) == Some(&i);
+                let add = match &x.kind {
+                    Kind::Name(_) if is_i(x) => 0,
+                    Kind::Bin(Op::Add, a, b) => match (&a.kind, &b.kind) {
+                        (_, Kind::Int(c)) if is_i(a) => *c,
+                        (Kind::Int(c), _) if is_i(b) => *c,
+                        _ => return,
+                    },
+                    Kind::Bin(Op::Sub, a, b) => match &b.kind {
+                        Kind::Int(c) if is_i(a) => -*c,
+                        _ => return,
+                    },
+                    _ => return,
+                };
+                if add.abs() > 1 << 30 || !matches!(self.ty_of(l), Ty::List(_)) {
+                    return;
+                }
+                let var = vars[&l.id];
+                match found.iter_mut().find(|f| f.var == var && f.name == *name) {
+                    Some(f) => {
+                        f.low = f.low.min(add);
+                        f.high = f.high.max(add);
+                        f.uses.push((e.id, add));
+                    }
+                    None => found.push(SafeList { var, name: name.clone(), id: l.id, low: add, high: add, uses: vec![(e.id, add)] }),
+                }
+            }
+        });
+        if loops || written.iter().any(|w| w.0 == i) {
+            return vec![];
+        }
+        found.retain(|f| match f.var {
+            VarRef::Field => !fields.contains(&f.name),
+            v => !written.iter().any(|w| w.0 == v),
+        });
+        found
+    }
+
+    // -------------------------------------------------------------- values
+
+    fn convert(&mut self, v: &str, from: &Ty, to: &Ty, line: u32) -> String {
+        match (from, to) {
+            (Ty::Int, Ty::Dec) => format!("(double){v}"),
+            (Ty::Dec, Ty::Int) => format!("to_whole({v}, {line})"),
+            (a, b) if ctype(a) != ctype(b) => format!("({}){v}", ctype(b)),
+            _ => v.to_string(),
+        }
+    }
+    fn coerced(&mut self, e: &Expr, to: &Ty) -> String {
+        let from = self.ty_of(e);
+        let v = self.expr(e);
+        if from == *to {
+            return v;
+        }
+        let v = self.convert(&v, &from, to, e.at.line);
+        self.hold(to, &v)
+    }
+    fn to_text(&mut self, v: &str, t: &Ty) -> String {
+        let s = match t {
+            Ty::Text => return v.to_string(),
+            Ty::Int | Ty::Var(_) => format!("t_from_int({v})"),
+            Ty::Dec => format!("t_from_dec({v})"),
+            Ty::Bool => format!("t_from_bool({v})"),
+            _ => format!("t_from_any({v}, {})", self.desc(t)),
+        };
+        self.hold(&Ty::Text, &s)
+    }
+    fn show(&mut self, v: &str, t: &Ty) {
+        let s = match t {
+            Ty::Text => format!("out_text({v});"),
+            Ty::Int | Ty::Var(_) => format!("out_int({v});"),
+            Ty::Dec => format!("out_dec({v});"),
+            Ty::Bool => format!("out_text(t_from_bool({v}));"),
+            _ => format!("out_any({v}, {});", self.desc(t)),
+        };
+        self.line(&s);
+    }
+    fn math(&mut self, op: Op, a: &str, at: &Ty, b: &str, bt: &Ty, line: u32) -> (String, Ty) {
+        let (s, t) = match (op, at, bt) {
+            (Op::Add, Ty::Text, _) | (Op::Add, _, Ty::Text) => {
+                let (x, y) = (self.to_text(a, at), self.to_text(b, bt));
+                (format!("t_concat({x}, {y})"), Ty::Text)
+            }
+            (Op::Add, Ty::List(x), _) => (format!("l{}_concat({a}, {b})", kind_letter(x)), at.clone()),
+            (Op::Mul, Ty::Text | Ty::List(_), _) => {
+                let n = self.convert(b, bt, &Ty::Int, line);
+                let f = if let Ty::List(x) = at { format!("l{}_repeat", kind_letter(x)) } else { "t_repeat".into() };
+                (format!("{f}({a}, {n})"), at.clone())
+            }
+            (Op::Div, ..) => (format!("f_div((double){a}, (double){b}, {line})"), Ty::Dec),
+            (_, Ty::Int, Ty::Int) => {
+                let f = match op {
+                    Op::Add => "i_add",
+                    Op::Sub => "i_sub",
+                    Op::Mul => "i_mul",
+                    Op::IDiv => "i_div",
+                    Op::Mod => "i_mod",
+                    _ => "i_pow",
+                };
+                (format!("{f}({a}, {b}, {line})"), Ty::Int)
+            }
+            _ => {
+                let (x, y) = (format!("(double){a}"), format!("(double){b}"));
+                let s = match op {
+                    Op::Add => format!("{x} + {y}"),
+                    Op::Sub => format!("{x} - {y}"),
+                    Op::Mul => format!("{x} * {y}"),
+                    Op::IDiv => format!("f_idiv({x}, {y}, {line})"),
+                    Op::Mod => format!("f_mod({x}, {y}, {line})"),
+                    _ if b == "INT64_C(2)" => format!("{x} * {x}"),
+                    _ => format!("pow({x}, {y})"),
+                };
+                (s, Ty::Dec)
+            }
+        };
+        (self.hold(&t, &s), t)
+    }
+
+    fn expr(&mut self, e: &Expr) -> String {
+        self.any(e).expect("a value")
+    }
+
+    fn any(&mut self, e: &Expr) -> Option<String> {
+        let line = e.at.line;
+        Some(match &e.kind {
+            Kind::Int(v) => format!("INT64_C({v})"),
+            Kind::Dec(v) => format!("{v:e}"),
+            Kind::Bool(v) => (*v as u8).to_string(),
+            Kind::Text(s) => self.text(s),
+            Kind::Interp(parts) => {
+                let vals: Vec<String> = parts
+                    .iter()
+                    .map(|p| {
+                        let t = self.ty_of(p);
+                        let v = self.expr(p);
+                        self.to_text(&v, &t)
+                    })
+                    .collect();
+                let a = self.new_tmp();
+                self.line(&format!("Text *{a}[] = {{{}}};", vals.join(", ")));
+                self.hold(&Ty::Text, &format!("t_build({}, {a})", vals.len()))
+            }
+            Kind::Name(n) if !self.c.insts[self.inst].vars.contains_key(&e.id) => {
+                debug_assert_eq!(n, "pi");
+                "3.141592653589793".into()
+            }
+            Kind::Name(n) => {
+                let (p, t) = self.var_ref(e.id, n);
+                self.hold(&t, &p)
+            }
+            Kind::SelfRef => "self".into(),
+            Kind::List(items) => {
+                let t = self.ty_of(e);
+                let Ty::List(x) = &t else { unreachable!() };
+                let vals: Vec<String> = items.iter().map(|i| self.coerced(i, x)).collect();
+                let l = self.hold(&t, &format!("l{}_new({})", kind_letter(x), items.len()));
+                for (i, v) in vals.iter().enumerate() {
+                    self.line(&format!("{l}->data[{i}] = {v};"));
+                }
+                if !vals.is_empty() {
+                    self.line(&format!("{l}->len = {};", vals.len()));
+                }
+                l
+            }
+            Kind::Map(items) => {
+                let t = self.ty_of(e);
+                let Ty::Map(k, v) = &t else { unreachable!() };
+                let m = self.hold(&t, &format!("map_new({})", (!is_ptr(k) && !is_ptr(v)) as u8));
+                for (a, b) in items {
+                    let a = self.coerced(a, k);
+                    let b = self.coerced(b, v);
+                    self.store(&Target::Entry(m.clone(), a, (**k).clone(), (**v).clone()), &b, line);
+                }
+                m
+            }
+            Kind::Neg(a) => {
+                let t = self.ty_of(a);
+                if let Kind::Int(v) = a.kind {
+                    return Some(format!("INT64_C(-{v})"));
+                }
+                let v = self.expr(a);
+                let s = if t == Ty::Dec { format!("-({v})") } else { format!("i_sub(0, {v}, {line})") };
+                self.hold(&t, &s)
+            }
+            Kind::Not(a) => {
+                let v = self.expr(a);
+                self.hold(&Ty::Bool, &format!("!{v}"))
+            }
+            Kind::And(a, b) | Kind::Or(a, b) => {
+                let and = matches!(e.kind, Kind::And(..));
+                let v = self.expr(a);
+                let r = self.new_tmp();
+                self.line(&format!("uint8_t {r} = {v};"));
+                self.line(&format!("if ({}{r}) {{", if and { "" } else { "!" }));
+                let w = self.expr(b);
+                self.line(&format!("{r} = {w};\n}}"));
+                r
+            }
+            Kind::In(a, b) => {
+                let at = self.ty_of(a);
+                let x = self.expr(a);
+                if let Kind::Range(p, q, _) = &b.kind {
+                    let p = self.expr(p);
+                    let q = self.expr(q);
+                    return Some(self.hold(&Ty::Bool, &format!("{x} >= {p} && {x} <= {q}")));
+                }
+                let bt = self.ty_of(b);
+                let l = self.expr(b);
+                let s = match &bt {
+                    Ty::Text => format!("t_has({l}, {x})"),
+                    Ty::List(t) => {
+                        let x = self.convert(&x, &at, t, line);
+                        format!("l{}_find({l}, {x}, {}) >= 0", kind_letter(t), self.desc(t))
+                    }
+                    Ty::Map(k, _) => {
+                        let x = self.convert(&x, &at, k, line);
+                        format!("map_look({l}, {}, {}) != NULL", to_val(&x, k), is_text(k))
+                    }
+                    _ => unreachable!(),
+                };
+                self.hold(&Ty::Bool, &s)
+            }
+            Kind::Bin(op, a, b) => {
+                let (at, bt) = (self.ty_of(a), self.ty_of(b));
+                let x = self.expr(a);
+                let y = self.expr(b);
+                let c = match op {
+                    Op::Eq => "==",
+                    Op::Ne => "!=",
+                    Op::Lt => "<",
+                    Op::Le => "<=",
+                    Op::Gt => ">",
+                    Op::Ge => ">=",
+                    _ => return Some(self.math(*op, &x, &at, &y, &bt, line).0),
+                };
+                let not = if *op == Op::Ne { "!" } else { "" };
+                let s = match &at {
+                    Ty::Text if c == "==" || c == "!=" => format!("{not}t_eq({x}, {y})"),
+                    Ty::Text => format!("t_cmp({x}, {y}) {c} 0"),
+                    Ty::List(_) | Ty::Map(..) => {
+                        let p = self.new_tmp();
+                        self.line(&format!("void *{p}[2] = {{{x}, {y}}};"));
+                        let d = self.desc(&at);
+                        format!("{not}slot_eq(&{p}[0], &{p}[1], {d}, 0)")
+                    }
+                    _ => format!("{x} {c} {y}"),
+                };
+                self.hold(&Ty::Bool, &s)
+            }
+            Kind::Range(a, b, step) => {
+                let t = self.ty_of(e);
+                let a = self.coerced(a, &Ty::Int);
+                let b = self.coerced(b, &Ty::Int);
+                let s = step.as_ref().map_or("1".into(), |s| self.coerced(s, &Ty::Int));
+                let l = self.hold(&Ty::List(Box::new(Ty::Int)), &format!("range_list({a}, {b}, {s}, {line})"));
+                if t == Ty::List(Box::new(Ty::Dec)) {
+                    // this list also receives decimals later
+                    let r = self.hold(&t, &format!("lF_new({l}->len)"));
+                    self.line(&format!("for (int64_t i = 0; i < {l}->len; i++) lF_add({r}, (double){l}->data[i]);"));
+                    return Some(r);
+                }
+                l
+            }
+            Kind::Index(o, i) => {
+                let ot = self.ty_of(o);
+                if let Kind::Range(a, b, _) = &i.kind {
+                    let v = self.expr(o);
+                    let a = self.coerced(a, &Ty::Int);
+                    let b = self.coerced(b, &Ty::Int);
+                    let f = if let Ty::List(x) = &ot { format!("l{}_slice", kind_letter(x)) } else { "t_slice".into() };
+                    return Some(self.hold(&ot, &format!("{f}({v}, {a}, {b})")));
+                }
+                if ot == Ty::Text {
+                    let v = self.expr(o);
+                    let i = self.coerced(i, &Ty::Int);
+                    return Some(self.hold(&Ty::Text, &format!("t_at({v}, {i}, {line})")));
+                }
+                let t = self.target(e);
+                self.load(&t, line)
+            }
+            Kind::Field(o, n) => {
+                let ot = self.ty_of(o);
+                let v = self.expr(o);
+                if let Ty::Thing(_) = ot {
+                    let t = self.ty_of(e);
+                    return Some(self.hold(&t, &format!("{v}->f_{n}")));
+                }
+                self.length(&v, &ot)
+            }
+            Kind::Call(n, a) => return self.call(e, n, a),
+            Kind::Method(o, n, a) => {
+                let ot = self.ty_of(o);
+                let v = self.expr(o);
+                if let Some(&i) = self.c.insts[self.inst].calls.get(&e.id) {
+                    return self.call_inst(i, Some(v), n, a, e);
+                }
+                return self.method(e, &v, &ot, n, a);
+            }
+        })
+    }
+
+    fn length(&mut self, v: &str, t: &Ty) -> String {
+        let s = if *t == Ty::Text { format!("t_len({v})") } else { format!("{v}->len") };
+        self.hold(&Ty::Int, &s)
+    }
+
+    fn call_inst(&mut self, i: usize, this: Option<String>, n: &str, a: &Args, e: &Expr) -> Option<String> {
+        let inst = &self.c.insts[i];
+        let Code::Func(f) = &inst.code else { unreachable!() };
+        let names: Vec<(&str, bool)> = f.params.iter().map(|p| (p.name.as_str(), p.default.is_some())).collect();
+        let vals = match_args(n, &names, a, e.at).unwrap();
+        // values are computed in the order they are written
+        let mut done: HashMap<u32, String> = HashMap::new();
+        for x in a.list.iter().chain(a.named.iter().map(|x| &x.1)) {
+            let k = vals.iter().position(|v| v.is_some_and(|v| v.id == x.id)).unwrap();
+            let v = self.coerced(x, &self.c.ty(&inst.args[k]));
+            done.insert(x.id, v);
+        }
+        let mut args: Vec<String> = this.into_iter().collect();
+        for (k, v) in vals.iter().enumerate() {
+            args.push(match v {
+                Some(v) => done[&v.id].clone(),
+                None => self.coerced(f.params[k].default.as_ref().unwrap(), &self.c.ty(&inst.args[k])),
+            });
+        }
+        let s = format!("fn{i}({})", args.join(", "));
+        match &inst.ret {
+            Some(t) => Some(self.hold(&self.c.ty(t), &s)),
+            None => {
+                self.line(&format!("{s};"));
+                None
+            }
+        }
+    }
+
+    fn call(&mut self, e: &Expr, n: &str, a: &Args) -> Option<String> {
+        let line = e.at.line;
+        if let Some(&i) = self.c.insts[self.inst].calls.get(&e.id) {
+            let inst = &self.c.insts[i];
+            if let Code::Init = inst.code {
+                let t = inst.thing.unwrap();
+                let info = &self.c.things[t];
+                let names: Vec<(&str, bool)> = info.fields.iter().map(|f| (f.0.as_str(), true)).collect();
+                let vals = match_args(n, &names, a, e.at).unwrap();
+                let mut sets = vec![];
+                for x in a.list.iter().chain(a.named.iter().map(|x| &x.1)) {
+                    let k = vals.iter().position(|v| v.is_some_and(|v| v.id == x.id)).unwrap();
+                    let v = self.coerced(x, &self.c.ty(&info.fields[k].1));
+                    sets.push((k, v));
+                }
+                let r = self.hold(&Ty::Thing(t), &format!("fn{i}()"));
+                for (k, v) in sets {
+                    self.line(&format!("{r}->f_{} = {v};", names[k].0));
+                }
+                return Some(r);
+            }
+            let this = inst.thing.map(|_| "self".to_string());
+            return self.call_inst(i, this, n, a, e);
+        }
+        if n == "print" || n == "write" {
+            // everything is computed first, then shown
+            let mut shown = vec![];
+            for (i, x) in a.list.iter().enumerate() {
+                if i > 0 {
+                    shown.push((String::new(), Ty::Bool));
+                }
+                let parts = if let Kind::Interp(p) = &x.kind { p.as_slice() } else { std::slice::from_ref(x) };
+                for p in parts {
+                    let t = self.ty_of(p);
+                    shown.push((self.expr(p), t));
+                }
+            }
+            for (v, t) in shown {
+                if v.is_empty() {
+                    self.line("out_char(' ');");
+                } else {
+                    self.show(&v, &t);
+                }
+            }
+            if n == "print" {
+                self.line("out_char('\\n');");
+            }
+            self.line("out_end();");
+            return None;
+        }
+        let types: Vec<Ty> = a.list.iter().map(|x| self.ty_of(x)).collect();
+        let num = |g: &mut Self, i: usize, t: Ty| g.coerced(&a.list[i], &t);
+        let ty = |g: &Self| g.ty_of(e);
+        let s = match n {
+            "ask" => {
+                if a.list.is_empty() {
+                    "ask(NULL)".into()
+                } else {
+                    let v = self.expr(&a.list[0]);
+                    let v = self.to_text(&v, &types[0]);
+                    format!("ask({v})")
+                }
+            }
+            "text" => {
+                let v = self.expr(&a.list[0]);
+                return Some(self.to_text(&v, &types[0]));
+            }
+            "number" => {
+                let v = self.expr(&a.list[0]);
+                if types[0] != Ty::Text {
+                    return Some(v);
+                }
+                format!("t_number({v}, {line})")
+            }
+            "is_number" => format!("t_is_number({})", self.expr(&a.list[0])),
+            "round" if types.len() == 2 => {
+                let x = num(self, 0, Ty::Dec);
+                let d = num(self, 1, Ty::Int);
+                format!("f_round_to({x}, {d})")
+            }
+            "round" | "floor" | "ceil" => {
+                let v = self.expr(&a.list[0]);
+                if types[0] == Ty::Int {
+                    return Some(v);
+                }
+                format!("f_to_int({n}({v}), {line})")
+            }
+            "abs" => {
+                let v = self.expr(&a.list[0]);
+                if types[0] == Ty::Dec {
+                    format!("fabs({v})")
+                } else {
+                    format!("{v} < 0 ? i_sub(0, {v}, {line}) : {v}")
+                }
+            }
+            "min" | "max" if types.len() > 1 => {
+                let t = ty(self);
+                let vals: Vec<String> = a.list.iter().map(|x| self.coerced(x, &t)).collect();
+                let c = if n == "min" { "<" } else { ">" };
+                let mut best = vals[0].clone();
+                for v in &vals[1..] {
+                    best = self.hold(&t, &format!("{v} {c} {best} ? {v} : {best}"));
+                }
+                return Some(best);
+            }
+            "min" | "max" | "sum" | "pick" => {
+                let v = self.expr(&a.list[0]);
+                let Ty::List(x) = &types[0] else { unreachable!() };
+                let k = kind_letter(x);
+                if n == "pick" {
+                    format!("l{k}_pick({v}, {line})")
+                } else {
+                    format!("{n}_{k}({v}, {line})")
+                }
+            }
+            "sqrt" | "log" => format!("f_{n}({}, {line})", num(self, 0, Ty::Dec)),
+            "log10" => format!("f_log({}, {line}) * 0.43429448190325182765", num(self, 0, Ty::Dec)),
+            "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" => format!("{n}({})", num(self, 0, Ty::Dec)),
+            "atan2" => {
+                let x = num(self, 0, Ty::Dec);
+                let y = num(self, 1, Ty::Dec);
+                format!("atan2({x}, {y})")
+            }
+            "random" if types.is_empty() => "random_dec()".into(),
+            "random" => {
+                let x = num(self, 0, Ty::Int);
+                let y = num(self, 1, Ty::Int);
+                format!("random_int({x}, {y})")
+            }
+            "wait" => {
+                let x = num(self, 0, Ty::Dec);
+                self.line(&format!("wait_seconds({x});"));
+                return None;
+            }
+            "time" => "now_seconds()".into(),
+            "date" => "date_text()".into(),
+            "args" => "args_list()".into(),
+            "quit" => {
+                self.line("quit();");
+                return None;
+            }
+            "len" => {
+                let v = self.expr(&a.list[0]);
+                return Some(self.length(&v, &types[0]));
+            }
+            "read_file" => format!("read_file({}, {line})", self.expr(&a.list[0])),
+            "file_exists" => format!("file_exists({})", self.expr(&a.list[0])),
+            "delete_file" => {
+                let v = self.expr(&a.list[0]);
+                self.line(&format!("delete_file({v}, {line});"));
+                return None;
+            }
+            "write_file" | "append_file" => {
+                let p = self.expr(&a.list[0]);
+                let v = self.expr(&a.list[1]);
+                let v = self.to_text(&v, &types[1]);
+                let m = if n == "write_file" { "wb" } else { "ab" };
+                self.line(&format!("write_file({p}, {v}, \"{m}\", {line});"));
+                return None;
+            }
+            _ => unreachable!("builtin {n}"),
+        };
+        let t = ty(self);
+        Some(self.hold(&t, &s))
+    }
+
+    fn method(&mut self, e: &Expr, v: &str, ot: &Ty, n: &str, a: &Args) -> Option<String> {
+        let line = e.at.line;
+        if n == "length" {
+            return Some(self.length(v, ot));
+        }
+        let s = match ot {
+            Ty::List(x) => {
+                let k = kind_letter(x);
+                let d = self.desc(x);
+                match n {
+                    "add" | "remove" => {
+                        let i = self.coerced(&a.list[0], x);
+                        let extra = if n == "remove" { format!(", {d}") } else { String::new() };
+                        self.line(&format!("l{k}_{n}({v}, {i}{extra});"));
+                        return None;
+                    }
+                    "insert" => {
+                        let i = self.coerced(&a.list[0], &Ty::Int);
+                        let y = self.coerced(&a.list[1], x);
+                        self.line(&format!("l{k}_insert({v}, {i}, {y}, {line});"));
+                        return None;
+                    }
+                    "sort" => {
+                        self.line(&format!("sort_{k}({v}->data, {v}->len);"));
+                        return None;
+                    }
+                    "sort_by" => {
+                        if let (Ty::Thing(t), Kind::Text(f)) = (&**x, &a.list[0].kind) {
+                            let ft = self.c.ty(&self.c.things[*t].fields.iter().find(|y| y.0 == *f).unwrap().1);
+                            let kind = match ft {
+                                Ty::Dec => "K_DEC",
+                                Ty::Bool => "K_BOOL",
+                                Ty::Text => "K_TEXT",
+                                _ => "K_INT",
+                            };
+                            self.line(&format!("sort_by({v}, offsetof(struct Thing{t}, f_{f}), {kind});"));
+                        }
+                        return None;
+                    }
+                    "clear" => {
+                        self.line(&format!("{v}->len = 0;"));
+                        return None;
+                    }
+                    "reverse" | "shuffle" => {
+                        self.line(&format!("l{k}_{n}({v});"));
+                        return None;
+                    }
+                    "remove_at" => {
+                        let i = self.coerced(&a.list[0], &Ty::Int);
+                        format!("l{k}_remove_at({v}, {i}, {line})")
+                    }
+                    "pop" => format!("l{k}_pop({v}, {line})"),
+                    "find" => {
+                        let i = self.coerced(&a.list[0], x);
+                        format!("l{k}_find({v}, {i}, {d})")
+                    }
+                    "join" => {
+                        let sep = if a.list.is_empty() { "(&t_empty)".into() } else { self.expr(&a.list[0]) };
+                        format!("l_join({v}, {sep}, {d})")
+                    }
+                    "copy" => format!("l{k}_slice({v}, 0, {v}->len - 1)"),
+                    _ => unreachable!(),
+                }
+            }
+            Ty::Text => match n {
+                "upper" => format!("t_case({v}, 1)"),
+                "lower" => format!("t_case({v}, 0)"),
+                "trim" | "lines" => format!("t_{n}({v})"),
+                "split" => {
+                    let sep = if a.list.is_empty() { "NULL".into() } else { self.expr(&a.list[0]) };
+                    format!("t_split({v}, {sep}, {line})")
+                }
+                "replace" => {
+                    let x = self.expr(&a.list[0]);
+                    let y = self.expr(&a.list[1]);
+                    format!("t_replace({v}, {x}, {y})")
+                }
+                "starts_with" => format!("t_starts({v}, {})", self.expr(&a.list[0])),
+                "ends_with" => format!("t_ends({v}, {})", self.expr(&a.list[0])),
+                "find" => format!("t_find({v}, {})", self.expr(&a.list[0])),
+                _ => unreachable!(),
+            },
+            Ty::Map(k, x) => match n {
+                "clear" => {
+                    self.line(&format!("map_clear({v});"));
+                    return None;
+                }
+                "remove" => {
+                    let i = self.coerced(&a.list[0], k);
+                    self.line(&format!("map_remove({v}, {}, {});", to_val(&i, k), is_text(k)));
+                    return None;
+                }
+                "copy" => format!("map_copy({v})"),
+                "keys" | "values" => {
+                    let (t, f) = if n == "keys" { (k, "key") } else { (x, "val") };
+                    let kl = kind_letter(t);
+                    let r = self.hold(&Ty::List(t.clone()), &format!("l{kl}_new({v}->len)"));
+                    let item = slot(&format!("{v}->items[i].{f}"), t);
+                    self.line(&format!("for (int64_t i = 0; i < {v}->used; i++) if ({v}->items[i].live) l{kl}_add({r}, {item});"));
+                    return Some(r);
+                }
+                "get" => {
+                    let i = self.coerced(&a.list[0], k);
+                    let d = self.coerced(&a.list[1], x);
+                    let p = self.new_tmp();
+                    self.line(&format!("Entry *{p} = map_look({v}, {}, {});", to_val(&i, k), is_text(k)));
+                    format!("{p} ? {} : {d}", slot(&format!("{p}->val"), x))
+                }
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let t = self.ty_of(e);
+        Some(self.hold(&t, &s))
+    }
+}
+
+enum Target {
+    Place(String, Ty),
+    Item(String, String, Ty),
+    Entry(String, String, Ty, Ty),
+}
+
+struct SafeList {
+    var: VarRef,
+    name: String,
+    id: u32,
+    low: i64,
+    high: i64,
+    uses: Vec<(u32, i64)>,
+}
+
+enum Node<'a> {
+    Stmt(&'a Stmt),
+    Expr(&'a Expr),
+}
+/// Visits every line and every value.
+fn walk(b: &[Stmt], f: &mut dyn FnMut(Node)) {
+    for s in b {
+        f(Node::Stmt(s));
+        match &s.kind {
+            Do::Expr(e) | Do::Return(Some(e)) => walk_expr(e, f),
+            Do::Assign(l, r) => l.iter().chain(r).for_each(|e| walk_expr(e, f)),
+            Do::Change(a, _, b) => {
+                walk_expr(a, f);
+                walk_expr(b, f);
+            }
+            Do::If(c, x, y) => {
+                walk_expr(c, f);
+                walk(x, f);
+                walk(y, f);
+            }
+            Do::While(e, x) | Do::Repeat(Some(e), x) | Do::For(_, e, x) => {
+                walk_expr(e, f);
+                walk(x, f);
+            }
+            Do::Repeat(None, x) => walk(x, f),
+            Do::Return(None) | Do::Break | Do::Continue | Do::Global(_) => {}
+        }
+    }
+}
+fn walk_expr(e: &Expr, f: &mut dyn FnMut(Node)) {
+    f(Node::Expr(e));
+    match &e.kind {
+        Kind::Interp(v) | Kind::List(v) => v.iter().for_each(|e| walk_expr(e, f)),
+        Kind::Map(v) => v.iter().for_each(|(a, b)| {
+            walk_expr(a, f);
+            walk_expr(b, f);
+        }),
+        Kind::Neg(a) | Kind::Not(a) | Kind::Field(a, _) => walk_expr(a, f),
+        Kind::And(a, b) | Kind::Or(a, b) | Kind::In(a, b) | Kind::Bin(_, a, b) | Kind::Index(a, b) => {
+            walk_expr(a, f);
+            walk_expr(b, f);
+        }
+        Kind::Range(a, b, c) => {
+            walk_expr(a, f);
+            walk_expr(b, f);
+            if let Some(c) = c {
+                walk_expr(c, f);
+            }
+        }
+        Kind::Call(_, a) => a.list.iter().chain(a.named.iter().map(|x| &x.1)).for_each(|e| walk_expr(e, f)),
+        Kind::Method(o, _, a) => {
+            walk_expr(o, f);
+            a.list.iter().chain(a.named.iter().map(|x| &x.1)).for_each(|e| walk_expr(e, f));
+        }
+        Kind::Int(_) | Kind::Dec(_) | Kind::Bool(_) | Kind::Text(_) | Kind::Name(_) | Kind::SelfRef => {}
+    }
+}

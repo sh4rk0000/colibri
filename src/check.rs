@@ -1,0 +1,1664 @@
+//! Works out the type of everything, without the user writing any type.
+//!
+//! Each function is checked once per combination of argument types, so
+//! `double(2)` and `double("ab")` become two separate, fully typed functions.
+//!
+//! Types are unknowns that get filled in as the program is read. When something
+//! is needed before it is known (or when a whole number turns out to be a
+//! decimal), we write down what we learned as a "hint" and read the program
+//! again. The pass that needs no new hint is the good one.
+
+use crate::syntax::*;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ty {
+    Var(usize),
+    Int,
+    Dec,
+    Bool,
+    Text,
+    List(Box<Ty>),
+    Map(Box<Ty>, Box<Ty>),
+    Thing(usize),
+}
+const UNKNOWN: Ty = Ty::Var(usize::MAX);
+
+struct Node {
+    parent: Option<usize>,
+    bind: Option<Ty>,
+    origins: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VarRef {
+    Local(usize),
+    Global(usize),
+    Field,
+}
+
+pub enum Code {
+    Main,
+    Func(Rc<Func>),
+    Init,
+}
+pub struct Local {
+    pub ty: Ty,
+    pub is_loop: bool,
+}
+pub struct Inst {
+    pub code: Code,
+    pub thing: Option<usize>,
+    pub args: Vec<Ty>,
+    pub ret: Option<Ty>,
+    pub params: Vec<usize>,
+    pub locals: Vec<Local>,
+    pub types: HashMap<u32, Ty>,
+    pub calls: HashMap<u32, usize>,
+    pub vars: HashMap<u32, VarRef>,
+    reads: HashSet<usize>,
+    pub callees: HashSet<usize>,
+    at: Pos,
+}
+pub struct ThingInfo {
+    pub ast: Rc<Thing>,
+    pub fields: Vec<(String, Ty)>,
+    pub init: Option<usize>,
+}
+
+type Set = Option<HashSet<usize>>; // names that surely have a value; None = this line is never reached
+
+struct Ctx {
+    inst: usize,
+    key: String,
+    names: HashMap<String, usize>,
+    assigned: Set,
+    declared: HashSet<String>,
+    globals: HashSet<String>,
+    breaks: Vec<Vec<Set>>,
+    has_ret: bool,
+}
+
+pub struct Checker {
+    prog: Rc<Program>,
+    nodes: Vec<Node>,
+    hints: HashMap<String, Ty>,
+    learned: Vec<(String, Ty)>,
+    needed: Vec<(usize, Pos)>,
+    guessed: Option<Pos>,
+    pub insts: Vec<Inst>,
+    index: HashMap<(Option<usize>, String), Vec<usize>>,
+    pub things: Vec<ThingInfo>,
+    main_names: HashMap<String, usize>,
+    main_declared: HashSet<String>,
+    main_calls: Vec<(usize, HashSet<usize>, Pos)>,
+    map_keys: Vec<(Ty, Pos)>,
+    deep: u32,
+    pub shared: HashSet<usize>, // main variables used by functions
+}
+
+fn plural(n: usize, w: &str) -> String {
+    format!("{n} {w}{}", if n == 1 { "" } else { "s" })
+}
+
+pub fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for j in 0..b.len() {
+            let cost = if ca == b[j] { prev } else { 1 + prev.min(row[j]).min(row[j + 1]) };
+            prev = row[j + 1];
+            row[j + 1] = cost;
+        }
+    }
+    row[b.len()]
+}
+fn closest<'a>(name: &str, options: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut best = options
+        .map(|o| (distance(&name.to_lowercase(), &o.to_lowercase()), o))
+        .filter(|(d, _)| *d <= 1 + name.chars().count() / 4)
+        .collect::<Vec<_>>();
+    best.sort();
+    best.first().map(|b| b.1.to_string())
+}
+
+pub const BUILTINS: &[&str] = &[
+    "print", "write", "ask", "number", "text", "is_number", "round", "floor", "ceil", "abs", "min", "max", "sum", "sqrt", "sin", "cos",
+    "tan", "asin", "acos", "atan", "atan2", "exp", "log", "log10", "random", "pick", "wait", "time", "date", "args", "quit", "len",
+    "read_file", "write_file", "append_file", "file_exists", "delete_file",
+];
+const OTHER_NAMES: &[(&str, &str)] = &[
+    ("str", "use text(...)"),
+    ("int", "use number(...) for a text, or round(...) for a number"),
+    ("float", "use number(...)"),
+    ("input", "use ask(...)"),
+    ("range", "use `1 to 10`"),
+    ("println", "use print(...)"),
+    ("printf", "use print(...)"),
+    ("echo", "use print(...)"),
+    ("sleep", "use wait(seconds)"),
+    ("open", "use read_file(...) or write_file(...)"),
+    ("exit", "use quit()"),
+    ("sorted", "use list.sort()"),
+    ("randint", "use random(1, 6)"),
+    ("length", "use len(...)"),
+    ("size", "use len(...)"),
+];
+
+/// Matches the values of a call with the names of the function.
+pub fn match_args<'a>(what: &str, names: &[(&str, bool)], args: &'a Args, at: Pos) -> Res<Vec<Option<&'a Expr>>> {
+    let mut out: Vec<Option<&Expr>> = vec![None; names.len()];
+    if args.list.len() > names.len() {
+        let msg = format!("`{what}` takes {}, but you gave {}", plural(names.len(), "value"), args.list.len());
+        return err(args.list[names.len()].at, msg);
+    }
+    for (i, a) in args.list.iter().enumerate() {
+        out[i] = Some(a);
+    }
+    for (n, a) in &args.named {
+        let Some(i) = names.iter().position(|x| x.0 == n) else {
+            let hint = match closest(n, names.iter().map(|x| x.0)) {
+                Some(c) => format!("did you mean `{c}`?"),
+                None => format!("it has: {}", names.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")),
+            };
+            return err_hint(a.at, format!("`{what}` has no `{n}`"), hint);
+        };
+        if out[i].is_some() {
+            return err(a.at, format!("`{n}` is given twice"));
+        }
+        out[i] = Some(a);
+    }
+    if let Some(i) = (0..names.len()).find(|&i| out[i].is_none() && !names[i].1) {
+        return err(at, format!("`{what}` also needs a value for `{}`", names[i].0));
+    }
+    Ok(out)
+}
+
+fn collect(body: &[Stmt], names: &mut HashSet<String>, globals: &mut HashSet<String>, ret: &mut bool) {
+    let mut add = |e: &Expr| {
+        if let Kind::Name(n) = &e.kind {
+            names.insert(n.clone());
+        }
+    };
+    for s in body {
+        match &s.kind {
+            Do::Assign(l, _) => l.iter().for_each(&mut add),
+            Do::Change(e, ..) => add(e),
+            Do::Global(g) => globals.extend(g.iter().cloned()),
+            Do::Return(Some(_)) => *ret = true,
+            _ => {}
+        }
+    }
+    for s in body {
+        match &s.kind {
+            Do::If(_, a, b) => {
+                collect(a, names, globals, ret);
+                collect(b, names, globals, ret);
+            }
+            Do::While(_, b) | Do::Repeat(_, b) | Do::For(_, _, b) => collect(b, names, globals, ret),
+            _ => {}
+        }
+    }
+}
+
+fn join(a: Set, b: Set) -> Set {
+    match (a, b) {
+        (None, x) | (x, None) => x,
+        (Some(a), Some(b)) => Some(a.intersection(&b).copied().collect()),
+    }
+}
+
+pub fn check(prog: Program) -> Res<Checker> {
+    let mut c = Checker {
+        prog: Rc::new(prog),
+        nodes: vec![],
+        hints: HashMap::new(),
+        learned: vec![],
+        needed: vec![],
+        guessed: None,
+        insts: vec![],
+        index: HashMap::new(),
+        things: vec![],
+        main_names: HashMap::new(),
+        main_declared: HashSet::new(),
+        main_calls: vec![],
+        map_keys: vec![],
+        deep: 0,
+        shared: HashSet::new(),
+    };
+    for _ in 0..200 {
+        let result = c.pass();
+        let mut news = std::mem::take(&mut c.learned);
+        let needed = std::mem::take(&mut c.needed);
+        for (v, _) in &needed {
+            let r = c.root(*v);
+            if c.nodes[r].bind.is_some() {
+                let t = c.hint_of(&Ty::Var(r));
+                news.extend(c.nodes[r].origins.iter().map(|o| (o.clone(), t.clone())));
+            }
+        }
+        let mut progress = false;
+        for (k, t) in news {
+            if c.hints.get(&k) != Some(&t) && c.hints.get(&k) != Some(&Ty::Dec) {
+                c.hints.insert(k, t);
+                progress = true;
+            }
+        }
+        if progress {
+            continue;
+        }
+        if let (Some(at), Err(_)) = (c.guessed, &result) {
+            return err_hint(at, "I can't tell what this list or map holds", "put something in it before using it");
+        }
+        result?;
+        // Nothing new, but some things are still unknown: lists that stay empty can hold anything.
+        for (v, at) in &needed {
+            let r = c.root(*v);
+            for o in c.nodes[r].origins.clone() {
+                if o.contains('#') && !c.hints.contains_key(&o) {
+                    c.hints.insert(o, Ty::Int);
+                    c.guessed.get_or_insert(*at);
+                    progress = true;
+                }
+            }
+        }
+        if progress {
+            continue;
+        }
+        if let Some((_, at)) = needed.first() {
+            return err_hint(*at, "I can't tell what kind of value this is", "does this function always call itself, without an end?");
+        }
+        c.finish()?;
+        return Ok(c);
+    }
+    err(Pos { line: 1, col: 1 }, "this program is too complicated for me to understand its types")
+}
+
+impl Checker {
+    /// Functions that are never called: without a call, their types are unknown.
+    pub fn unused(&self) -> Vec<String> {
+        let mut v = vec![];
+        for f in &self.prog.funcs {
+            if !self.index.contains_key(&(None, f.name.clone())) {
+                v.push(f.name.clone());
+            }
+        }
+        for (i, t) in self.prog.things.iter().enumerate() {
+            for f in t.methods.iter().filter(|f| !self.index.contains_key(&(Some(i), f.name.clone()))) {
+                v.push(format!("{}.{}", t.name, f.name));
+            }
+        }
+        v
+    }
+    pub fn program(&self) -> Rc<Program> {
+        self.prog.clone()
+    }
+
+    // -------------------------------------------------------------- types
+
+    fn root(&self, mut v: usize) -> usize {
+        while let Some(p) = self.nodes[v].parent {
+            v = p;
+        }
+        v
+    }
+    fn fresh(&mut self) -> Ty {
+        self.nodes.push(Node { parent: None, bind: None, origins: vec![] });
+        Ty::Var(self.nodes.len() - 1)
+    }
+    fn var(&mut self, key: String) -> Ty {
+        let hint = self.hints.get(&key).cloned();
+        let bind = hint.and_then(|h| match h {
+            Ty::Var(_) => None,
+            Ty::List(e) => Some(Ty::List(Box::new(self.sub(&key, ".e", *e)))),
+            Ty::Map(k, v) => Some(Ty::Map(Box::new(self.sub(&key, ".k", *k)), Box::new(self.sub(&key, ".v", *v)))),
+            t => Some(t),
+        });
+        self.nodes.push(Node { parent: None, bind, origins: vec![key] });
+        Ty::Var(self.nodes.len() - 1)
+    }
+    fn sub(&mut self, key: &str, part: &str, hint: Ty) -> Ty {
+        let k = format!("{key}{part}");
+        if hint != UNKNOWN && self.hints.get(&k) != Some(&Ty::Dec) {
+            self.hints.insert(k.clone(), hint);
+        }
+        self.var(k)
+    }
+    fn top(&self, t: &Ty) -> Ty {
+        match t {
+            Ty::Var(v) => {
+                let r = self.root(*v);
+                match &self.nodes[r].bind {
+                    Some(b) => self.top(b),
+                    None => Ty::Var(r),
+                }
+            }
+            t => t.clone(),
+        }
+    }
+    fn full(&self, t: &Ty) -> Ty {
+        match self.top(t) {
+            Ty::List(e) => Ty::List(Box::new(self.full(&e))),
+            Ty::Map(k, v) => Ty::Map(Box::new(self.full(&k)), Box::new(self.full(&v))),
+            t => t,
+        }
+    }
+    fn hint_of(&self, t: &Ty) -> Ty {
+        match self.top(t) {
+            Ty::Var(_) => UNKNOWN,
+            Ty::List(e) => Ty::List(Box::new(self.hint_of(&e))),
+            Ty::Map(k, v) => Ty::Map(Box::new(self.hint_of(&k)), Box::new(self.hint_of(&v))),
+            t => t,
+        }
+    }
+    /// The final type. What is still unknown is never used, so any type will do.
+    pub fn ty(&self, t: &Ty) -> Ty {
+        match self.top(t) {
+            Ty::Var(_) => Ty::Int,
+            Ty::List(e) => Ty::List(Box::new(self.ty(&e))),
+            Ty::Map(k, v) => Ty::Map(Box::new(self.ty(&k)), Box::new(self.ty(&v))),
+            t => t,
+        }
+    }
+    fn contains(&self, t: &Ty, v: usize) -> bool {
+        match self.top(t) {
+            Ty::Var(r) => r == v,
+            Ty::List(e) => self.contains_in(&e, v),
+            Ty::Map(k, w) => self.contains_in(&k, v) || self.contains_in(&w, v),
+            _ => false,
+        }
+    }
+    fn contains_in(&self, t: &Ty, v: usize) -> bool {
+        matches!(t, Ty::Var(x) if self.root(*x) == v) || self.contains(t, v)
+    }
+    fn to_decimal(&mut self, v: usize) -> bool {
+        let r = self.root(v);
+        self.nodes[r].bind = Some(Ty::Dec);
+        let origins = self.nodes[r].origins.clone();
+        let ok = !origins.is_empty();
+        self.learned.extend(origins.into_iter().map(|o| (o, Ty::Dec)));
+        ok
+    }
+    /// Makes two types identical (used for what lists and maps hold).
+    fn same(&mut self, a: &Ty, b: &Ty) -> bool {
+        if let (Ty::Var(x), Ty::Var(y)) = (a, b) {
+            let (x, y) = (self.root(*x), self.root(*y));
+            if x == y {
+                return true;
+            }
+            match (self.nodes[x].bind.clone(), self.nodes[y].bind.clone()) {
+                (Some(p), Some(q)) => match (self.top(&p), self.top(&q)) {
+                    (Ty::Int, Ty::Dec) => return self.to_decimal(x),
+                    (Ty::Dec, Ty::Int) => return self.to_decimal(y),
+                    _ => {
+                        if self.contains_in(&p, y) || self.contains_in(&q, x) || !self.same(&p, &q) {
+                            return false;
+                        }
+                    }
+                },
+                (Some(p), None) => {
+                    if self.contains_in(&p, y) {
+                        return false;
+                    }
+                }
+                (None, q) => {
+                    if q.as_ref().is_some_and(|q| self.contains_in(q, x)) {
+                        return false;
+                    }
+                    self.nodes[x].bind = q;
+                }
+            }
+            let origins = std::mem::take(&mut self.nodes[y].origins);
+            self.nodes[x].origins.extend(origins);
+            self.nodes[y].parent = Some(x);
+            return true;
+        }
+        match (self.top(a), self.top(b)) {
+            (Ty::Var(v), t) | (t, Ty::Var(v)) => {
+                if self.contains(&t, v) {
+                    return false;
+                }
+                self.nodes[v].bind = Some(t);
+                true
+            }
+            (Ty::Int, Ty::Dec) => matches!(a, Ty::Var(v) if self.to_decimal(*v)),
+            (Ty::Dec, Ty::Int) => matches!(b, Ty::Var(v) if self.to_decimal(*v)),
+            (Ty::List(x), Ty::List(y)) => self.same(&x, &y),
+            (Ty::Map(k, v), Ty::Map(l, w)) => self.same(&k, &l) && self.same(&v, &w),
+            (x, y) => x == y,
+        }
+    }
+    /// Can a value of type `val` go in a place of type `place`?
+    fn give(&mut self, place: &Ty, val: &Ty, at: Pos) -> bool {
+        match (self.top(place), self.top(val)) {
+            (Ty::Var(a), Ty::Var(b)) if a == b => true,
+            (_, Ty::Var(b)) => {
+                self.needed.push((b, at));
+                true
+            }
+            (Ty::Dec, Ty::Int) => true,
+            (Ty::Int, Ty::Dec) => matches!(place, Ty::Var(v) if self.to_decimal(*v)),
+            (Ty::Var(a), t) => {
+                if self.contains(&t, a) {
+                    return false;
+                }
+                self.nodes[a].bind = Some(t);
+                true
+            }
+            (x, y) => self.same(&x, &y),
+        }
+    }
+    /// The type if it is known. If not, remember that we want to know.
+    fn need(&mut self, t: &Ty, at: Pos) -> Option<Ty> {
+        match self.top(t) {
+            Ty::Var(v) => {
+                self.needed.push((v, at));
+                None
+            }
+            t => Some(t),
+        }
+    }
+    pub fn describe(&self, t: &Ty) -> String {
+        fn many(c: &Checker, t: &Ty) -> String {
+            match c.top(t) {
+                Ty::Var(_) => "something".into(),
+                Ty::Int | Ty::Dec => "numbers".into(),
+                Ty::Bool => "true/false".into(),
+                Ty::Text => "texts".into(),
+                Ty::List(e) => format!("lists of {}", many(c, &e)),
+                Ty::Map(k, v) => format!("maps from {} to {}", many(c, &k), many(c, &v)),
+                Ty::Thing(n) => format!("{}s", c.things[n].ast.name),
+            }
+        }
+        match self.top(t) {
+            Ty::Var(_) => "something unknown".into(),
+            Ty::Int | Ty::Dec => "a number".into(),
+            Ty::Bool => "true/false".into(),
+            Ty::Text => "a text".into(),
+            Ty::List(e) => format!("a list of {}", many(self, &e)),
+            Ty::Map(k, v) => format!("a map from {} to {}", many(self, &k), many(self, &v)),
+            Ty::Thing(n) => format!("a {}", self.things[n].ast.name),
+        }
+    }
+
+    // -------------------------------------------------------------- one full reading
+
+    fn pass(&mut self) -> Res<()> {
+        self.nodes.clear();
+        self.insts.clear();
+        self.index.clear();
+        self.things.clear();
+        self.main_names.clear();
+        self.main_calls.clear();
+        self.map_keys.clear();
+        self.shared.clear();
+        self.deep = 0;
+        let prog = self.prog.clone();
+        for t in &prog.things {
+            let mut fields = vec![];
+            for (n, ..) in &t.fields {
+                let v = self.var(format!("thing {}.{n}", t.name));
+                fields.push((n.clone(), v));
+            }
+            self.things.push(ThingInfo { ast: t.clone(), fields, init: None });
+        }
+        let mut declared = HashSet::new();
+        let mut globals = HashSet::new();
+        collect(&prog.main, &mut declared, &mut globals, &mut false);
+        self.main_declared = declared.clone();
+        self.new_inst(Code::Main, None, vec![], None, Pos { line: 1, col: 1 });
+        let mut cx = Ctx {
+            inst: 0,
+            key: "main".into(),
+            names: HashMap::new(),
+            assigned: Some(HashSet::new()),
+            declared,
+            globals: HashSet::new(),
+            breaks: vec![],
+            has_ret: false,
+        };
+        self.block(&mut cx, &prog.main)
+    }
+
+    fn new_inst(&mut self, code: Code, thing: Option<usize>, args: Vec<Ty>, ret: Option<Ty>, at: Pos) -> usize {
+        self.insts.push(Inst {
+            code,
+            thing,
+            args,
+            ret,
+            params: vec![],
+            locals: vec![],
+            types: HashMap::new(),
+            calls: HashMap::new(),
+            vars: HashMap::new(),
+            reads: HashSet::new(),
+            callees: HashSet::new(),
+            at,
+        });
+        self.insts.len() - 1
+    }
+
+    /// Checks that need the whole program.
+    fn finish(&mut self) -> Res<()> {
+        for (t, at) in &self.map_keys {
+            if !matches!(self.top(t), Ty::Var(_) | Ty::Int | Ty::Text) {
+                return err(*at, format!("the keys of a map must be texts or whole numbers, not {}", self.describe(t)));
+            }
+        }
+        for i in 0..self.insts.len() {
+            if matches!(self.insts[i].code, Code::Init) && self.reach(i).contains(&i) {
+                let name = &self.things[self.insts[i].thing.unwrap()].ast.name;
+                return err_hint(
+                    self.insts[i].at,
+                    format!("a {name} would contain a {name}, which contains a {name}... without end"),
+                    "use a list instead, like `children = []`",
+                );
+            }
+        }
+        for (f, set, at) in std::mem::take(&mut self.main_calls) {
+            let mut all = self.reach(f);
+            all.insert(f);
+            for g in all.iter().flat_map(|i| &self.insts[*i].reads) {
+                if !set.contains(g) {
+                    let name = self.main_names.iter().find(|x| x.1 == g).unwrap().0;
+                    return err_hint(
+                        at,
+                        format!("this uses `{name}`, which may not have a value yet"),
+                        format!("move `{name} = ...` above this line"),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Every function that can end up being called by this one.
+    pub fn reach(&self, from: usize) -> HashSet<usize> {
+        let mut seen = HashSet::new();
+        let mut todo: Vec<usize> = self.insts[from].callees.iter().copied().collect();
+        while let Some(i) = todo.pop() {
+            if seen.insert(i) {
+                todo.extend(&self.insts[i].callees);
+            }
+        }
+        seen
+    }
+
+    fn call(&mut self, cx: &mut Ctx, id: u32, callee: usize, at: Pos) {
+        self.insts[cx.inst].callees.insert(callee);
+        self.insts[cx.inst].calls.insert(id, callee);
+        if cx.inst == 0 {
+            if let Some(s) = &cx.assigned {
+                self.main_calls.push((callee, s.clone(), at));
+            }
+        }
+    }
+
+    fn func(&mut self, cx: &Ctx, f: &Rc<Func>, thing: Option<usize>, args: Vec<Ty>, id: u32, at: Pos) -> Res<usize> {
+        let slot = (thing, f.name.clone());
+        let full: Vec<Ty> = args.iter().map(|a| self.full(a)).collect();
+        for &i in self.index.get(&slot).into_iter().flatten() {
+            if self.insts[i].args.iter().map(|a| self.full(a)).eq(full.iter().cloned()) {
+                return Ok(i);
+            }
+        }
+        self.deep += 1;
+        if self.deep > 250 || self.insts.len() > 20000 {
+            return err(at, format!("`{}` calls itself with a different kind of value each time, without end", f.name));
+        }
+        let mut key = format!("{}{}{full:?}", thing.map_or(String::new(), |t| format!("{}.", self.things[t].ast.name)), f.name);
+        if key.contains("Var(") {
+            // the numbers of unknowns change between readings, the place in the program does not
+            key = format!("{}<{}:{id}", f.name, cx.key);
+        }
+        let mut cx = Ctx {
+            inst: 0,
+            key,
+            names: HashMap::new(),
+            assigned: Some(HashSet::new()),
+            declared: HashSet::new(),
+            globals: HashSet::new(),
+            breaks: vec![],
+            has_ret: false,
+        };
+        collect(&f.body, &mut cx.declared, &mut cx.globals, &mut cx.has_ret);
+        let ret = if cx.has_ret { Some(self.var(format!("{}:return", cx.key))) } else { None };
+        cx.inst = self.new_inst(Code::Func(f.clone()), thing, args.clone(), ret, f.at);
+        self.index.entry(slot).or_default().push(cx.inst);
+        for (p, a) in f.params.iter().zip(&args) {
+            let v = self.local(&mut cx, &p.name, false);
+            self.insts[cx.inst].params.push(v);
+            let t = self.insts[cx.inst].locals[v].ty.clone();
+            self.give(&t, a, at);
+        }
+        for g in &cx.globals {
+            if !self.main_declared.contains(g) {
+                return err_hint(f.at, format!("`global {g}`: there is no `{g}` in the main program"), format!("add `{g} = ...` at the top"));
+            }
+        }
+        self.block(&mut cx, &f.body)?;
+        if cx.has_ret && cx.assigned.is_some() {
+            return err_hint(f.at, format!("`{}` doesn't always return a value", f.name), "add a `return` at the end");
+        }
+        self.deep -= 1;
+        Ok(cx.inst)
+    }
+
+    fn init_thing(&mut self, t: usize) -> Res<usize> {
+        if let Some(i) = self.things[t].init {
+            return Ok(i);
+        }
+        let ast = self.things[t].ast.clone();
+        let i = self.new_inst(Code::Init, Some(t), vec![], None, ast.at);
+        self.things[t].init = Some(i);
+        let mut cx = Ctx {
+            inst: i,
+            key: format!("init {}", ast.name),
+            names: HashMap::new(),
+            assigned: Some(HashSet::new()),
+            declared: HashSet::new(),
+            globals: HashSet::new(),
+            breaks: vec![],
+            has_ret: false,
+        };
+        for (n, (_, _, e)) in ast.fields.iter().enumerate() {
+            let v = self.expr(&mut cx, e)?;
+            let f = self.things[t].fields[n].1.clone();
+            if !self.give(&f, &v, e.at) {
+                return self.mismatch(&ast.fields[n].0, &f, &v, e.at);
+            }
+        }
+        Ok(i)
+    }
+
+    // -------------------------------------------------------------- names
+
+    fn local(&mut self, cx: &mut Ctx, name: &str, is_loop: bool) -> usize {
+        let n = self.insts[cx.inst].locals.len();
+        let key = if is_loop { format!("{}:{name}:{n}", cx.key) } else { format!("{}:{name}", cx.key) };
+        let ty = self.var(key);
+        self.insts[cx.inst].locals.push(Local { ty, is_loop });
+        cx.names.insert(name.to_string(), n);
+        if let Some(s) = &mut cx.assigned {
+            s.insert(n);
+        }
+        n
+    }
+    fn main_var(&mut self, name: &str) -> usize {
+        if let Some(i) = self.main_names.get(name) {
+            return *i;
+        }
+        let ty = self.var(format!("main:{name}"));
+        self.insts[0].locals.push(Local { ty, is_loop: false });
+        let i = self.insts[0].locals.len() - 1;
+        self.main_names.insert(name.to_string(), i);
+        i
+    }
+    fn field(&self, thing: usize, name: &str) -> Option<Ty> {
+        self.things[thing].fields.iter().find(|f| f.0 == name).map(|f| f.1.clone())
+    }
+    fn all_names(&self, cx: &Ctx) -> Vec<String> {
+        let mut v: Vec<String> = cx.names.keys().cloned().collect();
+        v.extend(self.main_names.keys().cloned());
+        v.extend(self.main_declared.iter().cloned());
+        if let Some(t) = self.insts[cx.inst].thing {
+            v.extend(self.things[t].fields.iter().map(|f| f.0.clone()));
+        }
+        v.push("pi".into());
+        v
+    }
+
+    fn read(&mut self, cx: &mut Ctx, name: &str, id: u32, at: Pos) -> Res<Ty> {
+        let has = |cx: &Ctx, i: usize| cx.assigned.as_ref().is_none_or(|s| s.contains(&i));
+        if let Some(&i) = cx.names.get(name) {
+            if !has(cx, i) {
+                return err_hint(
+                    at,
+                    format!("`{name}` may not have a value here"),
+                    format!("give it a first value above, before the `if` or the loop: {name} = ..."),
+                );
+            }
+            self.insts[cx.inst].vars.insert(id, VarRef::Local(i));
+            return Ok(self.insts[cx.inst].locals[i].ty.clone());
+        }
+        if let Some(t) = self.insts[cx.inst].thing.filter(|_| !matches!(self.insts[cx.inst].code, Code::Init)) {
+            if let Some(ty) = self.field(t, name) {
+                self.insts[cx.inst].vars.insert(id, VarRef::Field);
+                return Ok(ty);
+            }
+        }
+        let local = cx.declared.contains(name) && !cx.globals.contains(name);
+        if local && cx.inst != 0 && self.main_declared.contains(name) {
+            return err_hint(
+                at,
+                format!("`{name}` belongs to the main program, this function can read it but not change it"),
+                format!("to change it, add `global {name}` at the start of the function"),
+            );
+        }
+        if local {
+            return err_hint(at, format!("`{name}` has no value yet"), format!("write `{name} = ...` above this line"));
+        }
+        if cx.inst != 0 && self.main_declared.contains(name) {
+            let i = self.main_var(name);
+            self.shared.insert(i);
+            self.insts[cx.inst].reads.insert(i);
+            self.insts[cx.inst].vars.insert(id, VarRef::Global(i));
+            return Ok(self.insts[0].locals[i].ty.clone());
+        }
+        if name == "pi" {
+            return Ok(Ty::Dec);
+        }
+        if BUILTINS.contains(&name) || self.prog.funcs.iter().any(|f| f.name == name) || self.prog.things.iter().any(|t| t.name == name) {
+            return err_hint(at, format!("`{name}` needs ( ) to be used"), format!("{name}(...)"));
+        }
+        let names = self.all_names(cx);
+        match closest(name, names.iter().map(|s| s.as_str())) {
+            Some(c) => err_hint(at, format!("`{name}` doesn't exist"), format!("did you mean `{c}`?")),
+            None => err_hint(at, format!("`{name}` doesn't exist"), format!("write `{name} = ...` first, or \"{name}\" if it is a text")),
+        }
+    }
+
+    fn mismatch<T>(&self, name: &str, old: &Ty, new: &Ty, at: Pos) -> Res<T> {
+        let (o, n) = (self.describe(old), self.describe(new));
+        if o == n {
+            return err_hint(at, format!("this doesn't fit in `{name}`"), "decimal and whole numbers are mixed: write 1.0 instead of 1");
+        }
+        err_hint(at, format!("`{name}` is {o}, it can't become {n}"), "use another name for the new value")
+    }
+
+    fn assign(&mut self, cx: &mut Ctx, target: &Expr, val: &Ty, at: Pos) -> Res<()> {
+        match &target.kind {
+            Kind::Name(name) => {
+                let in_method = self.insts[cx.inst].thing;
+                let ty = if let Some(&i) = cx.names.get(name) {
+                    if let Some(s) = &mut cx.assigned {
+                        s.insert(i);
+                    }
+                    self.insts[cx.inst].vars.insert(target.id, VarRef::Local(i));
+                    self.insts[cx.inst].locals[i].ty.clone()
+                } else if let Some(ty) = in_method.and_then(|t| self.field(t, name)) {
+                    self.insts[cx.inst].vars.insert(target.id, VarRef::Field);
+                    ty
+                } else if cx.globals.contains(name) && cx.inst != 0 {
+                    let i = self.main_var(name);
+                    self.shared.insert(i);
+                    self.insts[cx.inst].vars.insert(target.id, VarRef::Global(i));
+                    self.insts[0].locals[i].ty.clone()
+                } else {
+                    let i = if cx.inst == 0 {
+                        let i = self.main_var(name);
+                        cx.names.insert(name.clone(), i);
+                        if let Some(s) = &mut cx.assigned {
+                            s.insert(i);
+                        }
+                        i
+                    } else {
+                        self.local(cx, name, false)
+                    };
+                    self.insts[cx.inst].vars.insert(target.id, VarRef::Local(i));
+                    self.insts[cx.inst].locals[i].ty.clone()
+                };
+                if !self.give(&ty, val, at) {
+                    return self.mismatch(name, &ty, val, at);
+                }
+                Ok(())
+            }
+            Kind::Field(_, name) => {
+                let ty = self.expr(cx, target)?;
+                if name == "length" && !matches!(self.top(&ty), Ty::Var(_)) {
+                    if let Kind::Field(o, _) = &target.kind {
+                        let ot = self.insts[cx.inst].types.get(&o.id).cloned();
+                        if ot.is_some_and(|o| !matches!(self.top(&o), Ty::Thing(_))) {
+                            return err(target.at, "the length can't be changed directly");
+                        }
+                    }
+                }
+                if !self.give(&ty, val, at) {
+                    return self.mismatch(name, &ty, val, at);
+                }
+                Ok(())
+            }
+            Kind::Index(obj, idx) => {
+                let o = self.expr(cx, obj)?;
+                let i = self.expr(cx, idx)?;
+                let item = match self.need(&o, obj.at) {
+                    None => return Ok(()),
+                    Some(Ty::Text) => return err_hint(target.at, "a letter of a text can't be changed", "make a new text, for example with replace"),
+                    Some(Ty::List(e)) => {
+                        self.want_num(&i, idx.at)?;
+                        *e
+                    }
+                    Some(Ty::Map(k, v)) => {
+                        self.key(&k, &i, idx.at)?;
+                        *v
+                    }
+                    Some(t) => return err(target.at, format!("[ ] doesn't work on {}", self.describe(&t))),
+                };
+                self.insts[cx.inst].types.insert(target.id, item.clone());
+                self.item(&item, val, at)
+            }
+            _ => unreachable!(),
+        }
+    }
+    /// Puts a value in a list or a map.
+    fn item(&mut self, item: &Ty, val: &Ty, at: Pos) -> Res<()> {
+        if self.give(item, val, at) {
+            return Ok(());
+        }
+        let (i, v) = (self.describe(item), self.describe(val));
+        if i == v {
+            return err_hint(at, "whole and decimal numbers are mixed here", "write 1.0 instead of 1");
+        }
+        err(at, format!("everything inside must be the same kind: here it's {i}, but this is {v}"))
+    }
+    fn key(&mut self, key: &Ty, val: &Ty, at: Pos) -> Res<()> {
+        match (self.top(key), self.top(val)) {
+            (Ty::Int, Ty::Dec) => Ok(()), // checked while running
+            (Ty::Var(_), Ty::Dec) => {
+                self.same(key, &Ty::Int);
+                Ok(())
+            }
+            _ => {
+                if self.give(key, val, at) {
+                    return Ok(());
+                }
+                err(at, format!("the keys of this map are {}, but this is {}", self.describe(key), self.describe(val)))
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- lines
+
+    fn block(&mut self, cx: &mut Ctx, body: &[Stmt]) -> Res<()> {
+        for s in body {
+            self.stmt(cx, s)?;
+        }
+        Ok(())
+    }
+    fn condition(&mut self, cx: &mut Ctx, e: &Expr) -> Res<()> {
+        let t = self.expr(cx, e)?;
+        match self.need(&t, e.at) {
+            None | Some(Ty::Bool) => Ok(()),
+            Some(t) => err_hint(e.at, format!("this must be true or false, but it is {}", self.describe(&t)), "compare it with something, like `x > 0`"),
+        }
+    }
+    /// Runs the inside of a loop, gives back the state after a `break`.
+    fn looped(&mut self, cx: &mut Ctx, body: &[Stmt]) -> Res<Set> {
+        cx.breaks.push(vec![]);
+        self.block(cx, body)?;
+        Ok(cx.breaks.pop().unwrap().into_iter().fold(None, join))
+    }
+    fn stmt(&mut self, cx: &mut Ctx, s: &Stmt) -> Res<()> {
+        match &s.kind {
+            Do::Expr(e) => {
+                self.any(cx, e)?;
+            }
+            Do::Assign(l, r) => {
+                let mut vals = vec![];
+                for e in r {
+                    vals.push(self.expr(cx, e)?);
+                }
+                for ((t, v), e) in l.iter().zip(vals).zip(r) {
+                    self.assign(cx, t, &v, e.at)?;
+                }
+            }
+            Do::Change(t, op, e) => {
+                let old = self.expr(cx, t)?;
+                let v = self.expr(cx, e)?;
+                let new = self.math(*op, &old, &v, t.at, e.at)?;
+                self.assign(cx, t, &new, e.at)?;
+            }
+            Do::If(c, a, b) => {
+                self.condition(cx, c)?;
+                let before = cx.assigned.clone();
+                self.block(cx, a)?;
+                let after = std::mem::replace(&mut cx.assigned, before);
+                self.block(cx, b)?;
+                cx.assigned = join(after, cx.assigned.take());
+            }
+            Do::While(c, b) => {
+                self.condition(cx, c)?;
+                let before = cx.assigned.clone();
+                let broke = self.looped(cx, b)?;
+                cx.assigned = if matches!(c.kind, Kind::Bool(true)) { broke } else { before };
+            }
+            Do::Repeat(n, b) => {
+                if let Some(n) = n {
+                    let t = self.expr(cx, n)?;
+                    self.want_num(&t, n.at)?;
+                }
+                let before = cx.assigned.clone();
+                let broke = self.looped(cx, b)?;
+                cx.assigned = if n.is_none() { broke } else { before };
+            }
+            Do::For(names, e, b) => {
+                let types = self.loop_types(cx, names.len(), e)?;
+                let before = cx.assigned.clone();
+                let mut saved = vec![];
+                for ((n, id), t) in names.iter().zip(types) {
+                    saved.push((n, cx.names.get(n).copied()));
+                    let i = self.local(cx, n, true);
+                    self.insts[cx.inst].vars.insert(*id, VarRef::Local(i));
+                    let ty = self.insts[cx.inst].locals[i].ty.clone();
+                    self.give(&ty, &t, e.at);
+                }
+                self.looped(cx, b)?;
+                for (n, old) in saved.into_iter().rev() {
+                    match old {
+                        Some(i) => cx.names.insert(n.clone(), i),
+                        None => cx.names.remove(n),
+                    };
+                }
+                cx.assigned = before;
+            }
+            Do::Return(v) => {
+                if cx.inst == 0 {
+                    return err_hint(s.at, "`return` only works inside a function", "to stop the program, use quit()");
+                }
+                match v {
+                    Some(e) => {
+                        let t = self.expr(cx, e)?;
+                        let ret = self.insts[cx.inst].ret.clone().unwrap();
+                        if !self.give(&ret, &t, e.at) {
+                            return err(
+                                e.at,
+                                format!("this function returns {} elsewhere, but here it is {}", self.describe(&ret), self.describe(&t)),
+                            );
+                        }
+                    }
+                    None if cx.has_ret => return err(s.at, "this function returns a value elsewhere, so this `return` needs one too"),
+                    None => {}
+                }
+                cx.assigned = None;
+            }
+            Do::Break | Do::Continue => {
+                let state = cx.assigned.take();
+                let Some(l) = cx.breaks.last_mut() else {
+                    return err(s.at, "`break` and `continue` only work inside a loop");
+                };
+                if matches!(s.kind, Do::Break) {
+                    l.push(state);
+                }
+            }
+            Do::Global(_) if cx.inst == 0 => return err_hint(s.at, "`global` is only for functions", "you can remove this line"),
+            Do::Global(_) => {}
+        }
+        Ok(())
+    }
+    fn loop_types(&mut self, cx: &mut Ctx, n: usize, e: &Expr) -> Res<Vec<Ty>> {
+        if let Kind::Range(a, b, step) = &e.kind {
+            if n == 2 {
+                return err(e.at, "`for` can only have one name with `to`");
+            }
+            let t = self.range(cx, a, b, step.as_deref())?;
+            self.insts[cx.inst].types.insert(e.id, Ty::List(Box::new(t.clone())));
+            return Ok(vec![t]);
+        }
+        let t = self.expr(cx, e)?;
+        Ok(match self.need(&t, e.at) {
+            None => (0..n).map(|_| self.fresh()).collect(),
+            Some(Ty::List(x)) if n == 1 => vec![*x],
+            Some(Ty::List(x)) => vec![Ty::Int, *x],
+            Some(Ty::Text) if n == 1 => vec![Ty::Text],
+            Some(Ty::Text) => vec![Ty::Int, Ty::Text],
+            Some(Ty::Map(k, _)) if n == 1 => vec![*k],
+            Some(Ty::Map(k, v)) => vec![*k, *v],
+            Some(Ty::Int | Ty::Dec) => return err_hint(e.at, "I can't go through a number", "write `1 to n`, or use `repeat n`"),
+            Some(t) => return err(e.at, format!("`for` can't go through {}", self.describe(&t))),
+        })
+    }
+    fn range(&mut self, cx: &mut Ctx, a: &Expr, b: &Expr, step: Option<&Expr>) -> Res<Ty> {
+        for e in [a, b] {
+            let t = self.expr(cx, e)?;
+            self.want_num(&t, e.at)?;
+        }
+        if let Some(s) = step {
+            let t = self.expr(cx, s)?;
+            self.want_num(&t, s.at)?;
+            if self.top(&t) == Ty::Dec {
+                return Ok(Ty::Dec);
+            }
+        }
+        Ok(Ty::Int)
+    }
+
+    // -------------------------------------------------------------- values
+
+    fn want_num(&mut self, t: &Ty, at: Pos) -> Res<()> {
+        match self.need(t, at) {
+            None | Some(Ty::Int | Ty::Dec) => Ok(()),
+            Some(Ty::Text) => err_hint(at, "a number is needed here, but this is a text", "number(...) turns a text into a number"),
+            Some(t) => err(at, format!("a number is needed here, but this is {}", self.describe(&t))),
+        }
+    }
+    fn want(&mut self, t: &Ty, want: Ty, at: Pos) -> Res<()> {
+        match self.need(t, at) {
+            None => Ok(()),
+            Some(t) if t == want => Ok(()),
+            Some(t) => {
+                let msg = format!("this must be {}, but it is {}", self.describe(&want), self.describe(&t));
+                if want == Ty::Text {
+                    return err_hint(at, msg, "text(...) turns anything into a text");
+                }
+                err(at, msg)
+            }
+        }
+    }
+
+    fn math(&mut self, op: Op, a: &Ty, b: &Ty, at: Pos, bt: Pos) -> Res<Ty> {
+        let (Some(x), Some(y)) = (self.need(a, at), self.need(b, bt)) else {
+            return Ok(self.fresh());
+        };
+        use Ty::*;
+        Ok(match (op, &x, &y) {
+            (Op::Add, Text, _) | (Op::Add, _, Text) => Text,
+            (Op::Add, List(p), List(q)) => {
+                if !self.same(p, q) {
+                    return err(bt, format!("can't join {} and {}", self.describe(&x), self.describe(&y)));
+                }
+                x
+            }
+            (Op::Add, List(_), _) => return err_hint(bt, "can't add this to a list with +", "use list.add(...)"),
+            (Op::Mul, Text, Int | Dec) | (Op::Mul, List(_), Int | Dec) => x,
+            (Op::Div, Int | Dec, Int | Dec) => Dec,
+            (_, Int, Int) => Int,
+            (_, Int | Dec, Int | Dec) => Dec,
+            _ => {
+                let word = match op {
+                    Op::Add => "add",
+                    Op::Sub => "subtract",
+                    Op::Mul => "multiply",
+                    _ => "divide",
+                };
+                let msg = format!("can't {word} {} and {}", self.describe(&x), self.describe(&y));
+                if x == Text || y == Text {
+                    return err_hint(at, msg, "number(...) turns a text into a number");
+                }
+                return err(at, msg);
+            }
+        })
+    }
+
+    fn expr(&mut self, cx: &mut Ctx, e: &Expr) -> Res<Ty> {
+        match self.any(cx, e)? {
+            Some(t) => Ok(t),
+            None => {
+                let n = match &e.kind {
+                    Kind::Call(n, _) | Kind::Method(_, n, _) => n.as_str(),
+                    _ => "this",
+                };
+                err(e.at, format!("`{n}` gives no value back, so it can't be used here"))
+            }
+        }
+    }
+    fn any(&mut self, cx: &mut Ctx, e: &Expr) -> Res<Option<Ty>> {
+        let t = self.any_inner(cx, e)?;
+        if let Some(t) = &t {
+            self.insts[cx.inst].types.insert(e.id, t.clone());
+        }
+        Ok(t)
+    }
+
+    fn any_inner(&mut self, cx: &mut Ctx, e: &Expr) -> Res<Option<Ty>> {
+        Ok(Some(match &e.kind {
+            Kind::Int(_) => Ty::Int,
+            Kind::Dec(_) => Ty::Dec,
+            Kind::Bool(_) => Ty::Bool,
+            Kind::Text(_) => Ty::Text,
+            Kind::Interp(parts) => {
+                for p in parts {
+                    self.expr(cx, p)?;
+                }
+                Ty::Text
+            }
+            Kind::Name(n) => self.read(cx, n, e.id, e.at)?,
+            Kind::SelfRef => match (self.insts[cx.inst].thing, &self.insts[cx.inst].code) {
+                (Some(t), Code::Func(_)) => Ty::Thing(t),
+                _ => return err(e.at, "`self` only works in a func inside a thing"),
+            },
+            Kind::List(items) => {
+                let item = self.var(format!("{}#{}", cx.key, e.id));
+                for i in items {
+                    let t = self.expr(cx, i)?;
+                    self.item(&item, &t, i.at)?;
+                }
+                Ty::List(Box::new(item))
+            }
+            Kind::Map(items) => {
+                let k = self.var(format!("{}#{}k", cx.key, e.id));
+                let v = self.var(format!("{}#{}v", cx.key, e.id));
+                self.map_keys.push((k.clone(), e.at));
+                for (a, b) in items {
+                    let t = self.expr(cx, a)?;
+                    if self.top(&t) == Ty::Dec {
+                        return err(a.at, "the keys of a map must be texts or whole numbers");
+                    }
+                    self.key(&k, &t, a.at)?;
+                    let t = self.expr(cx, b)?;
+                    self.item(&v, &t, b.at)?;
+                }
+                Ty::Map(Box::new(k), Box::new(v))
+            }
+            Kind::Neg(a) => {
+                let t = self.expr(cx, a)?;
+                self.want_num(&t, a.at)?;
+                self.top(&t)
+            }
+            Kind::Not(a) => {
+                self.condition(cx, a)?;
+                Ty::Bool
+            }
+            Kind::And(a, b) | Kind::Or(a, b) => {
+                self.condition(cx, a)?;
+                self.condition(cx, b)?;
+                Ty::Bool
+            }
+            Kind::In(a, b) => {
+                let x = self.expr(cx, a)?;
+                if let Kind::Range(p, q, step) = &b.kind {
+                    if step.is_some() {
+                        return err(b.at, "`step` can't be used here");
+                    }
+                    self.want_num(&x, a.at)?;
+                    self.range(cx, p, q, None)?;
+                    return Ok(Some(Ty::Bool));
+                }
+                let l = self.expr(cx, b)?;
+                match self.need(&l, b.at) {
+                    None => {}
+                    Some(Ty::Text) => self.want(&x, Ty::Text, a.at)?,
+                    Some(Ty::List(i)) => self.item(&i, &x, a.at)?,
+                    Some(Ty::Map(k, _)) => self.key(&k, &x, a.at)?,
+                    Some(t) => return err(b.at, format!("`in` doesn't work with {}", self.describe(&t))),
+                }
+                Ty::Bool
+            }
+            Kind::Bin(op, a, b) => {
+                let x = self.expr(cx, a)?;
+                let y = self.expr(cx, b)?;
+                if !matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
+                    return Ok(Some(self.math(*op, &x, &y, a.at, b.at)?));
+                }
+                let (Some(p), Some(q)) = (self.need(&x, a.at), self.need(&y, b.at)) else {
+                    return Ok(Some(Ty::Bool));
+                };
+                let nums = matches!((&p, &q), (Ty::Int | Ty::Dec, Ty::Int | Ty::Dec));
+                if !nums && !self.same(&p, &q) {
+                    let hint = if p == Ty::Text || q == Ty::Text { "number(...) turns a text into a number" } else { "check both sides" };
+                    return err_hint(e.at, format!("can't compare {} with {}", self.describe(&p), self.describe(&q)), hint);
+                }
+                if !nums && p != Ty::Text && !matches!(op, Op::Eq | Op::Ne) {
+                    return err(e.at, format!("can't say which is bigger between {} and {}", self.describe(&p), self.describe(&q)));
+                }
+                Ty::Bool
+            }
+            Kind::Range(a, b, step) => {
+                if self.range(cx, a, b, step.as_deref())? == Ty::Dec {
+                    return err(e.at, "a decimal `step` only works in a `for`");
+                }
+                let item = self.var(format!("{}#{}", cx.key, e.id));
+                self.give(&item, &Ty::Int, e.at);
+                Ty::List(Box::new(item))
+            }
+            Kind::Index(o, i) => {
+                let t = self.expr(cx, o)?;
+                if let Kind::Range(a, b, step) = &i.kind {
+                    if step.is_some() {
+                        return err(i.at, "`step` can't be used here");
+                    }
+                    self.range(cx, a, b, None)?;
+                    return match self.need(&t, o.at) {
+                        None => Ok(Some(self.fresh())),
+                        Some(t @ (Ty::Text | Ty::List(_))) => Ok(Some(t)),
+                        Some(t) => err(e.at, format!("can't take a part of {}", self.describe(&t))),
+                    };
+                }
+                let it = self.expr(cx, i)?;
+                match self.need(&t, o.at) {
+                    None => self.fresh(),
+                    Some(Ty::Text) => {
+                        self.want_num(&it, i.at)?;
+                        Ty::Text
+                    }
+                    Some(Ty::List(x)) => {
+                        self.want_num(&it, i.at)?;
+                        *x
+                    }
+                    Some(Ty::Map(k, v)) => {
+                        self.key(&k, &it, i.at)?;
+                        *v
+                    }
+                    Some(t) => return err(e.at, format!("[ ] doesn't work on {}", self.describe(&t))),
+                }
+            }
+            Kind::Field(o, n) => {
+                let t = self.expr(cx, o)?;
+                match self.need(&t, o.at) {
+                    None => self.fresh(),
+                    Some(Ty::Thing(k)) => match self.field(k, n) {
+                        Some(t) => t,
+                        None => {
+                            let th = &self.things[k].ast;
+                            if th.methods.iter().any(|m| m.name == *n) {
+                                return err_hint(e.at, format!("`{n}` needs ( ) to be used"), format!("{n}()"));
+                            }
+                            let hint = match closest(n, th.fields.iter().map(|f| f.0.as_str())) {
+                                Some(c) => format!("did you mean `{c}`?"),
+                                None => format!("it has: {}", th.fields.iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")),
+                            };
+                            return err_hint(e.at, format!("a {} has no `{n}`", th.name), hint);
+                        }
+                    },
+                    Some(Ty::List(_) | Ty::Text | Ty::Map(..)) if n == "length" => Ty::Int,
+                    Some(t) => {
+                        let names = methods(&t);
+                        if names.contains(&n.as_str()) {
+                            return err_hint(e.at, format!("`{n}` needs ( ) to be used"), format!("{n}()"));
+                        }
+                        return err(e.at, format!("{} has no `{n}`", self.describe(&t)));
+                    }
+                }
+            }
+            Kind::Call(n, a) => return self.call_name(cx, e, n, a),
+            Kind::Method(o, n, a) => {
+                let t = self.expr(cx, o)?;
+                let mut types = vec![];
+                for x in &a.list {
+                    types.push(self.expr(cx, x)?);
+                }
+                let Some(t) = self.need(&t, o.at) else {
+                    return Ok(Some(self.fresh()));
+                };
+                if let Ty::Thing(k) = t {
+                    let th = self.things[k].ast.clone();
+                    let Some(f) = th.methods.iter().find(|m| m.name == *n).cloned() else {
+                        if th.fields.iter().any(|f| f.0 == *n) {
+                            return err_hint(e.at, format!("`{n}` is not a function"), "remove the ( )");
+                        }
+                        let hint = match closest(n, th.methods.iter().map(|m| m.name.as_str())) {
+                            Some(c) => format!("did you mean `{c}`?"),
+                            None => format!("add `func {n}()` inside `thing {}`", th.name),
+                        };
+                        return err_hint(e.at, format!("a {} has no function `{n}`", th.name), hint);
+                    };
+                    return self.call_func(cx, e, &f, Some(k), a);
+                }
+                if let Some((n, _)) = a.named.first() {
+                    return err(e.at, format!("`{n}=` can't be used here"));
+                }
+                return self.method(cx, e, o, &t, n, a, &types);
+            }
+        }))
+    }
+
+    fn call_func(&mut self, cx: &mut Ctx, e: &Expr, f: &Rc<Func>, thing: Option<usize>, a: &Args) -> Res<Option<Ty>> {
+        let names: Vec<(&str, bool)> = f.params.iter().map(|p| (p.name.as_str(), p.default.is_some())).collect();
+        let vals = match_args(&f.name, &names, a, e.at)?;
+        let mut types = vec![];
+        for (v, p) in vals.iter().zip(&f.params) {
+            let t = self.expr(cx, v.unwrap_or_else(|| p.default.as_ref().unwrap()))?;
+            types.push(t);
+        }
+        let i = self.func(cx, f, thing, types, e.id, e.at)?;
+        self.call(cx, e.id, i, e.at);
+        Ok(self.insts[i].ret.clone())
+    }
+
+    fn call_name(&mut self, cx: &mut Ctx, e: &Expr, n: &str, a: &Args) -> Res<Option<Ty>> {
+        let prog = self.prog.clone();
+        // inside a thing, its own functions come first
+        if let (Some(k), Code::Func(_)) = (self.insts[cx.inst].thing, &self.insts[cx.inst].code) {
+            let th = self.things[k].ast.clone();
+            if let Some(f) = th.methods.iter().find(|m| m.name == n) {
+                return self.call_func(cx, e, f, Some(k), a);
+            }
+        }
+        if let Some(f) = prog.funcs.iter().find(|f| f.name == n) {
+            return self.call_func(cx, e, f, None, a);
+        }
+        if let Some(k) = prog.things.iter().position(|t| t.name == n) {
+            let names: Vec<(&str, bool)> = prog.things[k].fields.iter().map(|f| (f.0.as_str(), true)).collect();
+            let vals = match_args(n, &names, a, e.at)?;
+            let init = self.init_thing(k)?;
+            for (v, i) in vals.iter().zip(0..) {
+                if let Some(v) = v {
+                    let t = self.expr(cx, v)?;
+                    let f = self.things[k].fields[i].1.clone();
+                    if !self.give(&f, &t, v.at) {
+                        return self.mismatch(names[i].0, &f, &t, v.at);
+                    }
+                }
+            }
+            self.call(cx, e.id, init, e.at);
+            return Ok(Some(Ty::Thing(k)));
+        }
+        if !BUILTINS.contains(&n) {
+            if let Some(h) = OTHER_NAMES.iter().find(|o| o.0 == n) {
+                return err_hint(e.at, format!("the function `{n}` doesn't exist"), h.1);
+            }
+            if self.all_names(cx).iter().any(|x| x == n) {
+                return err_hint(e.at, format!("`{n}` is not a function"), "remove the ( )");
+            }
+            let all = prog.funcs.iter().map(|f| f.name.as_str()).chain(prog.things.iter().map(|t| t.name.as_str()));
+            return match closest(n, all.chain(BUILTINS.iter().copied())) {
+                Some(c) => err_hint(e.at, format!("the function `{n}` doesn't exist"), format!("did you mean `{c}`?")),
+                None => err_hint(e.at, format!("the function `{n}` doesn't exist"), format!("make it with `func {n}(...)`")),
+            };
+        }
+        if let Some((x, _)) = a.named.first() {
+            return err(e.at, format!("`{x}=` can't be used with `{n}`"));
+        }
+        let mut t = vec![];
+        for x in &a.list {
+            t.push(self.expr(cx, x)?);
+        }
+        let count = |lo: usize, hi: usize| -> Res<()> {
+            if t.len() >= lo && t.len() <= hi {
+                return Ok(());
+            }
+            let want = if lo == hi { plural(lo, "value") } else { format!("{lo} to {hi} values") };
+            err(e.at, format!("`{n}` takes {want}, but you gave {}", t.len()))
+        };
+        let at = |i: usize| a.list[i].at;
+        Ok(match n {
+            "print" | "write" => None,
+            "ask" => {
+                count(0, 1)?;
+                Some(Ty::Text)
+            }
+            "text" => {
+                count(1, 1)?;
+                Some(Ty::Text)
+            }
+            "number" => {
+                count(1, 1)?;
+                match self.need(&t[0], at(0)) {
+                    None => Some(self.fresh()),
+                    Some(Ty::Text) => Some(Ty::Dec),
+                    Some(x @ (Ty::Int | Ty::Dec)) => Some(x),
+                    Some(x) => return err(at(0), format!("can't turn {} into a number", self.describe(&x))),
+                }
+            }
+            "is_number" => {
+                count(1, 1)?;
+                self.want(&t[0], Ty::Text, at(0))?;
+                Some(Ty::Bool)
+            }
+            "round" if t.len() == 2 => {
+                self.want_num(&t[0], at(0))?;
+                self.want_num(&t[1], at(1))?;
+                Some(Ty::Dec)
+            }
+            "round" | "floor" | "ceil" => {
+                count(1, if n == "round" { 2 } else { 1 })?;
+                self.want_num(&t[0], at(0))?;
+                Some(Ty::Int)
+            }
+            "abs" => {
+                count(1, 1)?;
+                self.want_num(&t[0], at(0))?;
+                Some(self.top(&t[0]))
+            }
+            "min" | "max" | "sum" | "pick" if t.len() == 1 => match self.need(&t[0], at(0)) {
+                None => Some(self.fresh()),
+                Some(Ty::List(x)) => {
+                    if n != "pick" {
+                        match self.need(&x, at(0)) {
+                            None | Some(Ty::Int | Ty::Dec) => {}
+                            Some(Ty::Text) if n != "sum" => {}
+                            Some(_) => return err(at(0), format!("`{n}` doesn't work with {}", self.describe(&t[0]))),
+                        }
+                    }
+                    Some(*x)
+                }
+                Some(x) => return err(at(0), format!("`{n}` needs a list, but this is {}", self.describe(&x))),
+            },
+            "min" | "max" if t.len() > 1 => {
+                let mut r = Ty::Int;
+                for (i, x) in t.iter().enumerate() {
+                    self.want_num(x, at(i))?;
+                    if self.top(x) == Ty::Dec {
+                        r = Ty::Dec;
+                    }
+                }
+                Some(r)
+            }
+            "min" | "max" | "sum" | "pick" => {
+                count(1, 1)?;
+                None
+            }
+            "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" | "log" | "log10" => {
+                count(1, 1)?;
+                self.want_num(&t[0], at(0))?;
+                Some(Ty::Dec)
+            }
+            "atan2" => {
+                count(2, 2)?;
+                self.want_num(&t[0], at(0))?;
+                self.want_num(&t[1], at(1))?;
+                Some(Ty::Dec)
+            }
+            "random" => {
+                if t.is_empty() {
+                    return Ok(Some(Ty::Dec));
+                }
+                if t.len() != 2 {
+                    return err_hint(e.at, "`random` takes 0 or 2 values", "random(1, 6) gives a whole number from 1 to 6");
+                }
+                self.want_num(&t[0], at(0))?;
+                self.want_num(&t[1], at(1))?;
+                Some(Ty::Int)
+            }
+            "wait" => {
+                count(1, 1)?;
+                self.want_num(&t[0], at(0))?;
+                None
+            }
+            "time" => {
+                count(0, 0)?;
+                Some(Ty::Dec)
+            }
+            "date" => {
+                count(0, 0)?;
+                Some(Ty::Text)
+            }
+            "args" => {
+                count(0, 0)?;
+                Some(Ty::List(Box::new(Ty::Text)))
+            }
+            "quit" => {
+                count(0, 0)?;
+                cx.assigned = None;
+                None
+            }
+            "len" => {
+                count(1, 1)?;
+                match self.need(&t[0], at(0)) {
+                    None | Some(Ty::List(_) | Ty::Map(..) | Ty::Text) => Some(Ty::Int),
+                    Some(x) => return err(at(0), format!("{} has no length", self.describe(&x))),
+                }
+            }
+            "read_file" | "file_exists" | "delete_file" => {
+                count(1, 1)?;
+                self.want(&t[0], Ty::Text, at(0))?;
+                match n {
+                    "read_file" => Some(Ty::Text),
+                    "file_exists" => Some(Ty::Bool),
+                    _ => None,
+                }
+            }
+            "write_file" | "append_file" => {
+                count(2, 2)?;
+                self.want(&t[0], Ty::Text, at(0))?;
+                None
+            }
+            _ => unreachable!("builtin {n}"),
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn method(&mut self, cx: &mut Ctx, e: &Expr, o: &Expr, on: &Ty, n: &str, a: &Args, t: &[Ty]) -> Res<Option<Ty>> {
+        let _ = (&cx, o);
+        let count = |lo: usize, hi: usize| -> Res<()> {
+            if t.len() >= lo && t.len() <= hi {
+                return Ok(());
+            }
+            let want = if lo == hi { plural(lo, "value") } else { format!("{lo} to {hi} values") };
+            err(e.at, format!("`{n}` takes {want}, but you gave {}", t.len()))
+        };
+        let at = |i: usize| a.list[i].at;
+        let list = |t: &Ty| Some(Ty::List(Box::new(t.clone())));
+        Ok(match (on, n) {
+            (Ty::List(_) | Ty::Text | Ty::Map(..), "length") => {
+                count(0, 0)?;
+                Some(Ty::Int)
+            }
+            (Ty::List(x), "add") => {
+                count(1, 1)?;
+                self.item(x, &t[0], at(0))?;
+                None
+            }
+            (Ty::List(x), "insert") => {
+                count(2, 2)?;
+                self.want_num(&t[0], at(0))?;
+                self.item(x, &t[1], at(1))?;
+                None
+            }
+            (Ty::List(x), "remove") => {
+                count(1, 1)?;
+                self.item(x, &t[0], at(0))?;
+                None
+            }
+            (Ty::List(x), "find") => {
+                count(1, 1)?;
+                self.item(x, &t[0], at(0))?;
+                Some(Ty::Int)
+            }
+            (Ty::List(x), "remove_at") => {
+                count(1, 1)?;
+                self.want_num(&t[0], at(0))?;
+                Some((**x).clone())
+            }
+            (Ty::List(x), "pop") => {
+                count(0, 0)?;
+                Some((**x).clone())
+            }
+            (Ty::List(x), "sort") => {
+                count(0, 0)?;
+                match self.need(x, e.at) {
+                    None | Some(Ty::Int | Ty::Dec | Ty::Bool | Ty::Text) => None,
+                    Some(Ty::Thing(k)) => {
+                        let f = self.things[k].fields.first().map_or("name", |f| f.0.as_str());
+                        return err_hint(e.at, "I don't know how to sort these", format!("choose what to look at: sort_by(\"{f}\")"));
+                    }
+                    Some(_) => return err(e.at, format!("can't sort {}", self.describe(on))),
+                }
+            }
+            (Ty::List(x), "sort_by") => {
+                count(1, 1)?;
+                let Kind::Text(f) = &a.list[0].kind else {
+                    return err_hint(at(0), "sort_by needs the name of a field", "players.sort_by(\"life\")");
+                };
+                match self.need(x, e.at) {
+                    None => None,
+                    Some(Ty::Thing(k)) => match self.field(k, f) {
+                        None => return err(at(0), format!("a {} has no `{f}`", self.things[k].ast.name)),
+                        Some(ty) => match self.need(&ty, at(0)) {
+                            None | Some(Ty::Int | Ty::Dec | Ty::Bool | Ty::Text) => None,
+                            Some(t) => return err(at(0), format!("can't sort by `{f}`, it is {}", self.describe(&t))),
+                        },
+                    },
+                    Some(_) => return err_hint(e.at, "sort_by only works on a list of things", "use sort()"),
+                }
+            }
+            (Ty::List(_), "clear" | "reverse" | "shuffle") | (Ty::Map(..), "clear") => {
+                count(0, 0)?;
+                None
+            }
+            (Ty::List(_), "join") => {
+                count(0, 1)?;
+                if !t.is_empty() {
+                    self.want(&t[0], Ty::Text, at(0))?;
+                }
+                Some(Ty::Text)
+            }
+            (Ty::List(_) | Ty::Map(..), "copy") => {
+                count(0, 0)?;
+                Some(on.clone())
+            }
+            (Ty::Text, "upper" | "lower" | "trim") => {
+                count(0, 0)?;
+                Some(Ty::Text)
+            }
+            (Ty::Text, "lines") => {
+                count(0, 0)?;
+                list(&Ty::Text)
+            }
+            (Ty::Text, "split") => {
+                count(0, 1)?;
+                if !t.is_empty() {
+                    self.want(&t[0], Ty::Text, at(0))?;
+                }
+                list(&Ty::Text)
+            }
+            (Ty::Text, "replace") => {
+                count(2, 2)?;
+                self.want(&t[0], Ty::Text, at(0))?;
+                self.want(&t[1], Ty::Text, at(1))?;
+                Some(Ty::Text)
+            }
+            (Ty::Text, "starts_with" | "ends_with" | "find") => {
+                count(1, 1)?;
+                self.want(&t[0], Ty::Text, at(0))?;
+                Some(if n == "find" { Ty::Int } else { Ty::Bool })
+            }
+            (Ty::Map(k, _), "keys") => {
+                count(0, 0)?;
+                list(k)
+            }
+            (Ty::Map(_, v), "values") => {
+                count(0, 0)?;
+                list(v)
+            }
+            (Ty::Map(k, _), "remove") => {
+                count(1, 1)?;
+                self.key(k, &t[0], at(0))?;
+                None
+            }
+            (Ty::Map(k, v), "get") => {
+                count(2, 2)?;
+                self.key(k, &t[0], at(0))?;
+                self.item(v, &t[1], at(1))?;
+                Some((**v).clone())
+            }
+            _ => {
+                let hint = match (on, n) {
+                    (Ty::List(_), "append" | "push") => "use add(...)".into(),
+                    (Ty::List(_) | Ty::Text | Ty::Map(..), "contains" | "includes" | "has") => "use `in`: if x in list".into(),
+                    (Ty::Text, "strip") => "use trim()".into(),
+                    (Ty::List(_), "index") => "use find(...)".into(),
+                    (Ty::Map(..), "items") => "write `for key, value in map`".into(),
+                    _ => match closest(n, methods(on).iter().copied()) {
+                        Some(c) => format!("did you mean `{c}`?"),
+                        None if methods(on).is_empty() => "there is nothing to call on this kind of value".into(),
+                        None => format!("it has: {}", methods(on).join(", ")),
+                    },
+                };
+                return err_hint(e.at, format!("{} has no function `{n}`", self.describe(on)), hint);
+            }
+        })
+    }
+}
+
+fn methods(t: &Ty) -> &'static [&'static str] {
+    match t {
+        Ty::List(_) => &[
+            "add", "insert", "remove", "remove_at", "pop", "find", "sort", "sort_by", "reverse", "shuffle", "join", "copy", "clear", "length",
+        ],
+        Ty::Text => &["upper", "lower", "trim", "split", "lines", "replace", "starts_with", "ends_with", "find", "length"],
+        Ty::Map(..) => &["keys", "values", "get", "remove", "copy", "clear", "length"],
+        _ => &[],
+    }
+}

@@ -1,0 +1,22 @@
+# Guess the number
+secret = random(1, 100)
+tries = 0
+print("I am thinking of a number from 1 to 100.")
+
+while true
+    answer = ask("Your guess? ")
+    if answer == ""
+        print("Bye! It was {secret}.")
+        break
+    if not is_number(answer)
+        print("That is not a number.")
+        continue
+    guess = number(answer)
+    tries += 1
+    if guess < secret
+        print("Higher!")
+    else if guess > secret
+        print("Lower!")
+    else
+        print("Yes! You found it in {tries} tries.")
+        break

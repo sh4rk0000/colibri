@@ -1,0 +1,7 @@
+Animal(name="cat", legs=4, tags=["soft"]) Animal(name="bird", legs=2, tags=[]) true false false
+cat says meow bird says ... 6 cat says .../cat says hi
+cat bird ant ant bird cat true 1
+Point(x=1.5, y=5)
+1
+2 3 y
+Link(value=1, next=[Link(value=2, next=[Link(value=1, next=[Link(value=2, next=[Link(value=1, next=...)])])])])

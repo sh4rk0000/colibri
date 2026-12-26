@@ -1,0 +1,27 @@
+# lots of garbage, with things that must survive
+thing Node
+    value = 0
+    kids = []
+    names = {}
+keep = []
+for i in 1 to 300
+    n = Node(i)
+    repeat 20
+        n.kids.add(Node(i * 2, [Node(1)]))
+        n.names["k{len(n.names)}"] = "v{i}" * 3
+    if i % 3 == 0
+        keep.add(n)
+check = 0
+for n in keep
+    check += n.value + len(n.kids) + n.kids[-1].value + n.kids[5].kids[0].value + len(n.names["k7"])
+print(len(keep), check)
+s = ""
+parts = []
+for i in 1 to 3000
+    s += "{i},"
+    if i % 100 == 0
+        parts.add(s)
+size = 0
+for p in parts
+    size += len(p.split(","))
+print(len(s), size, parts[3][-5 to -1])

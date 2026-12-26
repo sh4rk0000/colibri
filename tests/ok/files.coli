@@ -1,0 +1,10 @@
+f = args()[0] + "/colibri é test.txt"
+write_file(f, "one\ntwo\n")
+append_file(f, 3)
+print(file_exists(f), read_file(f).lines())
+delete_file(f)
+print(file_exists(f))
+write_file(f, "")
+print(len(read_file(f)))
+delete_file(f)
+print(len(args()), args()[1])

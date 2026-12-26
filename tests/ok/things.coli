@@ -1,0 +1,51 @@
+thing Animal
+    name = "?"
+    legs = 4
+    tags = []
+    func speak(sound = "...")
+        return "{name} says {sound}"
+    func grow(n)
+        legs += n
+        return self
+    func both()
+        return speak() + "/" + self.speak("hi")
+a = Animal("cat")
+b = Animal(legs = 2, name = "bird")
+a.tags.add("soft")
+print(a, b, a == a, a == b, a.tags == b.tags)
+print(a.speak("meow"), b.speak(), b.grow(3).grow(1).legs, a.both())
+zoo = [a, b, Animal("ant", 6)]
+zoo.sort_by("legs")
+for z in zoo
+    write(z.name, "")
+zoo.sort_by("name")
+for z in zoo
+    write(z.name, "")
+print(a in zoo, zoo.find(b))
+thing Point
+    x = 0
+    y = 0
+    func add(p)
+        return Point(x + p.x, y + p.y)
+p = Point(1, 2).add(Point(0.5, 3))
+print(p)
+thing Link
+    value = 0
+    next = []
+first = Link(1)
+first.next = [Link(2)]
+first.next[0].next = [first]
+print(first.next[0].next[0].value)
+thing Game
+    players = {}
+    turn = 0
+    func join(n)
+        if n not in players
+            players[n] = Animal(n)
+        turn += 1
+g = Game()
+g.join("x")
+g.join("x")
+g.join("y")
+print(len(g.players), g.turn, g.players["y"].name)
+print(first)

@@ -1,0 +1,77 @@
+func even(n)
+    if n == 0
+        return true
+    return odd(n - 1)
+func odd(n)
+    if n == 0
+        return false
+    return even(n - 1)
+print(even(1000), odd(7))
+func first(l)
+    return l[0]
+print(first([1, 2]), first(["a"]), first([[1.5]]), first("xyz"))
+func fill(l, v)
+    repeat 3
+        l.add(v)
+    return l
+print(fill([], 1), fill([], "a"), fill([0.5], 1))
+func collect(n, l)
+    if n > 0
+        l.add(n)
+        collect(n - 1, l)
+    return l
+print(collect(4, []))
+func greet(who, word = "Hello", times = 1)
+    repeat times
+        write(word, who, "")
+    print()
+greet("Bob")
+greet("Bob", times = 2, word = "Yo")
+func nothing()
+    return
+nothing()
+func ackermann(m, n)
+    if m == 0
+        return n + 1
+    if n == 0
+        return ackermann(m - 1, 1)
+    return ackermann(m - 1, ackermann(m, n - 1))
+print(ackermann(2, 300))
+limit = 10
+func under(x)
+    return x < limit
+print(under(5), under(50))
+total = 0
+func add(n)
+    global total
+    total += n
+add(1)
+add(2.5)
+print(total)
+func mean(l)
+    if len(l) == 0
+        return 0
+    return sum(l) / len(l)
+print(mean([1, 2]), mean([]))
+func min_of(a, b)
+    if a < b: return a
+    else: return b
+print(min_of(3, 2), min_of("a", "b"))
+func quicksort(l)
+    if len(l) <= 1
+        return l
+    small = []
+    big = []
+    for x in l[1 to -1]
+        if x < l[0]
+            small.add(x)
+        else
+            big.add(x)
+    return quicksort(small) + [l[0]] + quicksort(big)
+print(quicksort([3, 6, 1, 8, 2, 9, 2]))
+func later()
+    return helper(2)
+func helper(x)
+    return x * base
+base = 21
+print(later())

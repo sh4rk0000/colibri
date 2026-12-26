@@ -1,0 +1,19 @@
+2432902008176640000 2.5 3 -4 2 1024 0.3
+[5, 2.5] 7.5 5
+1.5
+[1, 2] [1.5, 3] ["a", "b"]
+bob: 12
+léa: 30
+max: 7
+yes 0 {"bob": 12, "léa": 30, "max": 7}
+4 Node(name="top", children=[Node(name="a", children=[Node(name="b", children=[])]), Node(name="c", children=[])])
+20
+ÉTÉ À LA PLAGE 14 É e Été ["Été", "à", "la", "plage"]
+2 1 true
+{"the": 2, "cat": 1, "dog": 1} ["the", "cat", "dog"] [2, 1, 1]
+1 2 3 4 
+10 7 4 1 
+0 0.25 0.5 0.75 1 
+[1, 2, 3] 3 true [0, 0, 0, 0, 0] [1, 2, 3, 9]
+b
+inside 3.14

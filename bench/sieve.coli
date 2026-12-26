@@ -1,0 +1,15 @@
+n = 20000000
+prime = [true] * (n + 1)
+prime[0] = false
+prime[1] = false
+i = 2
+while i * i <= n
+    if prime[i]
+        for j in i * i to n step i
+            prime[j] = false
+    i += 1
+count = 0
+for p in prime
+    if p
+        count += 1
+print(count)

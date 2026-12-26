@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 280" width="960" height="280" role="img" aria-label="Colibri. Easy to write. Fast to run.">
+<svg x="168" y="8" width="200" height="200" viewBox="0 0 240 240"><defs>
+<linearGradient id="body" x1=".9" y1="0" x2=".2" y2="1"><stop offset="0" stop-color="#19e3b1"/><stop offset=".55" stop-color="#00b894"/><stop offset="1" stop-color="#067a8c"/></linearGradient>
+<linearGradient id="wing" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#00a08a"/><stop offset="1" stop-color="#4fd8ff"/></linearGradient>
+<linearGradient id="wing2" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#0c7f93"/><stop offset="1" stop-color="#3b8cff"/></linearGradient>
+<linearGradient id="throat" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5c8a"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
+</defs>
+<style>
+.w1,.w2{transform-origin:138px 104px;animation:flap .34s ease-in-out infinite alternate}
+.w2{animation-delay:-.08s}
+.bird{animation:hover 3.2s ease-in-out infinite alternate}
+@keyframes flap{from{transform:rotate(-7deg)}to{transform:rotate(9deg)}}
+@keyframes hover{from{transform:translateY(-3px)}to{transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){.w1,.w2,.bird{animation:none}}
+</style>
+<g class="bird">
+<path class="w2" d="M142 98C128 58 104 26 66 6c-2 40 18 82 58 108z" fill="url(#wing2)"/>
+<path d="M104 150C84 170 62 188 36 200c16 2 28 0 40-5-4 10-10 20-18 30 26-10 48-32 64-62z" fill="#067a8c"/>
+<path d="M150 58c22-2 34 16 28 38-8 34-40 64-92 78 14-20 20-38 28-62 8-26 16-52 36-54z" fill="url(#body)"/>
+<path d="M179 84c2 24-10 46-34 62-4-22 6-48 34-62z" fill="url(#throat)"/>
+<path d="M170 66c22-6 44-13 66-22-18 16-38 28-59 38z" fill="#1f8a9e"/>
+<path class="w1" d="M146 108C112 104 60 88 14 46c-2 40 48 86 110 84 12-2 20-10 22-22z" fill="url(#wing)"/>
+<circle cx="160" cy="76" r="5" fill="#062b33"/><circle cx="161.600" cy="74.400" r="1.600" fill="#fff"/>
+</g></svg><g transform="translate(394 156)"><g fill="none" stroke="#f0fffb" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><path d="M50.1 -52.3A30 30 0 1 0 50.1 -7.7"/><circle cx="115.2" cy="-30" r="30"/><path d="M178.8 -94.5V0.0"/><path d="M212.4 -60.0V0.0"/><circle cx="212.4" cy="-85.5" r="9.3" fill="#ff5c8a" stroke="none"/><path d="M246.0 -94.5V0.0"/><circle cx="276.0" cy="-30" r="30"/><path d="M339.6 -60.0V0.0"/><path d="M339.6 -30.0A30 30 0 0 1 364.2 -59.4"/><path d="M397.8 -60.0V0.0"/><circle cx="397.8" cy="-85.5" r="9.3" fill="#ff5c8a" stroke="none"/></g></g><text x="480" y="256" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="25" font-weight="600" fill="#efefef">Easy to write. Fast to run.</text>
+</svg>

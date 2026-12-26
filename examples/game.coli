@@ -1,0 +1,12 @@
+thing Player
+    name = "Bob"
+    life = 100
+
+    func hit(damage)
+        life -= damage
+
+players = [Player("Zoe"), Player("Max")]
+players[0].hit(30)
+
+for p in players
+    print("{p.name} has {p.life} HP")

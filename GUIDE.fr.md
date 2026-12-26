@@ -1,0 +1,215 @@
+# Le guide de Colibri
+
+Tout le langage tient sur cette page. Un programme est un fichier texte qui finit par `.coli`. Pour le lancer : `coli run fichier.coli`.
+
+*[In English](GUIDE.md)*
+
+## Afficher et demander
+
+```python coli
+print("Hello")
+print(1 + 2, "and", 3)          # plusieurs valeurs, séparées par un espace
+write("no new line")            # comme print, mais sans aller à la ligne
+print()
+name = ask("Your name? ")       # la réponse est toujours un texte
+print("Hello {name}, 2 + 2 = {2 + 2}")
+age = number(ask("Your age? ")) # texte -> nombre
+```
+
+`{ }` dans un texte affiche une valeur. Pour une vraie accolade : `\{`. Ce qui suit `#` est un commentaire.
+
+## Les valeurs
+
+```python coli
+a = 5                # nombre
+b = 2.5              # nombre à virgule
+ok = true            # true ou false
+word = "hi"          # texte, avec " ou '
+long = """
+several
+lines
+"""
+a, b = b, a          # échanger
+a += 1               # aussi -= *= /= //= %= **=
+```
+
+Une variable garde toujours le même genre de valeur : un nombre reste un nombre, un texte reste un texte.
+
+| Calcul | |
+|---|---|
+| `+ - *` | comme d'habitude |
+| `/` | division (`7 / 2` donne `3.5`) |
+| `//` et `%` | division entière et reste (`7 // 2` donne `3`, `7 % 2` donne `1`) |
+| `**` | puissance |
+| `== != < <= > >=` | comparer (`0 < x < 10` marche aussi) |
+| `and or not` | et, ou, non |
+| `in` | est dedans : `"a" in word`, `5 in 1 to 10` |
+
+## Choisir et répéter
+
+```python coli
+x = 7
+if x > 10
+    print("big")
+else if x > 5
+    print("medium")
+else
+    print("small")
+
+repeat 3
+    print("hey")
+
+for i in 1 to 5                # 1 2 3 4 5 : la fin est comprise
+    print(i)
+
+for i in 10 to 0 step -5       # 10 5 0
+    print(i)
+
+while x > 0
+    x -= 1
+    if x == 5
+        continue               # passe au tour suivant
+    if x == 2
+        break                  # sort de la boucle
+```
+
+`repeat` tout seul répète sans fin, jusqu'à un `break`. Ce qui est « dedans » est décalé de 4 espaces.
+
+## Les listes
+
+La première place est la **0**. `-1` est la dernière.
+
+```python coli
+l = [3, 1, 2]
+l.add(9)
+print(l[0], l[-1], len(l))
+l[0] = 10
+print(l[1 to 2])               # un morceau, fin comprise
+l.sort()
+for x in l
+    print(x)
+for i, x in l                  # la place et la valeur
+    print(i, x)
+zeros = [0] * 100
+```
+
+| | |
+|---|---|
+| `add(x)` `insert(place, x)` | ajouter à la fin, ou à une place |
+| `remove(x)` `remove_at(place)` `pop()` `clear()` | enlever une valeur, une place, la dernière, tout |
+| `sort()` `sort_by("life")` `reverse()` `shuffle()` | trier, trier des things, retourner, mélanger |
+| `find(x)` | la place de x, ou -1 |
+| `join(", ")` | coller en un texte |
+| `copy()` | une copie séparée |
+
+`b = a` ne copie pas une liste : les deux noms montrent la même. Utilise `a.copy()`.
+
+## Les dictionnaires
+
+```python coli
+ages = {"bob": 12, "zoe": 30}
+ages["max"] = 7
+print(ages["bob"], ages.get("nobody", 0))   # get donne une valeur de secours
+if "zoe" in ages
+    print("found")
+for name, age in ages
+    print(name, age)
+ages.remove("bob")
+print(ages.keys(), ages.values(), len(ages))
+```
+
+Les clés sont des textes ou des nombres entiers.
+
+## Les textes
+
+```python coli
+t = "Hello World"
+print(t.upper(), t.lower(), len(t), t[0], t[0 to 4])
+print(t.replace("World", "you"), t.split(" "), t.find("World"))
+print(t.starts_with("He"), t.ends_with("d"), "  a ".trim(), "ab" * 3)
+for letter in t
+    write(letter, "")
+print("score: " + 5)
+```
+
+`split()` sans rien coupe en mots, `lines()` coupe en lignes. Les accents et les emojis comptent pour une lettre.
+
+## Les fonctions
+
+```python coli
+func greet(name, word = "Hello")     # word a une valeur par défaut
+    print("{word} {name}")
+
+func double(x)
+    return x * 2
+
+greet("Bob")
+greet("Bob", word = "Bye")
+print(double(4), double("ab"))       # marche avec tout ce qui se multiplie
+
+score = 0
+func win()
+    global score                     # pour changer une variable du programme
+    score += 10
+win()
+print(score)
+```
+
+Une fonction peut toujours *lire* les variables du programme. Pour les *changer*, il faut `global`.
+
+## Les things
+
+Une `thing` regroupe des valeurs et des fonctions. Chaque valeur a un départ.
+
+```python coli
+thing Player
+    name = "?"
+    life = 100
+    items = []
+
+    func hit(damage)
+        life -= damage
+        if life < 0
+            life = 0
+
+    func alive()
+        return life > 0
+
+a = Player("Bob")
+b = Player(name = "Zoe", life = 50)
+b.hit(60)
+b.items.add("sword")
+print(b.alive(), b)
+
+players = [a, b]
+players.sort_by("life")
+print(players[0].name)
+```
+
+Dans la thing, on utilise directement `life`. `self` désigne la thing entière, par exemple pour la mettre dans une liste.
+
+## Toutes les fonctions prêtes à l'emploi
+
+| | |
+|---|---|
+| `print` `write` `ask` | afficher, demander |
+| `number(t)` `text(x)` `is_number(t)` | convertir, vérifier |
+| `round(x)` `round(x, 2)` `floor` `ceil` `abs` | arrondir, valeur absolue |
+| `min` `max` `sum` | sur une liste (`min` et `max` aussi sur plusieurs nombres) |
+| `sqrt` `sin` `cos` `tan` `asin` `acos` `atan` `atan2` `exp` `log` `log10` `pi` | maths |
+| `random(1, 6)` `random()` `pick(list)` | nombre entier, nombre entre 0 et 1, élément au hasard |
+| `len(x)` | taille d'un texte, d'une liste, d'un dictionnaire |
+| `wait(0.5)` `time()` `date()` | attendre, secondes, date et heure |
+| `read_file(f)` `write_file(f, t)` `append_file(f, t)` `file_exists(f)` `delete_file(f)` | fichiers |
+| `args()` `quit()` | mots donnés au lancement, arrêter |
+
+## Donner ton programme
+
+`coli build game.coli` crée `game-windows.exe`, `game-linux`, `game-linux-arm`, `game-mac` et `game-mac-intel`. Chacun marche seul, sans rien installer.
+
+## Limites à connaître
+
+- Un nombre entier va jusqu'à environ 9 milliards de milliards. Au-delà, le programme s'arrête avec une erreur au lieu de donner un résultat faux.
+- Les nombres à virgule affichent 15 chiffres au maximum.
+- Une fonction que personne n'appelle n'est pas vérifiée entièrement. `coli check` te dit lesquelles.
+- Une erreur pendant l'exécution arrête le programme : vérifie avant, avec `is_number`, `in`, `file_exists`.

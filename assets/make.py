@@ -30,29 +30,50 @@ def save(name, w, h, body, label):
 def esc(s): return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 # ------------------------------------------------------------------ the bird (240 x 240)
-BIRD = """<defs>
-<linearGradient id="body" x1=".9" y1="0" x2=".2" y2="1"><stop offset="0" stop-color="#19e3b1"/><stop offset=".55" stop-color="#00b894"/><stop offset="1" stop-color="#067a8c"/></linearGradient>
-<linearGradient id="wing" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#00a08a"/><stop offset="1" stop-color="#4fd8ff"/></linearGradient>
-<linearGradient id="wing2" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#0c7f93"/><stop offset="1" stop-color="#3b8cff"/></linearGradient>
-<linearGradient id="throat" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5c8a"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
+def mix(a, b, t):
+    p = lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(p(a), p(b)))
+def feather(x, y, angle, length, width, bend=0.0):
+    """A blade from (x, y): thin start, widest past the middle, soft tip. Angle 0 = right, 90 = up."""
+    a = radians(angle); ux, uy = cos(a), -sin(a); vx, vy = -uy, ux
+    def at(t, s): # t along, s across
+        k = s + bend * length * t * t
+        return f"{x + ux * length * t + vx * k:.1f} {y + uy * length * t + vy * k:.1f}"
+    w = width / 2
+    return f"M{at(0,-w*.35)}C{at(.3,-w*.9)} {at(.72,-w*1.25)} {at(.97,-w*.25)}Q{at(1.01,0)} {at(.965,w*.3)}C{at(.8,w*1.05)} {at(.35,w*1.0)} {at(0,w*.35)}Z"
+def fan(x, y, a0, a1, l0, l1, w0, w1, n, c0, c1, bend, order=1, ease=1.0):
+    out = []
+    for i in range(n):
+        t = i / (n - 1); e = t ** ease
+        out.append(f'<path d="{feather(x, y, a0 + (a1 - a0) * t, l0 + (l1 - l0) * e, w0 + (w1 - w0) * t, bend)}" fill="{mix(c0, c1, t)}"/>')
+    return "".join(out[::order])
+
+def bird():
+    back = fan(148, 114, 84, 128, 104, 60, 17, 18, 6, "#4a72ff", "#1b4fb8", -.10, -1)
+    front = fan(140, 118, 131, 198, 128, 50, 20, 20, 9, "#35d6ff", "#00a58c", .12, -1, .8)
+    cover = fan(142, 120, 135, 200, 64, 32, 17, 15, 6, "#8df0ff", "#19cfa6", .10, -1)
+    tail = fan(110, 178, 208, 250, 58, 50, 13, 13, 5, "#0d6f8c", "#12a08f", .08)
+    return f"""<defs>
+<linearGradient id="body" x1=".8" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#2ff0bb"/><stop offset=".5" stop-color="#00b894"/><stop offset="1" stop-color="#07778a"/></linearGradient>
+<linearGradient id="belly" x1=".9" y1="0" x2=".1" y2="1"><stop offset="0" stop-color="#d3f6e8"/><stop offset="1" stop-color="#8fe6cf"/></linearGradient>
+<linearGradient id="throat" x1=".9" y1="0" x2=".2" y2="1"><stop offset="0" stop-color="#ff3d7f"/><stop offset=".6" stop-color="#ff5f6d"/><stop offset="1" stop-color="#ffa04d"/></linearGradient>
 </defs>
 <style>
-.w1,.w2{transform-origin:138px 104px;animation:flap .34s ease-in-out infinite alternate}
-.w2{animation-delay:-.08s}
-.bird{animation:hover 3.2s ease-in-out infinite alternate}
-@keyframes flap{from{transform:rotate(-7deg)}to{transform:rotate(9deg)}}
-@keyframes hover{from{transform:translateY(-3px)}to{transform:translateY(4px)}}
-@media (prefers-reduced-motion:reduce){.w1,.w2,.bird{animation:none}}
+.w1,.w2{{transform-origin:144px 118px;animation:flap .3s ease-in-out infinite alternate}}
+.w2{{animation-delay:-.06s}}
+.bird{{animation:hover 3.2s ease-in-out infinite alternate}}
+@keyframes flap{{from{{transform:rotate(-5deg)}}to{{transform:rotate(7deg)}}}}
+@keyframes hover{{from{{transform:translateY(-2px)}}to{{transform:translateY(4px)}}}}
+@media (prefers-reduced-motion:reduce){{.w1,.w2,.bird{{animation:none}}}}
 </style>
-<g class="bird">
-<path class="w2" d="M142 98C128 58 104 26 66 6c-2 40 18 82 58 108z" fill="url(#wing2)"/>
-<path d="M104 150C84 170 62 188 36 200c16 2 28 0 40-5-4 10-10 20-18 30 26-10 48-32 64-62z" fill="#067a8c"/>
-<path d="M150 58c22-2 34 16 28 38-8 34-40 64-92 78 14-20 20-38 28-62 8-26 16-52 36-54z" fill="url(#body)"/>
-<path d="M179 84c2 24-10 46-34 62-4-22 6-48 34-62z" fill="url(#throat)"/>
-<path d="M170 66c22-6 44-13 66-22-18 16-38 28-59 38z" fill="#1f8a9e"/>
-<path class="w1" d="M146 108C112 104 60 88 14 46c-2 40 48 86 110 84 12-2 20-10 22-22z" fill="url(#wing)"/>
-<circle cx="160" cy="76" r="5" fill="#062b33"/><circle cx="161.600" cy="74.400" r="1.600" fill="#fff"/>
-</g>"""
+<g class="bird"><g class="w2">{back}</g>{tail}
+<path d="M170 78C190 73 214 69 238 70.500 216 74 194 79 173 88z" fill="#2391a6"/>
+<path d="M154 62C168 61 178 70 179 84 180 96 177 104 175 114 170 144 140 170 102 188 104 170 112 152 122 134 131 117 133 104 134 88 135 73 142 63 154 62z" fill="url(#body)"/>
+<path d="M175.800 111C172.500 144 141 171.500 101.500 188.800 124 172 142 154 149 132 152 120 164 112 175 112z" fill="url(#belly)"/>
+<path d="M178.500 86C182 103 176 122 156 131 147 121 148 105 158 96 164 91 171 88 178.500 86z" fill="url(#throat)"/>
+<g class="w1">{front}{cover}</g>
+<circle cx="163" cy="79" r="5.600" fill="#04222b"/><circle cx="165" cy="77" r="1.900" fill="#fff"/><path d="M151 75q2.500-3.500 6-4" stroke="#eafff8" stroke-width="2.200" stroke-linecap="round" fill="none"/></g>"""
+BIRD = bird()
 
 # ------------------------------------------------------------------ the name, drawn with lines and circles
 def word(x, y, r, w, color):
@@ -139,6 +160,29 @@ def speed(t, c):
     b += f'<path d="M{x0 - .5} {top - 4}V{h - 14}" stroke="{c["line"]}"/></g>'
     save(f"speed-{t}.svg", 960, h, b, "Time of seven programs in Colibri and Rust. The numbers are in the table below the picture.")
 
+# ------------------------------------------------------------------ how it works
+def how(t, c):
+    b = f'<g font-family="{SANS}" font-size="15" fill="{c["ink"]}" text-anchor="middle">'
+    def box(x, y, w, title, file="", main=False):
+        nonlocal b
+        b += f'<rect x="{x}" y="{y}" width="{w}" height="58" rx="12" fill="{c["bar"]}" stroke="{c["a"] if main else c["edge"]}" stroke-width="{2 if main else 1}"/>'
+        b += f'<text x="{x + w / 2}" y="{y + (25 if file else 34)}" font-weight="600">{title}</text>'
+        if file: b += f'<text x="{x + w / 2}" y="{y + 44}" font-size="12.500" font-family="{MONO}" fill="{c["soft"]}">{file}</text>'
+    def arrow(path, x, y):
+        nonlocal b
+        b += f'<path d="{path}" fill="none" stroke="{c["soft"]}" stroke-width="1.500"/><path d="M{x} {y}l-7-4v8z" fill="{c["soft"]}"/>'
+    xs = [(1, 104, "Your code", "game.coli"), (137, 118, "Read", "syntax.rs"), (287, 140, "Work out types", "check.rs"), (459, 118, "Write C", "gen.rs"), (609, 128, "Zig + LLVM", "optimize")]
+    for i, (x, w, title, file) in enumerate(xs):
+        box(x, 76, w, title, file, i == 0)
+        if i: arrow(f"M{sum(xs[i - 1][:2]) + 6} 105H{x - 10}", x - 4, 105)
+    box(459, 166, 118, "Memory, texts", "colibri.c")
+    arrow("M583 195H588Q596 195 596 187V127Q596 119 600 119H601", 605, 119)
+    for i, n in enumerate(("Windows", "Linux", "Mac")):
+        y = 77 + (i - 1) * 74
+        box(805, y - 1, 154, n)
+        arrow("M743 105H795" if i == 1 else f"M743 105H762Q770 105 770 {105 - 8 * (1 - i)}V{y + 28 + 8 * (1 - i)}Q770 {y + 28} 778 {y + 28}H795", 801, y + 28)
+    save(f"how-{t}.svg", 960, 226, b + "</g>", "Your code is read, its types are worked out, it becomes C, then Zig and LLVM make the Windows, Linux and Mac programs")
+
 save("logo.svg", 240, 240, BIRD, "Colibri")
 for t, c in THEMES.items():
-    hero(t, c); code(t, c); speed(t, c)
+    hero(t, c); code(t, c); speed(t, c); how(t, c)

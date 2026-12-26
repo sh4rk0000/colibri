@@ -188,17 +188,10 @@ Apple M4, best of 5 runs (one run for Python), Rust with `opt-level=3`. The [thr
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A([game.coli]) --> B[Read<br><code>syntax.rs</code>]
-    B --> C[Work out types<br><code>check.rs</code>]
-    C --> D[Write C<br><code>gen.rs</code>]
-    R([Memory, texts, lists<br><code>colibri.c</code>]) --> E
-    D --> E[Zig + LLVM]
-    E --> W([Windows])
-    E --> L([Linux])
-    E --> M([Mac])
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/how-dark.svg">
+  <img alt="Your code is read, its types are worked out, it becomes C, then Zig and LLVM make the Windows, Linux and Mac programs." src="assets/how-light.svg" width="100%">
+</picture>
 
 Each function is compiled once per kind of value it receives, so nothing is guessed while the program runs. Memory is cleaned automatically by a small garbage collector.
 

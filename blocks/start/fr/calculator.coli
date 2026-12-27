@@ -1,4 +1,4 @@
-# Deux nombres et quatre boutons. Sauras-tu en ajouter un ?
+# Deux nombres et quatre boutons. Tu peux en ajouter un ?
 import ui
 
 a = "12"
@@ -10,15 +10,15 @@ while ui.running()
     ui.title("Calculatrice")
     a = ui.field(a)
     b = ui.field(b)
-    bon = is_number(a) and is_number(b)
+    valable = is_number(a) and is_number(b)
     ui.columns(4)
-    if ui.button("+") and bon
+    if ui.button("+") and valable
         résultat = text(number(a) + number(b))
-    if ui.button("−") and bon
+    if ui.button("−") and valable
         résultat = text(number(a) - number(b))
-    if ui.button("×") and bon
+    if ui.button("×") and valable
         résultat = text(number(a) * number(b))
-    if ui.button("÷") and bon and number(b) != 0
+    if ui.button("÷") and valable and number(b) != 0
         résultat = text(number(a) / number(b))
     ui.columns(1)
     ui.label("= " + résultat, size = 34)

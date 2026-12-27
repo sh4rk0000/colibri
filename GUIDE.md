@@ -37,6 +37,7 @@ coli blocks              # the programs of this folder, in your browser
 coli blocks game.coli    # this one
 ```
 
+- The page is in English. The menu at the top also has French, and remembers it.
 - Drag a block from the left, or tap it. A line goes under another one, a value with round ends goes inside a block, and a leaf means yes or no.
 - Click on what is white to write yours. In a text, `{name}` becomes the value of `name`.
 - When something is wrong, the message is next to its block.
@@ -251,7 +252,7 @@ func pay(money, price)
 
 When a line of the `try` fails, the program jumps to the `catch`. To do nothing there, write `pass`: it is a line that does nothing, useful wherever something will come later. `fail(...)` makes your own error. Without a `try`, an error stops the program with a clear message.
 
-The errors of Colibri are in the language of the computer where the program runs, and their words can change from one version to the next: show them, but don't compare them. `if error == "can't divide by zero"` would work on your computer and not on the one of a friend. Check before instead, with `is_number(...)`, `file_exists(...)` or `if b != 0`. The text that you give to `fail` never changes: you can compare that one.
+The words of the errors of Colibri can change from one version to the next, and somebody can ask for them in another language: show them, but don't compare them. `if error == "can't divide by zero"` could work for you and not for a friend. Check before instead, with `is_number(...)`, `file_exists(...)` or `if b != 0`. The text that you give to `fail` never changes: you can compare that one.
 
 ## Many choices: `match`
 
@@ -829,5 +830,5 @@ Only spaces and empty lines change, never what the program does. Comments and nu
 - Whole numbers go up to about 9 billion billion. Past that, the program stops with an error instead of giving a wrong result.
 - Decimal numbers show 15 digits at most.
 - A function that nobody calls is not fully checked. `coli check` tells you which ones.
-- Colibri speaks the language of the computer: English or French, and a little Spanish. To choose, put `COLIBRI_LANG=fr` or `COLIBRI_LANG=en` in front of the command: `COLIBRI_LANG=en coli run game.coli`. In PowerShell: `$env:COLIBRI_LANG = "en"`. To add your language, translate a copy of [`languages/fr.txt`](languages/fr.txt).
+- Colibri speaks English on every computer. For French, or a little Spanish, put `COLIBRI_LANG=fr` or `COLIBRI_LANG=es` in front of the command: `COLIBRI_LANG=fr coli run game.coli`. In PowerShell: `$env:COLIBRI_LANG = "fr"`. The programs that you make listen to it too, and a page made with `COLIBRI_LANG=fr coli build --web game.coli` stays in French. The web pages have a menu for it, and VS Code the setting `colibri.language`. To add your language, translate a copy of [`languages/fr.txt`](languages/fr.txt).
 - A few errors can't be caught, like a computer with no memory left.

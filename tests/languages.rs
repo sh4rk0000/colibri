@@ -43,7 +43,8 @@ const NOT_MESSAGES: &[&str] = &[
     "Cache-Control: no-storer", "Referrer-Policy: no-referrerr", "X-Content-Type-Options: nosniffr", "Connection: closer",
     "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'r",
     "text/html; charset=utf-8", "text/css; charset=utf-8", "text/javascript; charset=utf-8", "text/plain; charset=utf-8",
-    "Blockibri: \u{1}", "coli blocks game.coli", "open location \"\u{1}\"",
+    "Blockibri: \u{1}", "coli blocks game.coli",
+    "data-place=\"computer\" data-language=\"\u{1}\"", "open location \"\u{1}\"",
 ];
 
 fn root() -> &'static Path {
@@ -382,6 +383,13 @@ fn the_program_and_the_system_choose() {
     // very long, with accents: never cut in the middle of a letter
     for n in [900, 975, 976, 990, 1001, 1100] {
         assert!(!run("fr", &format!("import ui\nui.look(\"é\" * {n})")).contains('\u{fffd}'), "{n}");
+    }
+    // a computer in French changes nothing: only COLIBRI_LANG does
+    let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
+    c.args(["run", "a.coli"]).env_remove("COLIBRI_LANG").envs([("LANG", "fr_FR.UTF-8"), ("LC_ALL", "fr_FR.UTF-8"), ("LC_MESSAGES", "fr_FR.UTF-8")]);
+    for (program, says) in [(zero, "Error on line 2: can't divide by zero"), ("prin(1)", "`prin` doesn't exist")] {
+        std::fs::write(dir.0.join("a.coli"), program).unwrap();
+        assert!(both(&c.current_dir(&dir.0).output().unwrap()).contains(says), "{says}");
     }
     // a language that has only a start: the rest is in English
     assert_eq!(run("es", zero), "Error en la línea 2: no se puede dividir entre cero\n");

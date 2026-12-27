@@ -18,8 +18,7 @@ async function translate(name) {
     what === "text" ? e.textContent = s : e.setAttribute(what, s);
   }
 }
+/** English, or what the person chose in the menu: never the language of the browser. */
 function wanted() {
-  let list = [...navigator.languages || []];
-  try { list.unshift(localStorage.getItem("language") || ""); } catch {}
-  return list.map(l => l.slice(0, 2)).find(l => l === "en" || l === "fr") || "en";
+  try { return localStorage.getItem("language") === "fr" ? "fr" : "en"; } catch { return "en"; }
 }

@@ -1,4 +1,4 @@
-# Rends-le plus dur : change le 20
+# Pour que ce soit plus dur, change le 20
 secret = random(1, 20)
 print("Je pense à un nombre de 1 à 20.")
 essais = 0
@@ -8,9 +8,9 @@ while not trouvé
     nombre = number(ask("Ton nombre ? "))
     essais += 1
     if nombre < secret
-        print("Plus grand !")
+        print("C'est plus !")
     else if nombre > secret
-        print("Plus petit !")
+        print("C'est moins !")
     else
         trouvé = true
 

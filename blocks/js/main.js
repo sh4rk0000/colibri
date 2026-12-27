@@ -12,7 +12,7 @@ import { Projects } from "./projects.js";
 import { Result } from "./run.js";
 import { Text } from "./text.js";
 import * as tour from "./tour.js";
-import { $, close, el, icon, keep, kept, menu, sound, soundsOn, speak, t, toast } from "./ui.js";
+import { $, close, el, icon, keep, kept, keyName, menu, sound, soundsOn, speak, t, toast } from "./ui.js";
 
 const LANGUAGES = ["en", "fr"]; // each one has its file in words/ and its ready projects in start/
 const body = document.body;
@@ -235,11 +235,11 @@ class App {
     draw.speak(this.words);
     for (const e of document.querySelectorAll("[data-t]")) for (const pair of e.dataset.t.split(" ")) {
       const [what, key] = pair.split(":");
-      what === "text" ? e.textContent = t(key) : e.setAttribute(what, t(key));
+      what === "text" ? e.textContent = t(key) : e.setAttribute(what, keyName(t(key)));
     }
   }
   async changeLanguage(name) {
-    keep("language", name);
+    choice.set(name);
     await this.setLanguage(name);
     this.engine.speak(name);
     this.kit = await makeKit(this.engine, this.words);
@@ -340,7 +340,7 @@ class App {
   shortcuts() {
     const box = $("gallery"), shut = () => box.close();
     box.replaceChildren(el("header", {}, el("h2", {}, t("keyboard")), el("button.round", { type: "button", "aria-label": t("close"), onclick: shut }, icon("close"))),
-      el("dl.shortcuts", {}, ...this.words.shortcuts.flatMap(([k, what]) => [el("dt", {}, el("kbd", {}, k)), el("dd", {}, what)])));
+      el("dl.shortcuts", {}, ...this.words.shortcuts.flatMap(([k, what]) => [el("dt", {}, el("kbd", {}, keyName(k))), el("dd", {}, what)])));
     box.showModal();
     box.onclick = e => { if (e.target === box) shut(); };
   }
@@ -364,11 +364,15 @@ function free(name, all) {
   const base = name.replace(/\d+$/, "");
   for (let i = 2; ; i++) if (!all.functions.has(base + i) && !all.things.has(base + i)) return base + i;
 }
-/** The same choice as on the page to try Colibri: the browser keeps it in one place. */
-function wantedLanguage() {
-  const list = [kept("language") ?? "", ...navigator.languages ?? []];
-  return list.map(l => l.slice(0, 2)).find(l => LANGUAGES.includes(l)) ?? "en";
-}
+/** English, or what the person chose: in the menu, or with COLIBRI_LANG on the computer. Never the
+ *  language of the browser. On the web, the browser keeps the choice for all our pages; on the computer,
+ *  only as long as COLIBRI_LANG stays the same. */
+const ASKED = document.documentElement.dataset.language ?? "en";
+const choice = {
+  get: () => onComputer ? (kept("blockibri language") ?? "").match(`^(\\w+) after ${ASKED}$`)?.[1] : kept("language"),
+  set: name => onComputer ? keep("blockibri language", `${name} after ${ASKED}`) : keep("language", name),
+};
+const wantedLanguage = () => [choice.get(), ASKED].find(l => LANGUAGES.includes(l)) ?? "en";
 
 const app = new App();
 app.start();

@@ -1,16 +1,16 @@
-# Chaque nombre est une note. Change-les pour faire ta chanson !
+# Chaque nombre est une note. Change-les pour inventer ta chanson !
 import game
 
 notes = [262, 294, 330, 262, 330, 349, 392, 349, 392]
 couleurs = ["red", "orange", "yellow", "red", "yellow", "green", "blue", "green", "blue"]
-maintenant = 0
+numéro = 0
 game.open("Petite chanson", 640, 300)
 
 while game.running()
     game.clear("black")
     for i, note in notes
-        taille = 38 if i == maintenant else 20
+        taille = 38 if i == numéro else 20
         game.circle(60 + i * 65, 400 - note * 0.7, taille, couleurs[i])
-    game.beep(notes[maintenant], 0.3)
+    game.beep(notes[numéro], 0.3)
     wait(0.4)
-    maintenant = (maintenant + 1) % len(notes)
+    numéro = (numéro + 1) % len(notes)

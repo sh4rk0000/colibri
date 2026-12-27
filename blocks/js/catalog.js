@@ -51,13 +51,15 @@ read_file f:text > text | write_file f:text t:any | append_file f:text t:any | f
 game.open title:text width:number height:number resize:yes=true | game.running > yes | game.close | game.full_screen on:yes=true | game.width > number | game.height > number
 game.clear paint:color | game.circle x:number y:number radius:number paint:color="white" | game.rect x:number y:number width:number height:number paint:color="white" round:number=8
 game.line x1:number y1:number x2:number y2:number paint:color="white" thick:number=2 | game.text t:text x:number y:number paint:color="white" size:number=24 | game.text_width t:text size:number=24 > number
-game.image file:file x:number y:number scale:number=2 turn:number=45 flip:yes=true | game.image_width file:file > number | game.image_height file:file > number
-game.key name:key > yes | game.pressed name:key > yes | game.typed > text | game.mouse_x > number | game.mouse_y > number | game.mouse_down > yes | game.clicked > yes | game.wheel > number
+game.image file:file x:number y:number scale:number=2 turn:number=45 flip:yes=true smooth:yes=false columns:number=2 rows:number=2 part:number=0 | game.image_width file:file > number | game.image_height file:file > number
+game.key name:key > yes | game.pressed name:key repeats:yes=true > yes | game.typed > text | game.mouse_x > number | game.mouse_y > number | game.mouse_down button:side="right" > yes | game.clicked button:side="right" > yes | game.wheel > number
 game.touch x1:number y1:number width1:number height1:number x2:number y2:number width2:number height2:number > yes | game.pixel x:number y:number > text
 game.beep note:number seconds:number=0.2 volume:number=0.5 | game.sound file:sound volume:number=0.5 | game.music file:sound volume:number=0.5 | game.stop_music
-ui.open title:text width:number height:number | ui.running every:number=0.02 > yes | ui.title t:text | ui.label t:text size:number=24 color:color="red" align:align="center" | ui.button t:text main:yes=true > yes
-ui.field text:any hint:text="..." > text | ui.check t:text on:yes > yes | ui.slider value:number low:number high:number step:number=1 > number | ui.menu items:list chosen:any > any | ui.list items:list chosen:any > any
-ui.columns widths:any | ui.line | ui.space size:number | ui.look name:look | ui.image file:file height:number=100`;
+ui.open title:text width:number height:number | ui.running every:number=0.02 > yes | ui.title t:text | ui.label t:text size:number=24 paint:color="red" align:align="center" | ui.button t:text main:yes=true > yes
+ui.field value:any hint:text="..." secret:yes=true > text | ui.check t:text on:yes > yes | ui.slider value:number low:number high:number step:number=1 > number | ui.menu items:list chosen:any > any | ui.list items:list chosen:any lines:number=8 > any
+game.picture pixels:list width:number height:number | game.make_picture name:text colors:list width:number height:number | game.triangles corners:list picture:file="cat.png" light:yes=true | game.has_card > yes
+game.pad button:text player:number=2 > yes | game.pad_pressed button:text player:number=2 > yes | game.stick name:text player:number=2 > number | game.has_pad player:number=2 > yes
+ui.close | ui.sides widths:any | ui.next_side | ui.columns widths:any | ui.line | ui.space size:number | ui.look name:look | ui.image file:file height:number=100`;
 
 /** key -> { params: [{ name, type, start }], many, gives } */
 export const CALLS = new Map(SIGNS.split(/[\n|]/).map(s => s.trim()).filter(Boolean).map(s => {

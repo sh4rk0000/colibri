@@ -4,6 +4,8 @@
 //   check(text, name) -> {} or { mistake }     run(text, options) -> { type(text), stop() }
 //   steps(what, name) -> some steps of a program, see steps.js and src/trace.rs
 
+import { t } from "./ui.js";
+
 export const onComputer = document.documentElement.dataset.place === "computer";
 
 /** The JSON of a tree, without what only the page needs. */
@@ -52,7 +54,7 @@ function play(code, language, on) {
     } else if (data.state === undefined) on.window(data);
     else if (data.state === 2) on.ask();
     else {
-      if (data.problem) on.bad(data.problem + "\n");
+      if (data.problem) on.bad(t(/calls itself/.test(data.problem) ? "tooDeep" : /too much text/.test(data.problem) ? "tooLong" : "tooFull") + "\n");
       worker.terminate();
       on.end(data.state);
     }

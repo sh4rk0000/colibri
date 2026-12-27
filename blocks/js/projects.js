@@ -2,7 +2,7 @@
 // browser only keeps what is not saved yet). A project is only its text: the blocks come from it.
 
 import { onComputer } from "./engine.js";
-import { $, askName, el, icon, keep, kept, menu, t, toast } from "./ui.js";
+import { $, askName, el, icon, keep, kept, keyName, menu, t, toast } from "./ui.js";
 import * as tour from "./tour.js";
 
 export const STARTS = ["hello", "guess", "flower", "fruits", "race", "quiz", "calculator", "music"];
@@ -176,7 +176,7 @@ export class Projects {
       onComputer && [t("files", this.folder), after(() => this.pickFile(anchor)), { icon: "files" }],
       null,
       [t("rename"), after(() => askName(anchor, t("name"), this.now.name, v => !v || /[/\\:*?"<>|]/.test(v) ? t("badName") : "", v => this.rename(v)))],
-      onComputer && [t("save"), () => this.saveFile(), { icon: "save", keys: "Ctrl S" }],
+      onComputer && [t("save"), () => this.saveFile(), { icon: "save", keys: keyName("Ctrl S") }],
       onComputer && [t("build"), () => this.app.build(), { icon: "ui" }],
       [t("share"), () => this.share(), { icon: "link" }],
       !onComputer && [t("download"), () => this.download(), { icon: "save" }],

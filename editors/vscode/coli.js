@@ -30,13 +30,10 @@ function find(chosen, env = process.env) {
   return [...folders, ...INSTALLED].map((d) => path.join(d, PROGRAM)).find(isFile) || null;
 }
 
-/**
- * What coli says is in the language of VS Code. When VS Code is in English, coli chooses: many
- * people have VS Code in English on a computer in another language.
- */
+/** What coli says is in English, or in the language of the setting `colibri.language`. */
 let spoken = {};
 function speak(name) {
-  spoken = process.env.COLIBRI_LANG || /^en\b/.test(name) ? {} : { COLIBRI_LANG: name };
+  spoken = name ? { COLIBRI_LANG: name } : {};
 }
 const language = () => spoken;
 

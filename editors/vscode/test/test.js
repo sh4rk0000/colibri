@@ -342,19 +342,26 @@ tests["Format Document"] = async () => {
   assert.deepStrictEqual(await format("x=(1\n"), []); // a mistake: nothing changes
 };
 
-tests["the language of VS Code"] = async () => {
+tests["in English, or in the language of the setting"] = async () => {
   const file = path.join(os.tmpdir(), "colibri-language.coli");
   const said = async () => (await coli.check(COLI, file, file, "prin(1)").done).mistakes[0].text;
   delete process.env.COLIBRI_LANG;
-  coli.speak("fr");
-  assert.match(await said(), /n'existe pas\nConseil : /);
-  coli.speak("de");
+  process.env.LC_ALL = process.env.LANG = "fr_FR.UTF-8"; // a computer in French
   assert.match(await said(), /doesn't exist\nHint: /);
-  coli.speak("en-US");
-  assert.deepStrictEqual(coli.language(), {}); // coli chooses
-  process.env.COLIBRI_LANG = "en";
-  coli.speak("fr");
+  for (const name of [undefined, ""]) {
+    coli.speak(name);
+    assert.deepStrictEqual(coli.language(), {}); // COLIBRI_LANG of the person, or English
+  }
+  fake.settings.language = "fr";
+  fake.workspace.onDidChangeConfiguration.fire({ affectsConfiguration: () => true });
+  assert.match(await said(), /n'existe pas\nConseil : /);
+  fake.settings.language = "en";
+  process.env.COLIBRI_LANG = "fr";
+  fake.workspace.onDidChangeConfiguration.fire({ affectsConfiguration: () => true });
   assert.match(await said(), /doesn't exist/);
+  delete fake.settings.language;
+  fake.workspace.onDidChangeConfiguration.fire({ affectsConfiguration: () => true });
+  process.env.COLIBRI_LANG = "en";
 };
 
 tests["one message when coli is not there"] = async () => {

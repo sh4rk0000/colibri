@@ -20,7 +20,7 @@ export function draw(root, box) {
 }
 /** What the program defines: the names of the values of a function are written in its calls. */
 export function learn(root) {
-  const now = names(root), print = JSON.stringify([...now.functions.values(), ...now.things.values()].map(f => [f.name, f.params, f.values?.map(v => v.text), f.functions?.map(g => [g.name, g.params])]));
+  const now = names(root), print = JSON.stringify([...now.functions.values(), ...now.things.values()].map(f => [f.name, f.params, f.values?.map(v => v.text), f.functions?.map(g => [g.name, g.params])]).concat([...now.modules]));
   if (print !== defined?.print) version++;
   defined = { print, ...now };
 }
@@ -54,7 +54,7 @@ function line(n) {
     if (n.kind === "code") return el("div.line.f-code", { data: { id: n.id, line: 1 }, role: "treeitem", id: "b" + n.id }, bar(n, el("span.word", {}, words.blocks.code), el("pre.raw", { data: { act: "code" } }, n.text || " ")));
     const e = el("div.line.f-" + familyOf(n), { data: { id: n.id, line: 1 }, role: "treeitem", id: "b" + n.id });
     if (n.gap) e.classList.add("gap");
-    if (!holds(n) && n.kind !== "match") { e.append(bar(n, ...label(n))); return e; }
+    if (!holds(n) && n.kind !== "match") { e.append(bar(n, ...label(n, true))); return e; }
     e.classList.add("holds");
     for (const part of [n, ...n.next ?? []]) {
       const head = bar(part, ...label(part));
@@ -79,12 +79,26 @@ const chip = (text, act, data = {}) => el("span.chip", { data: { act, ...data } 
 
 // ---- what is written on a block
 
-function label(n) {
+/** The words of a block, or nothing for what the program or another file makes. The things that a
+ *  module gives have words only when the program uses it: "web:.answer". */
+function saying(n, line) {
+  const w = words.blocks, from = n.kind === "method" ? 1 : 0, count = (n.args?.length ?? 0) - from, owner = from && n.args[0].kind === "name" && n.args[0].text;
+  let key = keyOf(n);
+  if (n.kind === "catch" && n.text) return w[key];
+  if (owner && defined?.modules.has(owner)) key = owner + "." + n.text; // a package too
+  const bare = n.names?.length ? "" : `/${count}`, exact = k => (line ? w[k + "!"] : undefined) ?? w[k + bare] ?? w[k];
+  if (from && key.startsWith(".")) {
+    if ([...defined?.things.values() ?? []].some(x => x.functions.some(f => f.name === n.text))) return;
+    for (const m of defined?.modules ?? []) { const its = exact(m + ":" + key); if (its) return its; }
+  }
+  return exact(key) ?? (n.kind === "change" ? w.change : undefined);
+}
+function label(n, line = false) {
   const key = keyOf(n), w = words.blocks, args = n.args ?? [];
   switch (n.kind) {
     case "func": return [word(w.func), chip(n.text, "define"), ...params(n), plus(n, "name")];
     case "thing": return [word(w.thing), chip(n.text, "define")];
-    case "import": return [word(w.import), chip(n.text.replace(/"/g, ""), "module")];
+    case "import": return [word(w.import), chip(n.text.replace(/"/g, ""), "module"), words.modules[n.text] && el("span.word.quiet-word", {}, `(${words.modules[n.text]})`)];
     case "use": return [word(w.use), chip(n.text.replace(/"/g, ""), "module")];
     case "swap": return [word(w.swap), ...comma(n, args.slice(0, args.length / 2), 0), word("="), ...comma(n, args.slice(args.length / 2), args.length / 2)];
     case "op": return [place(n, 0), sign(n, n.text), place(n, 1)];
@@ -95,13 +109,16 @@ function label(n) {
     case "name": return [word(n.text)];
     case "self": return [word(w.self)];
   }
-  const from = n.kind === "method" ? 1 : 0;
-  const text = args.length <= from && w[key + "/0"] && !n.names?.length && !(n.kind === "catch" && n.text) ? w[key + "/0"] : w[key] ?? (n.kind === "change" ? w.change : null);
+  const text = saying(n, line);
   if (!text) return call(n);
   // the value that goes at %1, %2...
   const at = new Map();
-  args.forEach((_, i) => at.set(n.kind === "method" ? i === 0 ? 0 : paramAt(n, i) + 1 : n.kind === "call" ? paramAt(n, i) + 1 : i + 1, i));
-  if (!key.startsWith(".")) at.delete(0); // the module: it is already in the words
+  args.forEach((_, i) => {
+    if (n.kind === "method" && i === 0) return at.set(0, 0);
+    const p = ["call", "method"].includes(n.kind) ? paramAt(n, i) : i;
+    at.set(p < 0 ? 100 + i : p + 1, i); // 100: a value with a name that has no place in the words
+  });
+  if (!text.includes("%0")) at.delete(0); // the module: it is already in the words
   const out = [];
   const go = t => {
     for (const [, inside, hole, letters] of t.matchAll(/\[([^\]]*)\]|%(\d|n|s|f)|([^%[]+)/g)) {
@@ -116,7 +133,7 @@ function label(n) {
   go(text);
   if (["call", "method", "invoke"].includes(n.kind)) {
     const more = [...at.values()].sort((a, b) => a - b);
-    out.push(...more.flatMap(i => [word(n.names?.[i] || ","), place(n, i)]));
+    out.push(...more.flatMap(i => [word(n.names?.[i] ? ", " + (words.options[n.names[i]] ?? n.names[i]) : ","), place(n, i)]));
     if (key === "print" || key === "write") out.push(plus(n, "arg"));
   }
   return out;
@@ -160,8 +177,8 @@ export function value(n, type) {
     if (n.kind === "bool") return el("span.slot.bool", { ...about, data: { ...data, act: "bool" } }, words[n.text === "true" ? "yes" : "no"]);
     if (n.kind === "text") {
       const paint = type === "color" && (PAINT[n.text] ?? (/^#[\da-f]{6}/i.test(n.text) ? n.text : ""));
-      if (paint) return el("span.slot.color", { ...about, data: { ...data, act: "color" }, title: n.text, "aria-label": n.text }, el("i", { style: `background:${paint}` }));
-      if (["key", "look", "align", "shade", "file", "sound", "color"].includes(type)) return el("span.slot.menu", { ...about, data: { ...data, act: "choose" } }, type === "key" ? words.keys[n.text] ?? n.text : n.text || "…");
+      if (paint) return el("span.slot.color", { ...about, data: { ...data, act: "color" }, title: words.values[n.text] ?? n.text, "aria-label": words.values[n.text] ?? n.text }, el("i", { style: `background:${paint}` }));
+      if (["key", "look", "align", "side", "shade", "file", "sound", "color"].includes(type)) return el("span.slot.menu", { ...about, data: { ...data, act: "choose" } }, (type === "key" ? words.keys[n.text] : ["file", "sound"].includes(type) ? undefined : words.values[n.text]) ?? (n.text || "…"));
       return el("span.slot.text", { ...about, data: { ...data, act: "type" } }, n.text.length > 400 ? n.text.slice(0, 400) + "…" : n.text);
     }
     if (n.kind === "join") return el("span.slot.join", about, ...letters(n.args));

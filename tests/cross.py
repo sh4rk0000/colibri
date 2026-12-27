@@ -20,7 +20,7 @@ elif sys.argv[1:] == ["run"]:
         exe = os.path.join(dist, os.path.basename(p)[:-5] + end)
         if platform.system() != "Windows":
             os.chmod(exe, 0o755)
-        r = subprocess.run([exe, tempfile.gettempdir(), "é b"], capture_output=True)
+        r = subprocess.run([exe, tempfile.gettempdir(), "é b"], capture_output=True, cwd=root, env={**os.environ, "COLIBRI_NO_WINDOW": "3"})
         ok = r.returncode == 0 and r.stdout == open(p[:-5] + ".out", "rb").read()
         print("ok  " if ok else "BAD ", os.path.basename(exe))
         if not ok:

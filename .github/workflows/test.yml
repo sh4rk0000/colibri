@@ -31,6 +31,18 @@ jobs:
             echo "::error::$(grep -v '^test .*ok$\|^$\|Compiling\|Running' log.txt | tail -60 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
             exit 1
           }
+      - name: A real window
+        if: runner.os != 'Linux'
+        run: python tests/window.py
+      - name: A real window (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool imagemagick > /dev/null
+          xvfb-run -s "-screen 0 800x600x24" python3 tests/window.py 2>&1 | tee log.txt || {
+            echo "::error::$(tail -40 log.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
 
   # programs made on Linux for every system...
   build:

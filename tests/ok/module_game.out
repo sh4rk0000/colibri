@@ -1,0 +1,22 @@
+open the window first: game.open("My game")
+3 false false 0 false
+#3b82f6 #3b82f6 #000000 #000000
+#3b82f6 #102030 #102030 #3b82f6 #3b82f6
+#9dc0fa #3b82f6
+#ff4d4d #ff4d4d #3b82f6 #3b82f6
+#2ecc71 #3b82f6 #ffd93d #3b82f6
+#ffffff
+true true 0 72
+#000000 #2800c8 #a096c8 #c8c8c8
+#000000 #90c400 #9a5f2e 120 90
+#ff0000 #00ff00 #000000 #ffff00
+no picture true
+no picture false
+"rouge" is not a color (try red, or "#ff8800")
+"#12" is not a color (try red, or "#ff8800")
+"#gggggg" is not a color (try red, or "#ff8800")
+"" is not a color (try red, or "#ff8800")
+the key "lft" doesn't exist (try left, right, up, down, space, enter, escape, or a letter)
+the window is already open
+the sound "nothing.wav" doesn't exist
+true false

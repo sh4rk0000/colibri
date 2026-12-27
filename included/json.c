@@ -76,7 +76,6 @@ static void json_value(Cut *c) {
     if (x == '{' || x == '[') {
         if (++c->depth > 500) json_fail(c, "too many levels");
         char close = x == '{' ? '}' : ']';
-        SH(&c->s, "");
         sh(&c->s, &x, 1);
         json_piece(c);
         c->p++;

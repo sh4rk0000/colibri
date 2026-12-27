@@ -470,11 +470,13 @@ pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
 fn find_import(from: &Path, name: &str) -> Option<PathBuf> {
     let here = from.parent().unwrap_or(Path::new("")).join(format!("{name}.coli"));
     let itself = here.canonicalize().is_ok_and(|h| from.canonicalize().is_ok_and(|f| f == h)); // json.coli can import json
+    if let Some(m) = crate::included::find(Path::new(name)) {
+        return Some(PathBuf::from(m.name)); // even next to a game.coli: that one is import "./game"
+    }
     if here.is_file() && !itself {
         return Some(here);
     }
-    let ready = crate::included::find(Path::new(name)).map(|m| PathBuf::from(m.name));
-    ready.or_else(|| find_package(from, name)).or(itself.then_some(here))
+    find_package(from, name).or(itself.then_some(here))
 }
 fn find_package(from: &Path, name: &str) -> Option<PathBuf> {
     let base = Path::new(name).file_name()?;
@@ -573,7 +575,9 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
                 None => {
                     let taken = files.modules.iter().filter(|m| m.name.split('~').next() == Some(&short)).count();
                     let name = if taken == 0 { short } else { format!("{short}~{}", taken + 1) };
-                    files.modules.push(Module { name, ..Default::default() });
+                    let ready = crate::included::find(&other).is_some();
+                    let mine = path.parent().unwrap_or(Path::new("")).join(format!("{name}.coli"));
+                    files.modules.push(Module { name, hides: ready && mine.is_file(), ..Default::default() });
                     let to = files.modules.len() - 1;
                     *ids = p.ids;
                     parse_file(files, &other, prog, ids, at, to)?;

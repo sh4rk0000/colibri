@@ -177,6 +177,10 @@ impl Renamer<'_> {
     }
     fn nothing<T>(&self, m: usize, name: &str, x: &str, at: Pos) -> Res<T> {
         let own = &self.own[m];
+        if self.modules[m].hides {
+            let hint = format!("for your own file {name}.coli, write: import \"./{name}\"");
+            return err_hint(at, format!("`{name}` comes with Colibri, and it has no `{x}`"), hint);
+        }
         let hint = match closest(x, own.calls.iter().chain(&own.vars).map(|s| s.as_str())) {
             Some(c) => format!("did you mean `{name}.{c}`?"),
             None => {
@@ -267,4 +271,6 @@ pub type Imports = HashMap<String, (usize, Pos)>;
 pub struct Module {
     pub name: String,
     pub imports: Imports,
+    /// It comes with Colibri, and there is a file with the same name next to the program.
+    pub hides: bool,
 }

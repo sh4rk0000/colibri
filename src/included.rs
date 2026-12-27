@@ -13,6 +13,7 @@ pub const ALL: &[Included] = &[
     Included { name: "json", text: include_str!("../included/json.coli"), c: include_str!("../included/json.c") },
     Included { name: "web", text: include_str!("../included/web.coli"), c: include_str!("../included/web.c") },
     Included { name: "net", text: include_str!("../included/net.coli"), c: include_str!("../included/net.c") },
+    Included { name: "game", text: include_str!("../included/game.coli"), c: include_str!("../included/game.c") },
 ];
 pub fn find(path: &Path) -> Option<&'static Included> {
     ALL.iter().find(|m| Path::new(m.name) == path)
@@ -58,6 +59,22 @@ const NATIVES: &[Native] = &[
     n("_udp_open", "ti", 'i'),
     n("_udp_send", "itit", ' '),
     n("_udp_read", "id", 't'),
+    n("_game_open", "tii", ' '),
+    n("_game_running", "", 'b'),
+    n("_game_close", "", ' '),
+    n("_game_clear", "t", ' '),
+    n("_game_rect", "ddddt", ' '),
+    n("_game_circle", "dddt", ' '),
+    n("_game_line", "ddddtd", ' '),
+    n("_game_text", "tddtd", ' '),
+    n("_game_text_width", "td", 'd'),
+    n("_game_image", "tddd", ' '),
+    n("_game_image_size", "tb", 'i'),
+    n("_game_key", "tb", 'b'),
+    n("_game_mouse", "i", 'i'),
+    n("_game_pixel", "dd", 't'),
+    n("_game_sound", "t", ' '),
+    n("_game_beep", "dd", ' '),
 ];
 pub fn native(name: &str) -> Option<&'static Native> {
     if !name.starts_with('_') {

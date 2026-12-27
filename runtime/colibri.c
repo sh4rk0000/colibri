@@ -125,6 +125,7 @@ static TLS int try_line;
 #define longjmp _longjmp
 #endif
 static const char *const *file_names;
+static void (*show_error)(const char *); // for a program with a window and no terminal
 static TLS int at_line; // the last call from the program to a file that comes with Colibri (those have no name here)
 
 COLD _Noreturn void fail(int line, const char *fmt, ...) {
@@ -146,7 +147,8 @@ COLD _Noreturn void fail(int line, const char *fmt, ...) {
     if (!line) n = snprintf(all, sizeof all, "Error: %s\n", msg);
     else if (!file) n = snprintf(all, sizeof all, "Error on line %d: %s\n", line, msg);
     else n = snprintf(all, sizeof all, "Error in %.900s, line %d: %s\n", file_names[file], line, msg);
-    raw_write(2, all, (size_t)n < sizeof all ? (size_t)n : sizeof all - 1);
+    if (show_error) show_error(all);
+    else raw_write(2, all, (size_t)n < sizeof all ? (size_t)n : sizeof all - 1);
     before_exit();
     exit(1);
 }
@@ -1188,8 +1190,8 @@ static ListI *range_list(int64_t a, int64_t b, int64_t step, int line) {
 static int64_t range_count_I(int64_t a, int64_t b, int64_t step, int line) {
     if (!step) fail(line, "step can't be zero");
     if (step > 0 ? a > b : a < b) return 0;
-    uint64_t far = step > 0 ? (uint64_t)b - (uint64_t)a : (uint64_t)a - (uint64_t)b;
-    uint64_t n = far / (step > 0 ? (uint64_t)step : 0 - (uint64_t)step);
+    uint64_t gap = step > 0 ? (uint64_t)b - (uint64_t)a : (uint64_t)a - (uint64_t)b;
+    uint64_t n = gap / (step > 0 ? (uint64_t)step : 0 - (uint64_t)step);
     if (n >= 1ull << 42) out_of_memory();
     return (int64_t)n + 1;
 }
@@ -1366,6 +1368,7 @@ typedef struct {
     size_t len, cap;
 } Show;
 static void sh(Show *s, const char *p, size_t n) {
+    if (!n) return;
     if (s->len + n > s->cap) {
         s->cap = (s->len + n) * 2 + 64;
         s->p = realloc(s->p, s->cap);
@@ -1517,7 +1520,7 @@ static void out_any(void *p, const Type *t) {
 
 // ---------------------------------------------------------------- the outside world
 
-static Text *ask(Text *prompt) {
+static Text *ask(Text *prompt, int line_number) {
     if (prompt) out_text(prompt);
     out_flush();
     char *line = NULL;
@@ -1546,6 +1549,10 @@ static Text *ask(Text *prompt) {
             if (!line) out_of_memory();
         }
         line[n++] = (char)c;
+    }
+    if (c == EOF && !n) { // else a program that asks again and again would never stop
+        free(line);
+        fail(line_number, "there is nobody to answer: the input is closed");
     }
     if (n && line[n - 1] == '\r') n--;
     Text *t = t_new(line, n);

@@ -1295,11 +1295,11 @@ impl Gen<'_> {
         let s = match n {
             "ask" => {
                 if a.list.is_empty() {
-                    "ask(NULL)".into()
+                    format!("ask(NULL, {line})")
                 } else {
                     let v = self.expr(&a.list[0]);
                     let v = self.to_text(&v, &types[0]);
-                    format!("ask({v})")
+                    format!("ask({v}, {line})")
                 }
             }
             "text" => {

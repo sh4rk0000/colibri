@@ -1,0 +1,39 @@
+# A chat for everybody on the same network.
+#   the server:   coli run chat.coli
+#   each person:  coli run chat.coli 192.168.1.20 Zoe      (the address of the server)
+import net
+
+words = args()
+
+func serve()
+    s = net.server(4000)
+    print("The chat is open on the port {s.port}.")
+    repeat
+        c = s.next()
+        if c.news == "message" and c.name == ""
+            c.name = c.text                    # the first message is the name
+            s.send_all("* {c.name} is here")
+        elif c.news == "message"
+            s.send_all("{c.name}: {c.text}")
+            print("{c.name}: {c.text}")
+        elif c.news == "left"
+            s.send_all("* {c.name} left")
+
+func talk(host, name)
+    c = net.connect(host, 4000)
+    c.send(name)
+    print("Write something, or just Enter to see what's new.")
+    while c.open
+        t = ask("> ")
+        if t != ""
+            c.send(t)
+        t = c.read(0.2)
+        while t != ""
+            print(t)
+            t = c.read(0.05)
+    print("The server is closed.")
+
+if len(words) == 2
+    talk(words[0], words[1])
+else
+    serve()

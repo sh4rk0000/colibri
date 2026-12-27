@@ -7,7 +7,7 @@ use std::process::Command;
 
 fn coli(args: &[&str], cflags: Option<&str>) -> (String, String, Option<i32>) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
-    c.args(args);
+    c.args(args).env("COLIBRI_NO_WINDOW", "3").current_dir(env!("CARGO_MANIFEST_DIR"));
     if let Some(f) = cflags {
         c.env("COLIBRI_CFLAGS", f);
     }

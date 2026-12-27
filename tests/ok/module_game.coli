@@ -1,0 +1,71 @@
+import game
+# the tests run without a window: COLIBRI_NO_WINDOW=3
+try
+    game.clear("red")
+catch e
+    print(e)
+game.open("Test", 200, 150)
+turns = 0
+while game.running()
+    turns += 1
+print(turns, game.key("left"), game.pressed("a"), game.mouse_x(), game.clicked())
+game.clear("blue")
+print(game.pixel(0, 0), game.pixel(199, 149), game.pixel(-1, 0), game.pixel(200, 0))
+game.rect(10, 10, 20.4, 5, "#102030")
+print(game.pixel(9, 10), game.pixel(10, 10), game.pixel(29, 14), game.pixel(30, 14), game.pixel(29, 15))
+game.rect(-50, -50, 1000, 51, "#ffffff80")
+print(game.pixel(5, 0), game.pixel(5, 1))
+game.circle(100, 75, 20, "red")
+print(game.pixel(100, 75), game.pixel(100, 56), game.pixel(100, 54), game.pixel(118, 93))
+game.circle(1.0e30, 5, 3)
+game.circle(5, 5, -3)
+game.line(0, 140, 199, 140, "green", 4)
+game.line(150, 0, 150, 149, "yellow")
+print(game.pixel(100, 140), game.pixel(100, 144), game.pixel(150, 70), game.pixel(155, 70))
+game.line(-100000, -100000, 100000, 100000, "white", 1)
+print(game.pixel(60, 60))
+before = game.pixel(20, 100)
+game.text("Héllo\n@#1", 5, 90, "white", 24)
+found = 0
+for y in 90 to 140
+    for x in 0 to 99
+        if game.pixel(x, y) == "#ffffff"
+            found += 1
+print(found > 100, game.text_width("ab") > game.text_width("a"), game.text_width(""), round(game.text_width("Hello", 34), 1))
+game.text("far", 5000, -90000)
+folder = "tests/ok/parts/"
+game.clear()
+if file_exists(folder + "alpha.png")
+    game.image(folder + "alpha.png", 0, 0)
+    game.image(folder + "photo.png", 10, 10)
+    game.image(folder + "palette.png", 0, 120, 3)
+    print(game.pixel(0, 0), game.pixel(1, 0), game.pixel(4, 3), game.pixel(5, 4))
+    print(game.pixel(10, 10), game.pixel(60, 60), game.pixel(129, 99), game.image_width(folder + "photo.png"), game.image_height(folder + "photo.png"))
+    print(game.pixel(1, 121), game.pixel(4, 134), game.pixel(7, 121), game.pixel(10, 121))
+    game.image(folder + "photo.png", -100, -100, 0.5)
+    game.image(folder + "photo.png", 150, 120, 30)
+for bad in ["nothing.png", args()[0]]
+    try
+        game.image(bad, 0, 0)
+    catch e
+        print("no picture", "nothing" in e)
+for bad in ["rouge", "#12", "#gggggg", ""]
+    try
+        game.clear(bad)
+    catch e
+        print(e)
+try
+    game.key("lft")
+catch e
+    print(e)
+try
+    game.open("again")
+catch e
+    print(e)
+try
+    game.sound("nothing.wav")
+catch e
+    print(e)
+game.beep(440, 0.05)
+print(game.touch(0, 0, 10, 10, 9, 9, 5, 5), game.touch(0, 0, 10, 10, 10, 0, 5, 5))
+game.close()

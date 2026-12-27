@@ -1,0 +1,111 @@
+# Space or click to flap. Don't touch the flowers.
+import game
+
+width = 480
+height = 640
+
+thing Bird
+    y = 300.0
+    speed = 0.0
+    beat = 0
+
+    func flap()
+        speed = -7.5
+        beat = 12
+        game.beep(600, 0.05)
+    func move()
+        speed += 0.4
+        y += speed
+        beat = max(beat - 1, 0)
+    func draw()
+        wing = y - 26 if beat > 5 else y + 16
+        game.line(112, y + 6, 92, y + 20, "#0d6f8c", 9)                 # tail
+        game.circle(120, y, 15, "#00b894")
+        game.circle(130, y - 7, 10, "#2ff0bb")
+        game.circle(126, y + 5, 7, "#ff5f6d")
+        game.line(138, y - 8, 160, y - 10, "#2391a6", 4)                # beak
+        game.circle(133, y - 9, 3, "#04222b")
+        game.line(117, y, 96, wing, "#35d6ff", 11)
+
+thing Flower
+    x = 0.0
+    gap = 300                      # the middle of the hole
+    counted = false
+
+    func draw()
+        for top in [true, false]
+            start = 0 if top else gap + 85
+            size = gap - 85 if top else height - start
+            game.rect(x + 18, start, 14, size, "#2e8b57")
+            y = gap - 85 if top else gap + 85
+            for side in [-16, 0, 16]
+                game.circle(x + 25 + side, y, 13, "pink")
+            game.circle(x + 25, y, 8, "yellow")
+    func hits(y)
+        return x < 140 and x + 50 > 105 and (y - 12 < gap - 72 or y + 12 > gap + 72)
+
+func flowers()
+    return [Flower(width + 100.0 + i * 220, random(180, 460)) for i in 0 to 2]
+
+game.open("Flappy Colibri", width, height)
+bird = Bird()
+garden = flowers()
+score = 0
+best = 0
+state = "ready"
+turn = 0
+
+while game.running()
+    turn += 1
+    go = game.pressed("space") or game.clicked()
+
+    if state == "ready"
+        bird.y = 300 + sin(turn / 12) * 10
+        if turn % 16 == 0
+            bird.beat = 8
+        bird.beat = max(bird.beat - 1, 0)
+        if go
+            state = "play"
+            bird.flap()
+    elif state == "play"
+        if go
+            bird.flap()
+        bird.move()
+        for f in garden
+            f.x -= 3
+            if f.x < -60
+                f.x += 660
+                f.gap = random(180, 460)
+                f.counted = false
+            if not f.counted and f.x < 90
+                f.counted = true
+                score += 1
+                game.beep(900, 0.08)
+            if f.hits(bird.y)
+                state = "over"
+        if bird.y > height - 20 or bird.y < -40
+            state = "over"
+        if state == "over"
+            best = max(best, score)
+            game.beep(160, 0.3)
+            turn = 0
+    elif go and turn > 30
+        bird = Bird()
+        garden = flowers()
+        score = 0
+        state = "ready"
+
+    game.clear("#0e2a38")
+    for i in 0 to 8
+        game.circle((i * 137 + 600 - turn / 3) % 600 - 60, 90 + i * 53 % 200, 26 + i % 3 * 9, "#ffffff10")
+    for f in garden
+        f.draw()
+    bird.draw()
+    game.text("{score}", width / 2 - game.text_width("{score}", 60) / 2, 30, "white", 60)
+    if state == "ready"
+        game.text("Space to fly", 150, 420, "white", 28)
+    if state == "over"
+        game.rect(90, 230, 300, 150, "#04222bdd")
+        game.text("Game over", 165, 250, "orange", 32)
+        game.text("best: {best}", 190, 300, "white", 24)
+        game.text("Space to play again", 145, 340, "gray", 20)

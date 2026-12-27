@@ -1,0 +1,20 @@
+# used by tests/window.py: shows what the keyboard and the mouse do
+import game
+game.open("Colibri test é", 320, 240)
+n = 0
+click = false
+while game.running() and n < 600
+    n += 1
+    if n == 1
+        print("open")
+    game.clear("#123456")
+    game.rect(100, 100, 120, 40, "red")
+    for k in ["a", "7", "left", "space", "shift", "escape"]
+        if game.pressed(k)
+            print("down", k)
+    if game.clicked()
+        print("click", game.mouse_x(), game.mouse_y())
+    if game.key("escape")
+        break
+print("end", n < 600)
+game.close()

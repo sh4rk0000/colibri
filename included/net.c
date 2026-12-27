@@ -232,7 +232,7 @@ static void net_fill(Net *c) { // takes what has arrived
     for (;;) {
         if (c->from && c->from == c->len) c->from = c->len = c->seen = 0;
         if (c->cap - c->len < 65536) {
-            memmove(c->in, c->in + c->from, c->len - c->from);
+            if (c->len > c->from) memmove(c->in, c->in + c->from, c->len - c->from);
             c->len -= c->from;
             c->seen -= c->from;
             c->from = 0;

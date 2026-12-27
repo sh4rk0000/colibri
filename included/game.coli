@@ -1,0 +1,80 @@
+# A window to draw in, with the keyboard, the mouse and sounds.
+#
+#   import game
+#   game.open("My game")
+#   x = 400
+#   while game.running()          60 times per second
+#       if game.key("right")
+#           x += 5
+#       game.clear("black")
+#       game.circle(x, 300, 20, "red")
+#
+# (0, 0) is the top left corner. Colors: names, or "#ff8800", or "#ff880080" to see through.
+
+func open(title = "Colibri", width = 800, height = 600)
+    _game_open("{title}", width, height)
+
+# Shows what was drawn and waits for the next image. False when the window was closed.
+func running()
+    return _game_running()
+
+func close()
+    _game_close()
+
+func clear(paint = "black")
+    _game_clear(paint)
+
+func rect(x, y, width, height, paint = "white")
+    _game_rect(x, y, width, height, paint)
+
+func circle(x, y, radius, paint = "white")
+    _game_circle(x, y, radius, paint)
+
+func line(x1, y1, x2, y2, paint = "white", thick = 2)
+    _game_line(x1, y1, x2, y2, paint, thick)
+
+func text(t, x, y, paint = "white", size = 24)
+    _game_text("{t}", x, y, paint, size)
+
+func text_width(t, size = 24)
+    return _game_text_width("{t}", size)
+
+# A picture (.png). `scale` makes it bigger or smaller.
+func image(file, x, y, scale = 1.0)
+    _game_image(file, x, y, scale)
+func image_width(file)
+    return _game_image_size(file, true)
+func image_height(file)
+    return _game_image_size(file, false)
+
+# Is this key down? "a" to "z", "0" to "9", "left" "right" "up" "down" "space" "enter"
+# "escape" "tab" "backspace" "shift" "ctrl"
+func key(name)
+    return _game_key(name, false)
+# Did it go down just now?
+func pressed(name)
+    return _game_key(name, true)
+
+func mouse_x()
+    return _game_mouse(0)
+func mouse_y()
+    return _game_mouse(1)
+func mouse_down()
+    return _game_mouse(2) == 1
+func clicked()
+    return _game_mouse(3) == 1
+
+# The color of a point, like "#ff0000".
+func pixel(x, y)
+    return _game_pixel(x, y)
+
+# A file (.wav), played while the game goes on.
+func sound(file)
+    _game_sound(file)
+# A note: 440 is an A.
+func beep(note = 440, seconds = 0.1)
+    _game_beep(note, seconds)
+
+# Do two rectangles touch?
+func touch(x1, y1, width1, height1, x2, y2, width2, height2)
+    return x1 < x2 + width2 and x2 < x1 + width1 and y1 < y2 + height2 and y2 < y1 + height1

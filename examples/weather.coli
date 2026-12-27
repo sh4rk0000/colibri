@@ -1,0 +1,15 @@
+# The weather anywhere: coli run weather.coli Paris
+import web
+import json
+
+city = args().join(" ")
+if city == ""
+    city = ask("Which city? ")
+found = json.read(web.get("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + web.encode(city)))
+if not found.has("results.0")
+    print("I don't know {city}.")
+    quit()
+place = found.get("results.0")
+where = "latitude={place.number("latitude")}&longitude={place.number("longitude")}"
+now = json.read(web.get("https://api.open-meteo.com/v1/forecast?current=temperature_2m,wind_speed_10m&{where}"))
+print("{place.text("name")}, {place.text("country")}: {now.number("current.temperature_2m")} °C, wind {now.number("current.wind_speed_10m")} km/h")

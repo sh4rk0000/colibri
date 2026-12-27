@@ -160,7 +160,7 @@ fn compile(c: &str, target: Option<&str>, out: &Path) {
         cmd.args(extra.split_whitespace()); // for the tests of Colibri itself
     }
     if target.map_or(cfg!(windows), |t| t.contains("windows")) {
-        cmd.args(["-lshell32", "-lws2_32", "-Wl,--stack,67108864"]); // 64 MB, like rt_init expects
+        cmd.args(["-lshell32", "-lws2_32", "-luser32", "-lgdi32", "-lwinmm", "-Wl,--stack,67108864"]); // 64 MB, like rt_init expects
     } else {
         cmd.arg("-lm");
     }

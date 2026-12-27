@@ -61,13 +61,22 @@ INLINE float to_byte(float v) { return fminf(fmaxf(v, 0), 1) * 255 + .5f; }
 // on the screen: `v` has them at the first point (1, red, green...), `by` is the change for one point.
 static void span_plain(uint32_t *restrict px, float *restrict deep, int n, const float *restrict v, const float *restrict by) {
     float w = v[0], r = v[1], g = v[2], b = v[3], w1 = by[0], r1 = by[1], g1 = by[2], b1 = by[3];
-    for (int i = 0; i < n; i++) { // without `if`, so that the processor does several points at once
-        float k = (float)i, d = w + k * w1, z = 1 / d;
-        uint32_t c = (uint32_t)(int)to_byte((r + k * r1) * z) << 16 | (uint32_t)(int)to_byte((g + k * g1) * z) << 8 | (uint32_t)(int)to_byte((b + k * b1) * z);
-        int seen = d > deep[i];
-        px[i] = seen ? c : px[i];
-        deep[i] = seen ? d : deep[i];
-    }
+#define MIXED(i) \
+    float k = (float)i, d = w + k * w1, z = 1 / d; \
+    uint32_t c = (uint32_t)(int)to_byte((r + k * r1) * z) << 16 | (uint32_t)(int)to_byte((g + k * g1) * z) << 8 | (uint32_t)(int)to_byte((b + k * b1) * z)
+    if (!deep)
+        for (int i = 0; i < n; i++) {
+            MIXED(i);
+            px[i] = c;
+        }
+    else
+        for (int i = 0; i < n; i++) { // without `if`, so that the processor does several points at once
+            MIXED(i);
+            int seen = d > deep[i];
+            px[i] = seen ? c : px[i];
+            deep[i] = seen ? d : deep[i];
+        }
+#undef MIXED
 }
 static void span_all(uint32_t *px, float *deep, int n, const float *v, const float *by, const Picture *p, int how) {
     for (int i = 0; i < n; i++) {
@@ -106,7 +115,7 @@ static void triangle_paint(const Op *o, const float *a, int y0, int y1) {
     }
     float step[7], v[7];
     for (int k = 0; k < 7; k++) step[k] = (float)right[k];
-    int plain = !o->triangles.p && o->triangles.how == SOLID;
+    int plain = !o->triangles.p && (o->triangles.how == SOLID || (o->triangles.how == FLAT && a[6] == 1 && b[6] == 1 && c[6] == 1));
     y0 = (int)fmax(y0, ceil(low - .5)), y1 = (int)fmin(y1, ceil(high - .5));
     for (int j = y0; j < y1; j++) {
         double y = j + .5, left = 1e9, end = -1e9;
@@ -121,7 +130,7 @@ static void triangle_paint(const Op *o, const float *a, int y0, int y1) {
         double dx = x0 + .5 - a[0], dy = y - a[1];
         for (int k = 0; k < 7; k++) v[k] = (float)(at[k] + dx * right[k] + dy * down[k]);
         uint32_t *px = game_at(x0, j);
-        float *deep = far_away ? far_away + (px - game.px) : NULL;
+        float *deep = o->triangles.how != FLAT ? far_away + (px - game.px) : NULL;
         if (plain) {
             span_plain(px, deep, x1 - x0, v, step);
             continue;

@@ -598,7 +598,10 @@ func draw_scene()
         size = 0.9 + me.y * 0.05
         view.draw(shadow, engine.place(me.x, 0.05, me.z).grow(size, 1, size * 1.3))
     draw_lights()
-    game.picture(view.picture(), view.width, view.height)
+    if view.card
+        view.show()
+    else
+        game.picture(view.picture(), view.width, view.height)
 
 # ---------------------------------------------------------------- words on the screen
 
@@ -796,6 +799,11 @@ while game.running()
     took = time() - now
     slow = slow + 1 if took > 0.0155 else max(slow - 2, 0)
     fast = fast + 1 if took < 0.005 else max(fast - 2, 0)
+    if view.card != game.has_card()     # it is ready some images after the start
+        view.card = not view.card
+        change_quality(0)
+    if view.card                        # it always draws all the points of the screen
+        continue
     if slow > 90 and quality < 2
         change_quality(quality + 1)
         patience *= 2

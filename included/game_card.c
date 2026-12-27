@@ -60,12 +60,19 @@ static void card_stop(void) {
     card.ready = -1;
     card.on = 0;
 }
+static void card_take(void) { // the image goes from game.px to the card
+    if (card.ready < 1 || card.on) return;
+    card.w = game.pw, card.h = game.ph;
+    if (sys_card_write()) card.on = card.fresh = 1;
+    else card_stop();
+}
 static void card_next(void) {
     if (!card.ready) card.ready = sys_card_ready();
     if (card.w != game.pw || card.h != game.ph) card.on = 0;
     // a program that looks at its points in every image is faster without the card
     if (card.reads && ++card.tired == 60) card_stop();
     card.reads = 0;
+    card_take();
 }
 static void card_forget(Picture *p) {
     for (int k = 0; k < 2; k++) {
@@ -85,13 +92,10 @@ static void card_read(void) {
     if (++card.reads == 4 && !ops.deep) card.on = 0;
 }
 static int card_shown(void) {
+    card_take();
     if (card.ready < 1) return 0;
-    if (!card.on) {
-        card.w = game.pw, card.h = game.ph;
-        if (sys_card_write()) card.on = card.fresh = 1;
-    }
-    if (card.on && sys_card_show()) return 1;
-    int here = !card.on || card.fresh || sys_card_read();
+    if (sys_card_show()) return 1;
+    int here = card.fresh || sys_card_read();
     card_stop();
     return !here; // this image is lost with the card: the one before stays in the window
 }

@@ -6,7 +6,7 @@ name = ""
 while game.running()
     n += 1
     name += game.typed()
-    for k in ["left", "shift", "a", "ctrl", "c"]
+    for k in ["left", "shift", "a", "ctrl", "c", "space"]
         if game.pressed(k)
             print(n, "key", k, game.pressed(k, repeats = true), game.key(k))
     for b in ["left", "right", "middle"]
@@ -15,7 +15,7 @@ while game.running()
     if game.wheel() != 0
         print(n, "wheel", game.wheel())
     for p in 1 to 4
-        for b in ["a", "left", "right"]
+        for b in ["a", "b", "left", "right"]
             if game.pad(b, p)
                 print(n, "pad", p, b, game.pad_pressed(b, p))
         if game.stick("x", p) != 0

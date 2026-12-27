@@ -1,0 +1,787 @@
+# Nectar: fly over the river, drink the flowers, go as far as you can.
+#
+#   arrows (or W A S D)   fly
+#   space                 dash: faster, and nothing can hurt you
+#   enter                 pause
+#
+# The 3D is in engine.coli, the shapes are in models.coli, and the game is here.
+import game
+import engine
+import models
+
+# ---------------------------------------------------------------- the 4 moments of the day
+
+names = ["Morning garden", "Noon garden", "Sunset garden", "Moon garden"]
+
+func weathers()
+    morning = engine.Weather(sun = engine.Vec(0.25, 0.17, 1), rays = engine.Vec(0.6, 0.7, -0.35))
+    morning.sunlight = engine.paint("#ffdcb4")
+    morning.top = engine.paint("#4f86cf")
+    morning.middle = engine.paint("#f3b6b9")
+    morning.horizon = engine.paint("#ffe3bd")
+    morning.shade = engine.paint("#7c82aa")
+
+    noon = engine.Weather(sun = engine.Vec(-0.3, 0.42, 1), rays = engine.Vec(-0.4, 0.9, -0.4))
+    noon.sunlight = engine.paint("#fff3d6")
+    noon.top = engine.paint("#1f72d2")
+    noon.middle = engine.paint("#7fc4f2")
+    noon.horizon = engine.paint("#dff3f4")
+    noon.shade = engine.paint("#7890ad")
+    noon.halo = 0.5
+
+    sunset = engine.Weather(sun = engine.Vec(-0.12, 0.12, 1), rays = engine.Vec(-0.8, 0.5, -0.35))
+    sunset.sunlight = engine.paint("#ffa562")
+    sunset.top = engine.paint("#33296b")
+    sunset.middle = engine.paint("#d9587a")
+    sunset.horizon = engine.paint("#ffa04f")
+    sunset.shade = engine.paint("#74618f")
+    sunset.halo = 0.9
+
+    night = engine.Weather(sun = engine.Vec(0.22, 0.3, 1), rays = engine.Vec(0.5, 0.8, -0.4))
+    night.sunlight = engine.paint("#8fb0ee")
+    night.top = engine.paint("#070b26")
+    night.middle = engine.paint("#1b2d66")
+    night.horizon = engine.paint("#3f6192")
+    night.shade = engine.paint("#465a94")
+    night.halo = 0.45
+    return [morning, noon, sunset, night]
+
+# ---------------------------------------------------------------- what we meet
+
+thing Flower
+    x = 0.0
+    y = 0.0
+    z = 0.0
+    kind = 0                            # its color
+    drunk = false
+
+# "rock", "gate" or "wasp"
+thing Danger
+    kind = ""
+    x = 0.0
+    y = 0.0
+    z = 0.0
+    turn = 0.0
+    gone = false
+
+# A tree, a bush, a lily... just to look at.
+thing Plant
+    mesh = engine.Mesh()
+    place = engine.Place()
+    reflected = false                   # close to the water
+
+# A petal or a feather in the air.
+thing Bit
+    at = engine.Vec()
+    speed = engine.Vec()
+    life = 1.0
+    mesh = engine.Mesh()
+
+thing Bird
+    x = 0.0                             # from the middle of the river
+    y = 4.0
+    z = 0.0
+    go_x = 0.0
+    go_y = 0.0
+    speed = 0.0
+    beat = 0.0                          # where the wings are
+    dash = 0.0                          # seconds left
+    safe = 0.0                          # seconds without danger, after a shock
+    hearts = 3
+    nectar = 100.0
+
+# ---------------------------------------------------------------- the river and its hills
+
+row_length = 4
+rows = 46
+banks = [0, 1.3, 3.2, 5.8, 9.5, 14, 20, 28, 38, 52, 78]                 # points, from the water to the hills
+
+# Always the same number for the same place, between 0 and 1.
+func chance(a, b)
+    v = sin(a * 12.9898 + b * 78.233) * 43758.5453
+    return v - floor(v)
+
+func river(z)                           # its middle
+    return sin(z * 0.011) * 16 + sin(z * 0.027 + 1) * 6
+func half_width(z)
+    return 10.5 + 1.5 * sin(z * 0.043)
+
+# The height of the ground at this distance from the water. `side` is -1 or 1.
+func hill(side, away, z)
+    steep = 0.55 + 0.45 * sin(z * 0.023 + side * 1.9) * cos(z * 0.009 + side)
+    bumps = sin(away * 0.42 + z * 0.19) + sin(z * 0.31 - away * 0.23 + side)
+    return 0.16 * away + min(away * away * 0.014 * steep, 30.0) + bumps * min(away * 0.06, 1.3)
+
+func new_ground()
+    m = engine.Mesh(radius = 1000000.0)
+    size = len(banks)
+    for i in 1 to (rows + 1) * size * 2
+        m.point(0, 0, 0)
+    for row in 0 to rows - 1
+        for side in 0 to 1
+            for k in 0 to size - 2
+                p = (row * 2 + side) * size + k
+                q = p + size * 2
+                if side == 0
+                    m.quad(p, p + 1, q + 1, q, engine.Vec())
+                else
+                    m.quad(p, q, q + 1, p + 1, engine.Vec())
+    return m
+
+# Moves the ground, so that it starts at this row.
+func shape_ground(m, first)
+    size = len(banks)
+    i = 0
+    for row in first to first + rows
+        for side in [-1, 1]
+            for k, away in banks
+                z = row * row_length + (chance(row, k * side) - 0.5) * 1.8 * min(k, 1)
+                far = away + (chance(k * side, row) - 0.5) * away * 0.22
+                m.x[i] = river(z) + side * (half_width(z) + far)
+                m.y[i] = hill(side, far, z) if k > 0 else -0.02
+                m.z[i] = z
+                i += 1
+    for i in 0 to len(m.a) - 1
+        a = m.a[i]
+        b = m.b[i]
+        c = m.c[i]
+        high = (m.y[a] + m.y[b] + m.y[c]) / 3
+        steep = (max(m.y[a], m.y[b], m.y[c]) - min(m.y[a], m.y[b], m.y[c])) / 7
+        row = first + i // (4 * (size - 1))
+        luck = chance(row, i % (4 * (size - 1)) + 0.5)
+        garden = garden_at(row * row_length)
+        color = grass[garden].mix(high_grass[garden], min(high / 18, 1.0))
+        if high < 0.35
+            color = sand
+        elif steep + luck * 0.3 > 1.15 or high + luck * 8 > 34
+            color = stone
+        k = 0.88 + luck * 0.24
+        m.red[i] = color.x * k
+        m.green[i] = color.y * k
+        m.blue[i] = color.z * k
+
+# The water is a sheet of glass over the reflections.
+func new_water()
+    m = engine.Mesh(radius = 1000000.0, glow = 1.0, thin = true)
+    m.texture = view.texture(64, ripples())
+    for row in 0 to rows
+        for k in 0 to 4
+            m.point(0, 0, 0)
+            m.u.add(0.0)
+            m.v.add(0.0)
+            m.opacity.add(0.42)
+    for row in 0 to rows - 1
+        for k in 0 to 3
+            p = row * 5 + k
+            m.quad(p, p + 5, p + 6, p + 1, engine.Vec())
+    return m
+func ripples()
+    l = []
+    step = 2 * pi / 64
+    for y in 0 to 63
+        for x in 0 to 63
+            wave = sin(y * step * 3 + 1.6 * sin(x * step) + sin(x * step * 2 + y * step)) + 0.6 * sin(y * step * 7 - 1.2 * sin(x * step * 3))
+            l.add(1 + 0.22 * wave + (0.7 if wave > 1.42 else 0.0))
+    return l
+func shape_water(m, first, color)
+    for row in 0 to rows
+        z = (first + row) * row_length
+        wide = half_width(z)
+        for k in 0 to 4
+            i = row * 5 + k
+            m.x[i] = river(z) + (k / 2 - 1) * wide
+            m.z[i] = z
+            m.u[i] = m.x[i] * 5 + 4000
+            m.v[i] = z * 9 + turn * 0.16
+    for i in 0 to len(m.a) - 1
+        m.red[i] = color.x
+        m.green[i] = color.y
+        m.blue[i] = color.z
+
+# ---------------------------------------------------------------- building the way, far in front
+
+garden_length = 600
+
+func garden_at(z)
+    return max(floor(z), 0) // garden_length % 4
+
+func plant(row)
+    z = row * row_length + 0.0
+    garden = garden_at(z)
+    for side in [-1, 1]
+        for i in 1 to 2
+            away = 2.5 + random() ** 1.6 * 36
+            if random() < 0.72
+                at = engine.place(river(z) + side * (half_width(z) + away), hill(side, away, z) - 0.1, z + random() * 3)
+                size = 0.85 + random() * 0.8 + away * 0.015
+                mesh = pick(woods[garden]) if away > 5 else pick(bushes[garden])
+                plants.add(Plant(mesh, at.turn_y(random() * 6).grow(size, size, size), away < 16))
+        if random() < 0.35
+            size = 0.5 + random() * 0.9
+            x = river(z) + side * (half_width(z) - 0.8 - random() * 2)
+            plants.add(Plant(lily, engine.place(x, 0.06, z).turn_y(random() * 6).grow(size, 1, size)))
+            if random() < 0.5
+                plants.add(Plant(pick(lotus), engine.place(x, 0.1, z).grow(size * 0.5, size * 0.5, size * 0.5), true))
+
+# A few flowers in a row that draw a path, then a danger.
+func build_path()
+    global path_x, path_y, path_z
+    level = path_z / garden_length
+    step = 6.5 + min(level, 8.0) * 0.55
+    goal_x = random() * 13 - 6.5
+    goal_y = 1.8 + random() * 9
+    kind = random(0, 4)
+    count = random(5, 8)
+    way = pick([-1, 1])
+    start_x = path_x
+    start_y = path_y
+    for i in 1 to count
+        t = i / count
+        path_x = start_x + (goal_x - start_x) * t
+        path_y = start_y + (goal_y - start_y) * t
+        if kind == 1
+            path_x += sin(t * 2 * pi) * 2.6 * way
+        if kind == 2
+            path_y += sin(t * pi) * 2.8
+        path_x = max(min(path_x, 7.0), -7.0)
+        path_y = max(min(path_y, 11.5), 1.6)
+        path_z += step
+        flowers.add(Flower(path_x + river(path_z), path_y, path_z, (kind + i // 4) % len(blossoms)))
+        # rocks beside the path
+        if level > 0.3 and i % 3 == 0 and random() < 0.3 + level * 0.06
+            x = path_x - 6.2 if path_x > 0 else path_x + 6.2
+            dangers.add(Danger("rock", x + river(path_z), 0.0, path_z, random() * 6))
+        # and later in the day, wasps on it
+        elif random() < min(level - 1, 6.0) * 0.035
+            dangers.add(Danger("wasp", path_x + river(path_z), path_y, path_z + step / 2, random() * 6))
+    path_z += step * 1.6
+    if level < 0.15
+        return
+    # and something in the middle
+    luck = random()
+    if luck < 0.3
+        dangers.add(Danger("rock", path_x + river(path_z), 0.0, path_z, random() * 6))
+    elif luck < 0.55 and level > 0.5
+        dangers.add(Danger("gate", river(path_z), max(path_y + 1.0, 4.2), path_z))
+    else
+        for i in 0 to min(random(0, 1 + floor(level / 1.5)), 3)
+            dangers.add(Danger("wasp", path_x + (i % 2 * 2 - 1) * i * 1.4 + river(path_z), path_y + i % 2, path_z + i * 5, random() * 6))
+    path_z += step * 1.6
+
+# ---------------------------------------------------------------- the game
+
+func new_game()
+    global bird, flowers, dangers, plants, bits, path_x, path_y, path_z, planted, score, chain, garden
+    bird = Bird(speed = 15.0)
+    flowers = [Flower(river(9) + 0.3, 4.0, 9.0, 1)]
+    dangers = []
+    plants = []
+    bits = []
+    path_x = 0.0
+    path_y = 4.0
+    path_z = 24.0
+    planted = -3
+    score = 0
+    chain = 0
+    garden = 0
+    grow_world()
+
+# Adds what comes in front, forgets what is behind.
+func grow_world()
+    global planted, plants, flowers, dangers, bits
+    while planted * row_length < bird.z + (rows - 3) * row_length
+        planted += 1
+        plant(planted)
+    while path_z < bird.z + 170
+        build_path()
+    back = bird.z - 14
+    plants = [p for p in plants if p.place.z > back]
+    flowers = [f for f in flowers if f.z > back]
+    dangers = [d for d in dangers if d.z > back and not d.gone]
+    bits = [b for b in bits if b.life > 0]
+
+func burst(at, mesh, count, power)
+    for i in 1 to count
+        v = engine.Vec(random() - 0.5, random() - 0.3, random() - 0.4).unit().times(power * (0.5 + random()))
+        v.z += bird.speed * 0.75
+        bits.add(Bit(at, v, 0.6 + random() * 0.5, mesh))
+
+func say(words)
+    global banner, banner_time
+    banner = words
+    banner_time = 2.6
+
+func hurt()
+    global shake, flash, chain, state, best, turn
+    if bird.safe > 0 or bird.dash > 0
+        return
+    bird.hearts -= 1
+    bird.safe = 2.2
+    chain = 0
+    shake = 1.0
+    flash = 1.0
+    burst(place_of_bird(), feather, 14, 7.0)
+    game.beep(150, 0.25)
+    if bird.hearts == 0
+        state = "over"
+        turn = 0
+        best = max(best, score)
+        game.beep(98, 0.6)
+
+func place_of_bird()
+    return engine.Vec(bird.x + river(bird.z), bird.y, bird.z)
+
+func fly()
+    level = bird.z / garden_length
+    side = 0
+    if game.key("right") or game.key("d")
+        side += 1
+    if game.key("left") or game.key("a")
+        side -= 1
+    climb = 0
+    if game.key("up") or game.key("w")
+        climb += 1
+    if game.key("down") or game.key("s")
+        climb -= 1
+    agile = 10.5 + level * 0.5
+    bird.go_x += (side * agile - bird.go_x) * 0.14
+    bird.go_y += (climb * agile * 0.85 - bird.go_y) * 0.14
+    if game.pressed("space") and bird.dash <= 0 and bird.nectar > 15
+        bird.dash = 0.65
+        bird.nectar -= 12
+        game.beep(330, 0.08)
+    wanted = min(15 + level * 2, 40.0) + (16 if bird.dash > 0 else 0)
+    bird.speed += (wanted - bird.speed) * 0.08
+    bird.x += bird.go_x / 60
+    bird.y += bird.go_y / 60
+    bird.z += bird.speed / 60
+    if abs(bird.x) > 8
+        bird.x = 8.0 if bird.x > 0 else -8.0
+        bird.go_x = 0.0
+    if bird.y < 0.7 or bird.y > 13
+        bird.y = 0.7 if bird.y < 7 else 13.0
+        bird.go_y = 0.0
+    bird.dash = max(bird.dash - 1 / 60, 0.0)
+    bird.safe = max(bird.safe - 1 / 60, 0.0)
+    bird.nectar -= (4.5 + min(level, 12.0) * 0.55) / 60
+    if bird.nectar <= 0
+        bird.nectar = 45.0
+        bird.safe = 0.0
+        bird.dash = 0.0
+        say("Too hungry!")
+        hurt()
+
+# After the last heart.
+func fall()
+    bird.speed *= 0.97
+    bird.z += bird.speed / 60
+    if bird.y > -1
+        bird.go_y -= 0.25
+        bird.y += bird.go_y / 60
+        if bird.y <= 0
+            burst(place_of_bird(), petals[4], 30, 6.0)
+            game.beep(120, 0.2)
+            bird.y = -5.0
+
+func meet()
+    global score, chain, garden
+    me = place_of_bird()
+    for f in flowers
+        if f.drunk
+            f.y *= 0.9
+            continue
+        if abs(f.z - me.z) < 1.4 and (f.x - me.x) ** 2 + (f.y - me.y) ** 2 < 1.9 ** 2
+            f.drunk = true
+            chain += 1
+            score += 10 * bonus()
+            bird.nectar = min(bird.nectar + 5, 100.0)
+            burst(engine.Vec(f.x, f.y, f.z), petals[f.kind], 9, 5.0)
+            game.beep(notes[min(chain - 1, len(notes) - 1)], 0.09)
+        elif f.z < me.z - 1.5
+            f.drunk = true
+            chain = 0
+    for d in dangers
+        if d.kind == "wasp"
+            d.turn += 0.05
+            d.z -= (2 + min(bird.z / garden_length, 8.0) * 0.8) / 60
+            d.x += sin(d.turn) * 0.045
+            d.y = max(d.y + cos(d.turn * 1.7) * 0.03, 0.8)
+        close = d.z - me.z
+        if d.kind == "wasp" and abs(close) < 1.3 and (d.x - me.x) ** 2 + (d.y - me.y) ** 2 < 1.25 ** 2
+            if bird.dash > 0
+                d.gone = true
+                score += 50 * bonus()
+                burst(engine.Vec(d.x, d.y, d.z), petals[1], 16, 8.0)
+                game.beep(220, 0.12)
+            else
+                hurt()
+        if d.kind == "rock" and abs(close) < 1.8 and abs(d.x - me.x) < 2.0
+            hurt()
+        if d.kind == "gate" and abs(close) < 0.9 and me.y > d.y - 2.6 and me.y < d.y + 0.9
+            hurt()
+    now = floor(bird.z) // garden_length
+    if now > garden
+        garden = now
+        score += 200
+        bird.hearts = min(bird.hearts + 1, 3)
+        say(names[now % 4])
+        for note in [523, 659, 784]
+            game.beep(note, 0.3)
+
+func bonus()
+    return min(1 + chain // 6, 5)
+
+# ---------------------------------------------------------------- the camera and the time of the day
+
+func move_camera()
+    if state == "title"
+        bird.y = 4 + sin(turn * 0.04) * 0.15
+        bird.x = 0.0
+        angle = 2.7 + sin(turn * 0.004) * 0.8
+        me = place_of_bird()
+        eye = engine.Vec(me.x + sin(angle) * 5.8, 5.2 + sin(turn * 0.006), me.z + 1 + cos(angle) * 5.8)
+        view.zoom = 1.0
+        view.look(eye, engine.Vec(me.x + 0.3, 4.5, me.z + 1))
+        time_of_day = turn / 420
+    else
+        time_of_day = bird.z / garden_length
+        me = place_of_bird()
+        back = me.z - 6.2
+        high = max(bird.y, 0.7) * 0.86                                  # never under the water
+        eye = engine.Vec(river(back) + bird.x * 0.8, high + 2.0, back)
+        eye.x += sin(turn * 1.9) * shake * 0.35
+        eye.y += cos(turn * 2.3) * shake * 0.35
+        front = me.z + 13
+        view.zoom += ((0.8 if bird.dash > 0 else 1.0) - view.zoom) * 0.1
+        view.look(eye, engine.Vec(river(front) + bird.x * 0.75, high + 0.5, front), bird.go_x * -0.012)
+    today = floor(time_of_day)
+    view.weather = days[today % 4].mix(days[(today + 1) % 4], min(max((time_of_day - today - 0.8) * 5, 0.0), 1.0))
+
+# ---------------------------------------------------------------- drawing
+
+func draw_bird(at, lean, climb, alive)
+    roll = 0 - lean * 0.06
+    if bird.dash > 0
+        roll += (0.65 - bird.dash) / 0.65 * 2 * pi
+    pitch = 0.32 - climb * 0.035
+    if state == "title"
+        pitch = 0.75
+    if not alive
+        roll += turn * 0.2
+        pitch = -0.6
+    body = engine.place(at.x, at.y, at.z).turn_y(lean * 0.035).turn_z(roll).turn_x(0 - pitch)
+    body = body.grow(1.15, 1.15, 1.15)
+    view.draw(bird_body, body)
+    view.draw(bird_tail, body.move(0, 0.02, -0.55).turn_x(0.25 + sin(bird.beat * 0.25) * 0.08))
+    if view.mirror
+        draw_wings(body, bird.beat, 1.0)
+        return
+    # the wings go faster than the eye: their last places stay a little, like in a photo
+    for old in 1 to 3
+        draw_wings(body, bird.beat - old * 0.42, 0.42 - old * 0.1)
+    draw_wings(body, bird.beat, 1.0)
+
+func draw_wings(body, beat, opacity)
+    up = sin(beat) * 0.85 + 0.12
+    fold = sin(beat - 0.9) * 0.45                                       # the tip follows a little later
+    twist = cos(beat) * 0.45
+    for side in [-1, 1]
+        arm = body.move(side * 0.14, 0.16, 0.2).grow(side, 1, 1).turn_y(0.12).turn_z(up).turn_x(twist - 0.35)
+        view.draw(bird_arm, arm, opacity)
+        view.draw(bird_hand, arm.move(0.42, 0.02, 0).turn_z(fold), opacity)
+
+func draw_danger(d)
+    if d.kind == "rock"
+        view.draw(rock, engine.place(d.x, 0, d.z).turn_y(d.turn))
+    elif d.kind == "gate"
+        view.draw(gate, engine.place(d.x, d.y, d.z))
+    else
+        at = engine.place(d.x, d.y, d.z).turn_y(pi + sin(d.turn) * 0.3).grow(1.15, 1.15, 1.15)
+        view.draw(wasp, at)
+        for side in [-1, 1]
+            wing = at.move(side * 0.1, 0.26, 0.1).grow(side, 1, 1).turn_y(0.5).turn_z(0.45 + sin(turn * 1.3) * 0.55)
+            view.draw(wasp_wing, wing, 0.6)
+
+func draw_flower(f)
+    f_place = engine.place(f.x, f.y, f.z)
+    view.draw(stem, engine.place(f.x, 0, f.z).grow(1, f.y, 1))
+    if f.drunk
+        view.draw(bud, f_place)         # it goes down in the water
+    else
+        view.draw(blossoms[f.kind], f_place.turn_x(-1.2 + sin(turn * 0.05 + f.z) * 0.12).turn_y(turn * 0.01 + f.z).grow(1.25, 1.25, 1.25))
+
+# Twice: what is under the water is the same world, upside down.
+func draw_world(sharp)
+    for f in flowers
+        draw_flower(f)
+    for d in dangers
+        draw_danger(d)
+    for g in 1 to 2
+        z = (floor(bird.z) // garden_length + g) * garden_length
+        view.draw(garland, engine.place(river(z), -0.5, z))
+    if state != "over" or bird.y > 0
+        if bird.safe == 0 or turn % 8 < 5 or state == "over"
+            draw_bird(place_of_bird(), bird.go_x, bird.go_y, state != "over")
+    view.draw(ground, engine.Place())
+    for p in plants
+        if sharp or p.reflected
+            view.draw(p.mesh, p.place)
+
+# What is so far that it never comes closer.
+func draw_horizon()
+    w = view.weather
+    start = w.fog_start
+    end = w.fog_end
+    w.fog_start = 100.0
+    w.fog_end = 900.0
+    x = view.eye.x * 0.92
+    view.draw(far_mountains, engine.place(x + 60, 0, bird.z + 480).grow(1.3, 1.5, 1))
+    view.draw(mountains, engine.place(x, 0, bird.z + 330))
+    for i, c in clouds
+        c.glow = 0.7 - night_power() * 0.55
+        drift = (i * 137 + turn * 0.03) % 640 - 320
+        view.draw(c, engine.place(x + drift, 84 + i * 41 % 60, bird.z + 300 + i * 53 % 160))
+    w.fog_start = start
+    w.fog_end = end
+
+func draw_lights()
+    dark = night_power()
+    # stars
+    if dark > 0
+        for i in 0 to 110
+            at = engine.Vec(chance(i, 1) * 900 - 450, 30 + chance(i, 2) * 330, 420)
+            view.shine(view.eye.plus(at), 1.1 + chance(i, 3), models.white, dark * (0.5 + 0.4 * sin(turn * 0.06 + i * 2)))
+    # the golden dust of the flowers, or fireflies
+    glow = dust.mix(firefly, dark)
+    for i in 0 to 34
+        z = floor(bird.z / 60) * 60 + chance(i, 5) * 60
+        if z < bird.z - 5
+            z += 60
+        at = engine.Vec(river(z) + chance(i, 6) * 30 - 15 + sin(turn * 0.02 + i), 0.6 + chance(i, 7) * 9 + sin(turn * 0.031 + i * 2) * 0.6, z)
+        view.shine(at, 0.07 + dark * 0.12, glow, 0.8)
+    for f in flowers
+        if not f.drunk
+            view.shine(engine.Vec(f.x, f.y, f.z - 0.3), 1.4, hearts[f.kind], 0.12 + dark * 0.4)
+    for b in bits
+        view.shine(b.at, 0.16, dust, 0.5 * min(b.life * 2, 1.0))
+    if bird.dash > 0
+        me = place_of_bird()
+        for i in 0 to 9
+            view.shine(engine.Vec(me.x + sin(i * 2.4 + turn) * 0.7, me.y + cos(i * 2.4 + turn) * 0.7, me.z - i * 0.35), 0.35, engine.paint("#7dfff0"), 0.55 - i * 0.05)
+
+func night_power()                      # 0 during the day, 1 in the moon garden
+    return min(max(1 - view.weather.top.length() / 110, 0.0) * 1.7, 1.0)
+
+func draw_scene()
+    global ground_row
+    view.start()
+    first = floor(bird.z - 12) // row_length
+    if first != ground_row
+        ground_row = first
+        shape_ground(ground, first)
+    view.mirror = true
+    draw_world(false)
+    draw_horizon()
+    view.mirror = false
+    draw_world(true)
+    draw_horizon()
+    for b in bits
+        if b.at.z > bird.z - 3          # not in front of our eyes
+            view.draw(b.mesh, engine.place(b.at.x, b.at.y, b.at.z).turn_x(b.life * 9).turn_z(b.life * 7))
+    w = view.weather
+    shape_water(water, first, w.middle.mix(w.shade, 0.55).mix(engine.paint("#1f9aa0"), 0.35))
+    view.draw(water, engine.Place())
+    me = place_of_bird()
+    if state != "over"
+        size = 0.9 + me.y * 0.05
+        view.draw(shadow, engine.place(me.x, 0.05, me.z).grow(size, 1, size * 1.3))
+    draw_lights()
+    game.picture(view.picture(), view.width, view.height)
+
+# ---------------------------------------------------------------- words on the screen
+
+func label(words, x, y, color, size)
+    away = 1 + size * 0.04
+    game.text(words, x + away, y + away, "#0a122ab0", size)
+    game.text(words, x, y, color, size)
+func center(words, y, size, color)
+    label(words, width / 2 - game.text_width(words, size) / 2, y, color, size)
+func at_right(words, y, size, color)
+    label(words, width - 24 - game.text_width(words, size), y, color, size)
+
+func draw_heart(x, y, full)
+    color = "#ff4d6d" if full else "#4a4560"
+    game.circle(x - 6, y, 7.5, color)
+    game.circle(x + 6, y, 7.5, color)
+    for i in 0 to 12
+        game.rect(x - 12.5 + i, y + 3 + i, 25 - i * 2, 1, color)
+
+func draw_numbers()
+    for i in 0 to 2
+        draw_heart(36 + i * 34, 32, i < bird.hearts)
+    game.rect(22, 56, 204, 16, "#0a122a80")
+    low = bird.nectar < 25 and turn % 20 < 10
+    game.rect(24, 58, 2 * max(bird.nectar, 0.0), 12, "#ff4d6d" if low else "#ffc93c")
+    game.rect(24, 58, 2 * max(bird.nectar, 0.0), 4, "#ffffff60")
+    label("nectar", 234, 53, "white", 16)
+    at_right("{score}", 18, 40, "white")
+    if bonus() > 1
+        at_right("x{bonus()}", 64, 26, "#ffe27a")
+    # how much of this garden is behind us
+    part = bird.z / garden_length % 1
+    game.line(width / 2 - 110, 26, width / 2 + 110, 26, "#ffffff50", 4)
+    game.line(width / 2 - 110, 26, width / 2 - 110 + 220 * part, 26, "white", 4)
+    game.circle(width / 2 - 110 + 220 * part, 26, 7, "#00d9a6")
+    if banner_time > 0
+        center(banner, 150 - 20 * (1 - min(banner_time, 1.0)), 52, "white")
+
+func draw_words()
+    if state == "title"
+        center("Nectar", 44, 120, "white")
+        center("Follow the flowers, avoid the rest", 188, 24, "white")
+        center("arrows: fly      space: dash      enter: pause", 530, 20, "white")
+        if turn % 60 < 42
+            center("Press space to start", 480, 30, "#ffe27a")
+    else
+        draw_numbers()
+    if paused
+        center("Pause", 250, 70, "white")
+    if state == "over" and turn > 40
+        game.rect(width / 2 - 230, 170, 460, 250, "#0a122ab0")
+        center("The bird is tired", 195, 40, "#ffb3c1")
+        center("{score}", 250, 66, "white")
+        center("best {best}    {floor(bird.z)} meters", 335, 22, "#ffffffc0")
+        if turn % 60 < 42
+            center("Press space to fly again", 375, 24, "#ffe27a")
+
+# ---------------------------------------------------------------- everything starts here
+
+width = 960
+height = 600
+game.open("Nectar", width, height)
+sizes = [[960, 600], [640, 400], [480, 300]]                            # for fast and slow computers
+quality = 0
+view = engine.view(sizes[0][0], sizes[0][1])
+
+sand = engine.paint("#e6d3a0")
+stone = engine.paint("#8f8b96")
+grass = [engine.paint(c) for c in ["#8fce62", "#6fc04f", "#c9a24a", "#3f8f78"]]
+high_grass = [engine.paint(c) for c in ["#4f9f5a", "#3b8a4a", "#a8613c", "#2c6476"]]
+dust = engine.paint("#ffdf8a")
+firefly = engine.paint("#c8ff7a")
+
+bird_body = models.bird_body()
+bird_tail = models.bird_tail()
+bird_arm = models.bird_arm()
+bird_hand = models.bird_hand()
+feather = models.petal(engine.paint("#2fe0b0"))
+wasp = models.wasp()
+wasp_wing = models.wasp_wing()
+rock = models.pillar()
+gate = models.gate()
+stem = models.stem()
+bud = models.bud()
+lily = models.lily()
+shadow = engine.shadow(16, 0.4)
+
+flower_colors = [engine.paint(c) for c in ["#ff4f81", "#ff9f1c", "#b15cff", "#ff5d5d", "#4cc9f0"]]
+hearts = [engine.paint(c) for c in ["#ffd166", "#fff3b0", "#ffd166", "#ffe27a", "#fff3b0"]]
+blossoms = [models.blossom(c, hearts[i]) for i, c in flower_colors]
+petals = [models.petal(c) for c in flower_colors]
+lotus = [blossoms[0], models.blossom(models.white, dust)]
+garland = models.garland(flower_colors)
+
+func forest(round_ones, pines)
+    return [models.tree(engine.paint(c)) for c in round_ones] + [models.pine(engine.paint(c)) for c in pines]
+woods = [
+    forest(["#ff9ec4", "#ffc2d8", "#7cc65b"], ["#3f9b5f"]),
+    forest(["#5fb84a", "#7cc65b"], ["#2f8f5b", "#3aa564"]),
+    forest(["#ff8a3d", "#f25c3b", "#ffc23d"], ["#5f7d3a"]),
+    forest(["#2f8f86", "#3d6fa8"], ["#23706f", "#2a5b80"])
+]
+bushes = [[models.bush(engine.paint(c)), models.rock(stone)] for c in ["#7cc65b", "#4fae4a", "#e08a3a", "#2f8f86"]]
+bushes[3].add(models.mushroom())
+bushes[3].add(models.mushroom())
+
+far_mountains = models.mountains(engine.paint("#7a86b8"), models.white, 2.0)
+mountains = models.mountains(engine.paint("#5d7f96"), engine.paint("#dfe8f2"), 0.4)
+clouds = [models.cloud() for i in 1 to 9]
+notes = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760]
+
+days = weathers()
+state = "title"                         # then "play" and "over"
+paused = false
+turn = 0
+score = 0
+best = 0
+chain = 0                               # flowers without missing one
+garden = 0
+bird = Bird()
+flowers = []
+dangers = []
+plants = []
+bits = []
+path_x = 0.0                            # where the flowers and the dangers go up to
+path_y = 0.0
+path_z = 0.0
+planted = 0                             # the last row with trees
+banner = ""
+banner_time = 0.0
+shake = 0.0
+flash = 0.0
+new_game()
+ground = new_ground()
+ground_row = -1000                      # where it starts
+water = new_water()
+slow = 0
+
+while game.running()
+    now = time()
+    turn += 1
+    go = game.pressed("space") or game.pressed("enter")
+    if not paused
+        bird.beat += 1.05 if bird.dash > 0 else 0.82
+
+    move_camera()
+
+    if state == "title" and go
+        state = "play"
+        turn = 0
+        bird.y = 4.0
+        say(names[0])
+    elif state == "play"
+        if game.pressed("enter") and turn > 5
+            paused = not paused
+        if not paused
+            fly()
+            meet()
+            grow_world()
+    elif state == "over"
+        fall()
+        grow_world()
+        if go and turn > 60
+            new_game()
+            state = "play"
+            turn = 0
+            say(names[0])
+
+    shake = max(shake - 0.03, 0.0)
+    flash = max(flash - 0.05, 0.0)
+    if not paused
+        banner_time = max(banner_time - 1 / 60, 0.0)
+        for b in bits
+            b.at = b.at.plus(b.speed.times(1 / 60))
+            b.speed = engine.Vec(b.speed.x * 0.97, b.speed.y - 0.12, b.speed.z * 0.97)
+            b.life -= 1 / 60
+
+    draw_scene()
+    if flash > 0
+        game.rect(0, 0, width, height, ["#ff2f4d10", "#ff2f4d30", "#ff2f4d50", "#ff2f4d70"][floor(flash * 3)])
+    draw_words()
+
+    # Too slow for 60 pictures per second? Use fewer points.
+    slow = slow + 1 if time() - now > 0.0155 else max(slow - 2, 0)
+    if slow > 90 and quality < 2
+        quality += 1
+        view.resize(sizes[quality][0], sizes[quality][1])
+        slow = 0

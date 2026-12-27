@@ -101,3 +101,9 @@ fn examples_of_the_docs_work() {
     }
     assert!(n > 8);
 }
+
+#[test]
+fn the_3d_game_starts() {
+    let (_, err, code) = coli(&["run", "examples/nectar/nectar.coli"], None);
+    assert!(code == Some(0) && err.is_empty(), "{code:?} {err}");
+}

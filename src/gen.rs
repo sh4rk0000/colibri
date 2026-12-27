@@ -89,8 +89,8 @@ fn is_text(t: &Ty) -> u8 {
     (*t == Ty::Text) as u8
 }
 
-/// `runtime` goes in front.
-pub fn generate(c: &Checker, files: &[String], runtime: &str) -> String {
+/// Gives what goes in front (the runtime, the same for many programs) and the program itself.
+pub fn generate(c: &Checker, files: &[String], runtime: &str) -> (String, String) {
     let mut g = Gen {
         c,
         out: String::new(),
@@ -135,10 +135,11 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str) -> String {
     let names: Vec<String> = files.iter().zip(included).map(name).collect();
     let _ = writeln!(head, "static const char *const all_files[] = {{{}}};", names.join(", "));
     let threads = if g.loops > 0 { "#define THREADS 1\n" } else { "" };
-    format!(
-        "{threads}{runtime}{head}{}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
+    let program = format!(
+        "{head}{}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
         g.text_defs, g.desc_defs, g.workers, g.out
-    )
+    );
+    (format!("{threads}{runtime}"), program)
 }
 
 impl Gen<'_> {

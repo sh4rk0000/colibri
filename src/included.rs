@@ -19,7 +19,7 @@ pub fn find(path: &Path) -> Option<&'static Included> {
     ALL.iter().find(|m| Path::new(m.name) == path)
 }
 
-/// t: text, i: whole number, d: decimal, b: true or false, T: list of texts, a: anything, ' ': nothing
+/// t: text, i: whole number, d: decimal, b: true or false, T: list of texts, I: list of whole numbers, a: anything, ' ': nothing
 pub struct Native {
     name: &'static str,
     pub takes: &'static str,
@@ -64,6 +64,7 @@ const NATIVES: &[Native] = &[
     n("_game_close", "", ' '),
     n("_game_clear", "t", ' '),
     n("_game_rect", "ddddt", ' '),
+    n("_game_pixels", "Iii", ' '),
     n("_game_circle", "dddt", ' '),
     n("_game_line", "ddddtd", ' '),
     n("_game_text", "tddtd", ' '),

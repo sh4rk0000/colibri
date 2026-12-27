@@ -453,7 +453,7 @@ c.close()
 
 | | |
 |---|---|
-| `c.send(text)` `c.read()` | un message |
+| `c.send(text)` `c.read()` | un message. Un texte de plusieurs lignes arrive en plusieurs messages : pour le garder entier, envoie-le en JSON |
 | `c.write(text)` `c.read_some()` | exactement ces lettres, pour d'autres protocoles |
 | `c.read(0.5)` `server.next(0.5)` | attendre une demi-seconde au plus : ensuite le texte, ou `news`, vaut `""` |
 | `c.open` `c.host` `c.name` | toujours là ? son adresse, et un nom que tu choisis |

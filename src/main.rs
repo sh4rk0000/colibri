@@ -470,7 +470,8 @@ fn build(opts: &[String]) {
 }
 
 fn start() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = std::env::args_os().skip(1).map(|a| a.into_string());
+    let args: Vec<String> = args.map(|a| a.unwrap_or_else(|a| stop(&format!("Error: {} is not written in UTF-8", a.to_string_lossy())))).collect();
     let after = args.get(1..).unwrap_or_default();
     let file = |cmd| program(after.first().map(|s| s.as_str()), cmd);
     match args.first().map(|s| s.as_str()) {

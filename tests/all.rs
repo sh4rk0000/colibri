@@ -220,3 +220,18 @@ fn the_3d_game_starts() {
     let (_, err, code) = coli(&["run", "examples/nectar/nectar.coli"], None);
     assert!(code == Some(0) && err.is_empty(), "{code:?} {err}");
 }
+
+/// A picture of a few bytes that asks for 1 GB.
+#[test]
+fn huge_pictures_are_refused() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x40\0\0\0\x40\0\x01\0\0\0\0\0\0\0\0".to_vec();
+    let jpeg = b"\xff\xd8\xff\xc0\0\x0b\x08\x40\0\x40\0\x01\x01\x11\0\xff\xd9".to_vec();
+    for (name, bytes) in [("huge.png", png), ("huge.jpg", jpeg)] {
+        std::fs::write(dir.join(name), [bytes, vec![0; 40000]].concat()).unwrap();
+        let program = format!("import game\ngame.open(\"a\", 9, 9)\nprint(game.image_width(\"{}\"))\n", dir.join(name).to_str().unwrap().replace('\\', "/"));
+        std::fs::write(dir.join("huge.coli"), program).unwrap();
+        let (_, err, code) = coli(&["run", dir.join("huge.coli").to_str().unwrap()], None);
+        assert!(code == Some(1) && err.contains("it is too big: 64 million points at most"), "{name}: {err}");
+    }
+}

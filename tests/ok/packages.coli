@@ -27,6 +27,8 @@ catch why
 chart.bars({"Zoe": 12, "Maxime": 7, "Li": 0}, size = 10)
 chart.bars({"x": 0.5}, 4)
 print(chart.line([1, 5, 2, 8, 3]), chart.line([2, 2]))
+for hard in [[["Zoe; Max; Li", "3"], ["x", ""]], [["say \"hi\"", "1\n2"], ["a\tb\tc"], [""], [" "]], [["", ""], [""]]]
+    print(csv.read(csv.write_text(hard)) == hard, csv.read(csv.write_text(hard, ";")) == hard)
 
 print(dates.show("2026-12-27"), dates.show("2024-02-29", "fr"))
 print(dates.between("2026-12-27", "2027-07-14"), dates.add("2026-12-27", 199), dates.add("2024-03-01", -1), dates.add_months("2026-01-31", 1), dates.add_months("2026-01-31", -2))

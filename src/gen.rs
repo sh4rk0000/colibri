@@ -192,7 +192,7 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str) -> (String, String
         g.function(i, 0);
     }
     let included = c.program().included.clone();
-    let name = |(f, inside): (&String, bool)| if inside { "NULL".into() } else { format!("{:?}", f.replace('\\', "/")) };
+    let name = |(f, inside): (&String, bool)| if inside { "NULL".into() } else { c_text(&f.replace('\\', "/")) };
     let names: Vec<String> = files.iter().zip(included).map(name).collect();
     let _ = writeln!(head, "static const char *const all_files[] = {{{}}};", names.join(", "));
     let threads = if g.loops > 0 { "#define THREADS 1\n" } else { "" };
@@ -2189,7 +2189,8 @@ impl Still<'_> {
             (Kind::SelfRef, Kind::SelfRef) => true,
             (Kind::Field(o, x), Kind::Field(p, y)) => x == y && self.same(o, p),
             (Kind::Index(l, x), Kind::Index(m, y)) => {
-                let place = |e: &Expr| around(e).map(|(x, add)| (x.and_then(|x| self.vars.get(&x)), add));
+                // `pi` has a name, but it is not a variable
+                let place = |e: &Expr| around(e).map(|(x, add)| (x.map(|x| self.vars.get(&x)), add));
                 self.same(l, m) && place(x).is_some() && place(x) == place(y)
             }
             _ => false,

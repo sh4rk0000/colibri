@@ -52,8 +52,9 @@ async function ask(path, keep) {
       throw new Problem(say(t("GitHub only answers a few questions per minute. It will answer again at {time}."), { time: new Date(until + 1000).toLocaleTimeString(language) }));
     }
     if (r.status === 404) return { data: null };
-    if (!r.ok) throw new Problem(say(t("GitHub has a problem ({number}). Try again later."), { number: r.status }));
-    const data = keep(await r.json().catch(() => null));
+    const answer = r.ok && await r.json().catch(() => null);
+    if (!answer) throw new Problem(say(t("GitHub has a problem ({number}). Try again later."), { number: r.status }));
+    const data = keep(answer);
     kept.put(path, data);
     return { data };
   } catch (e) {
@@ -167,10 +168,10 @@ async function list() {
 // ---------------------------------------------------------------- the page of a package
 
 function functions(name, o) {
-  const one = (before, f) => [el("dt", null, before, el("b", null, f.name), f.takes), el("dd", null, f.note)];
+  const one = (before, f) => [el("dt", null, before, el("b", null, f.name), f.takes), el("dd", null, ...prose(f.note))];
   const thing = x => [
     el("dt", null, `${name}.`, el("b", null, x.name), "(...)"),
-    el("dd", null, x.note, x.fields.join("").trim() && el("pre", null, paint(x.fields.join("\n").trim())), x.funcs.length ? el("dl", null, ...x.funcs.flatMap(f => one(".", f))) : null),
+    el("dd", null, ...prose(x.note), x.fields.join("").trim() && el("pre", null, paint(x.fields.join("\n").trim())), x.funcs.length ? el("dl", null, ...x.funcs.flatMap(f => one(".", f))) : null),
   ];
   const told = o.funcs.filter(f => f.note), rest = o.funcs.filter(f => !f.note);
   if (!told.length && !rest.length && !o.things.length) return null;

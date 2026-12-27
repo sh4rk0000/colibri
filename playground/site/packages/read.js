@@ -80,6 +80,17 @@ function paint(text) {
   return all;
 }
 
+/** A comment: its lines follow each other, except those that are moved to the right. */
+function prose(text) {
+  return text.replace(/\n(?=\S)/g, " ").split(/`([^`\n]+)`/).map((x, i) => i % 2 ? el("code", null, x) : x);
+}
+/** Without the empty lines around it, and the spaces that all the lines have in front. */
+function flat(text) {
+  const lines = text.replace(/^\s*\n/, "").trimEnd().split("\n");
+  const most = Math.min(...lines.filter(l => l.trim()).map(l => l.search(/\S/)));
+  return lines.map(l => l.slice(most)).join("\n");
+}
+
 /** What is in a program: the comment at the top, its functions and things with the comments above
  *  them, and the other files that it uses. */
 function outline(text) {
@@ -90,7 +101,7 @@ function outline(text) {
     const from = at, first = line.search(/\S/), k = kind[from + Math.max(first, 0)];
     at += line.length + 1;
     if (first >= 0 && k === "#") { notes.push(note(line)); continue; }
-    if (start) { out.about = notes[0] || ""; out.top = notes.slice(1).join("\n").trim(); start = false; if (first < 0) notes = []; }
+    if (start) { out.about = notes[0] || ""; out.top = flat(notes.slice(1).join("\n")); start = false; if (first < 0) notes = []; }
     if (first < 0) { notes = []; continue; }
     if (k !== "c") { notes = []; continue; } // inside a long text
     if (first === 0) thing = null;

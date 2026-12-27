@@ -235,3 +235,24 @@ fn huge_pictures_are_refused() {
         assert!(code == Some(1) && err.contains("it is too big: 64 million points at most"), "{name}: {err}");
     }
 }
+
+/// Each `elif` is inside the one before it, and the C compiler has a limit for that.
+#[test]
+fn a_very_long_elif() {
+    let dir = std::env::temp_dir().join(format!("colibri-elif-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let program = |tests: usize| {
+        let pad = |n: usize| "    ".repeat(n);
+        let mut t = String::from("x = 500\n");
+        t.extend((0..150).map(|i| format!("{}if x > {i}\n", pad(i)))); // in many blocks, that count too
+        t.extend((0..tests).map(|i| format!("{0}{1} x == {i}\n{0}    print(\"found {i}\")\n", pad(150), if i == 0 { "if" } else { "elif" })));
+        let f = dir.join(format!("a{tests}.coli"));
+        std::fs::write(&f, t).unwrap();
+        coli(&["run", f.to_str().unwrap()], None)
+    };
+    assert_eq!(program(501), ("found 500\n".into(), String::new(), Some(0)));
+    let (out, err, code) = program(502);
+    assert!(out.is_empty() && code == Some(1) && err.contains("line 1154: too many `elif` in a row"), "{err}");
+    assert!(err.ends_with("Hint: use a `match`, a map, or several functions\n"), "{err}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

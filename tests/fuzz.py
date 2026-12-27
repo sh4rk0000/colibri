@@ -235,6 +235,7 @@ class Gen:
         r, out = self.r, []
         pad = "    " * ind
         both = lambda s: out.append((pad + s,) * 2)
+        if ind and r.random() < .04: return [(pad + "pass",) * 2]
         saved = {k: list(v) for k, v in self.vars.items()}
         for _ in range(r.randrange(2, 6)):
             c = r.randrange(28)
@@ -312,6 +313,7 @@ class Gen:
             elif c == 26:
                 l = r.choice(self.vars["list"]); f = r.choice(["neg", "small", "half"])
                 out.append((pad + f"{l}.sort_by({f})", pad + f"{l}.sort(key={f})"))
+            elif c == 27 and r.random() < .3: both("pass")
             elif c == 21:
                 x = r.choice(self.vars["int"])
                 if not x.startswith("it"): both(f"{x} {r.choice(['+=', '-=', '*='])} {self.still(self.int, 1)}")

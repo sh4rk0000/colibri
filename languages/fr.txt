@@ -338,6 +338,10 @@ for example:  life = 100
     `{name}` a besoin d'une valeur de départ
 too many blocks inside blocks
     il y a trop de blocs dans des blocs
+too many `elif` in a row
+    il y a trop de `elif` à la suite
+use a `match`, a map, or several functions
+    utilise un `match`, un dictionnaire, ou plusieurs fonctions
 this line starts too far to the right
     cette ligne commence trop à droite
 line it up with the line above

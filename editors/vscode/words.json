@@ -81,7 +81,7 @@
     {"use": "pop()", "what": "Removes the last value, and gives it.", "example": "last = fruits.pop()"},
     {"use": "find(x)", "gives": "number", "what": "The place of a value, or -1.", "example": "place = fruits.find(\"kiwi\")"},
     {"use": "sort()", "what": "Sorts the list, smallest first.", "example": "scores.sort()"},
-    {"use": "sort_by(field)", "what": "Sorts a list of things by one of their values.", "example": "players.sort_by(\"life\")"},
+    {"use": "sort_by(field)", "what": "Sorts a list of things by one of their values, or by what a function gives for each one.", "example": "players.sort_by(\"life\")"},
     {"use": "reverse()", "what": "Turns the list around.", "example": "scores.reverse()"},
     {"use": "shuffle()", "what": "Mixes the list.", "example": "cards.shuffle()"},
     {"use": "join(between)", "gives": "text", "what": "Glues everything into one text.", "example": "print(fruits.join(\", \"))"},

@@ -243,7 +243,7 @@ async function machine(code, files, host) {
     };
     // what a program can ask for and never needs in a page
     const other = new Proxy(system, { get: (t, k) => t[k] || (() => 52) });
-    const module = await WebAssembly.compile(code);
+    const module = code instanceof WebAssembly.Module ? code : await WebAssembly.compile(code);
     const wanted = { wasi_snapshot_preview1: {}, page: host.page };
     for (const i of WebAssembly.Module.imports(module)) if (i.module !== "page") wanted[i.module][i.name] = other[i.name];
     all = (await WebAssembly.instantiate(module, wanted)).exports;

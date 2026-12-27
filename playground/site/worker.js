@@ -1,4 +1,5 @@
 // Runs the program away from the page, so that a loop without end can't block it.
+importScripts("web.js");
 let wasm, start;
 const text = new TextDecoder(), bytes = new TextEncoder();
 const memory = () => new Uint8Array(wasm.exports.memory.buffer);
@@ -37,11 +38,77 @@ const page = {
       return -1;
     }
   },
+  game_text(k, p, n) { if (game) { const at = game.call.set_text(k, n); game.bytes(at, n).set(memory().subarray(p, p + n)); } },
+  game_colors(p, n) { if (game) { const at = game.call.set_pixels(n); game.bytes(at, n * 8).set(memory().subarray(p, p + n * 8)); } },
+  game(p, n, numbers, count, gives) {
+    if (!game) { give("this browser is too old to show a window here: it needs Chrome or Edge 137, Firefox 153, Safari 27, or a newer one"); return -1; }
+    const c = game.call;
+    number = c["do_" + read(p, n)](...new Float64Array(wasm.exports.memory.buffer.slice(numbers, numbers + count * 8)));
+    const answer = () => game.text(c.text_of_answer(), c.size_of_text());
+    if (c.is_wrong()) { give(answer()); return -1; }
+    if (gives === 116) give(answer() + "\0"); // t
+    if (gives === 84) { let all = ""; for (let i = 0; i < c.items(); i++) { c.item(i); all += answer() + "\0"; } give(all); } // T
+    return 0;
+  },
+  game_number: () => number,
 };
+
+// ---- windows. The program must stop at each image to hear the keys: new browsers can stop WebAssembly
+let game, gameCode, number = 0, dots = 2, clip = "", rest = 0, next = 0, wake = () => {}, sound = 0, heard = 0;
+const PACE = 1000 / 60, CAN_STOP = !!WebAssembly.Suspending;
+const host = {
+  out() {},
+  say: t => t,
+  now: () => Date.now() / 1000,
+  page: {
+    wait() {}, zone: () => 0, ask: () => 0,
+    image: s => { rest = s; },
+    open(at, n, w, h, follow) { game.call.size(w * dots, h * dots, dots); postMessage({ open: [w, h, follow] }); },
+    show(at, w, h) { const b = game.bytes(at, w * h * 4).slice(); postMessage({ show: [b, w, h] }, [b.buffer]); },
+    close: () => postMessage({ close: true }),
+    full: on => postMessage({ full: on }),
+    copy(at, n) { clip = game.text(at, n); postMessage({ copy: clip }); },
+    paste: () => (game.give(clip), 1),
+    sound: () => { sound = sound || setInterval(play, 20); },
+  },
+};
+function play() {
+  const now = performance.now();
+  for (heard = Math.max(heard, now); heard < now + 80; heard += 1024 / 44.1) postMessage({ hear: new Float32Array(game.bytes(game.call.mix(1024), 8192).slice().buffer) });
+}
+async function image(s) {
+  if (!game.call.do_running(s) && game.call.is_wrong()) return 0;
+  const c = game.call;
+  postMessage({ after: { typing: c.typing(), writing: c.writing(), asked: c.asked() } });
+  if (sound) play();
+  let now = performance.now();
+  next = now - next > 250 ? now : next + PACE;
+  if (rest > 0) { await new Promise(go => { wake = go; setTimeout(go, rest * 1000); }); wake = () => {}; next = performance.now(); }
+  else await new Promise(go => setTimeout(go, Math.max(next - now, 0)));
+  c.clean();
+  return c.do_running(0);
+}
+page.game_image = CAN_STOP ? new WebAssembly.Suspending(image) : () => 0;
+function happened({ call, args }) {
+  if (!game) return;
+  if (call === "clip") clip = args[0];
+  else if (call === "text") { game.give(args[0]); game.call.text(); }
+  else game.call[call](...args);
+  wake();
+}
 const ready = WebAssembly.compileStreaming(fetch("colibri.wasm")).then(m => { start = () => WebAssembly.instantiate(m, { page }); });
 
 onmessage = async e => {
+  if (e.data.call) return happened(e.data);
   await ready;
+  game = null;
+  if (CAN_STOP && /^\s*import\b.*\b(game|ui)\b/m.test(e.data.code)) {
+    gameCode = gameCode || await WebAssembly.compileStreaming(fetch("game.wasm"));
+    game = await machine(gameCode, new Map(), host);
+    game.call.start();
+    dots = e.data.dots;
+    next = heard = 0;
+  }
   wasm = await start(); // a new memory each time
   waiting = ""; size = 0;
   let state, problem;
@@ -49,7 +116,7 @@ onmessage = async e => {
     give(e.data.language);
     wasm.exports.speak();
     give([e.data.code, ...e.data.answers].join("\0"));
-    state = wasm.exports.run(e.data.seed);
+    state = await (CAN_STOP ? WebAssembly.promising(wasm.exports.run) : wasm.exports.run)(e.data.seed);
   } catch (x) {
     state = 1;
     problem = x instanceof RangeError ? "a function calls itself too many times without stopping (a web page has little room for this, Colibri on your computer goes much further)"
@@ -57,5 +124,7 @@ onmessage = async e => {
       : "this program needs more memory than a web page has";
   }
   flush();
+  clearInterval(sound);
+  sound = 0;
   postMessage({ state, problem });
 };

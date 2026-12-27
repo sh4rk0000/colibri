@@ -1,7 +1,7 @@
 //! The programs of tests/ok must print the same thing here as with the real Colibri, and the
 //! wrong programs of tests/errors.txt must give the same errors.
 
-use colibri_playground::{play, run::World};
+use colibri_playground::{play, run::{Game, World}};
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
@@ -26,6 +26,9 @@ impl World for Test {
     }
     fn web(&mut self, _: &str, _: &str, _: &str, _: &str) -> Result<String, String> {
         Err("no web here".into())
+    }
+    fn game(&mut self, _: &str, _: Game) -> Result<(f64, Vec<String>), String> {
+        Err("no window here".into())
     }
 }
 fn root() -> PathBuf {

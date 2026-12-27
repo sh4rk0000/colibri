@@ -81,7 +81,10 @@ function makeWindow({ screen, typist, keys, room, mine, call, mix, state, wake }
     addEventListener("blur", away);
 
     let clip = "";
-    addEventListener("paste", e => (clip = e.clipboardData.getData("text")));
+    addEventListener("paste", e => {
+        clip = e.clipboardData.getData("text");
+        if (call.clip) call.clip(clip);
+    });
 
     // ---- mouse and fingers
     const BUTTONS = [0, 2, 1];
@@ -210,6 +213,7 @@ function makeWindow({ screen, typist, keys, room, mine, call, mix, state, wake }
         if (full) document.documentElement.requestFullscreen().catch(() => {});
         full = false;
     }
+    addEventListener("pointerdown", gesture);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) away();
         if (audio) document.hidden ? audio.suspend() : audio.resume();
@@ -261,7 +265,7 @@ function makeWindow({ screen, typist, keys, room, mine, call, mix, state, wake }
         paste: () => clip,
         sound() {
             const Audio = window.AudioContext || window.webkitAudioContext;
-            if (Audio) audio = new Audio({ sampleRate: RATE });
+            if (Audio && !audio) audio = new Audio({ sampleRate: RATE });
         },
         hear,
     };

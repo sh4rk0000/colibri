@@ -187,7 +187,7 @@ static Sock net_bind(Text *host, int64_t port, int type, int line) {
     if (type == SOCK_STREAM) setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
 #endif
     net_setup(s, 0);
-    if (bind(s, a->ai_addr, (socklen_t)a->ai_addrlen) || (type == SOCK_STREAM && listen(s, 128))) {
+    if (bind(s, a->ai_addr, (socklen_t)a->ai_addrlen) || (type == SOCK_STREAM && listen(s, SOMAXCONN))) {
         char why[200];
         snprintf(why, sizeof why, "%s", net_why());
         sock_close(s);

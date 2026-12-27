@@ -19,8 +19,7 @@ if platform.system() == "Linux":
         time.sleep(.25)
         w = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Colibri test"], capture_output=True, text=True).stdout.split()
         if w or p.poll() is not None: break
-    out.seek(0)
-    assert w, "no window: " + out.read().decode()
+    assert w, "no window: " + open(exe + ".txt").read()
     w = w[0]
     time.sleep(.5)
     x("xdotool", "windowfocus", w); time.sleep(.3)
@@ -35,8 +34,7 @@ if platform.system() == "Linux":
     want = "open\ndown a\ndown 7\ndown left\ndown space\ndown shift\nclick 150 110\ndown escape\nend true\n"
 code = p.wait(timeout=60)
 took = time.time() - start
-out.seek(0)
-got = out.read().decode().replace("False", "false")
+got = open(exe + ".txt", encoding="utf-8").read().replace("False", "false")
 want = want.replace("False", "false")
 print(got, "exit", code, "after", round(took, 1), "seconds")
 assert code == 0 and got == want, want

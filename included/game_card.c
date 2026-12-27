@@ -204,54 +204,55 @@ here:
 // What is the same in the three languages of the cards. `place`: the corner of a shape, where k is
 // (0, 0), (1, 0), (0, 1) or (1, 1); for a line, it is a thin rectangle that leans. `shape`: the color
 // of a shape at the middle of a point. `nothing`: there is a hole in the picture `t` at this point.
-static const char card_shader[] = SHADER(
-    V3 rgb(float c) {
-        float r = floor(c / 65536.0);
-        float g = floor((c - r * 65536.0) / 256.0);
-        return V3(r, g, c - r * 65536.0 - g * 256.0) / 255.0;
-    }
-    V2 place(V2 k, V4 box, V4 p, V4 q, float kind) {
-        if (kind != 2.0) return mix(box.xy, box.zw, k);
-        float r = q.y + 1.0;
-        float most = length(q.zw);
-        float along = mix(max(p.z - r, 0.0 - most), min(p.w + r, most), k.x);
-        float side = q.x + mix(0.0 - r, r, k.y);
-        return (box.xy + box.zw) * 0.5 + p.xy * along + V2(0.0 - p.y, p.x) * side;
-    }
-    V4 shape(V2 at, V2 middle, V4 p, V4 q, V4 s, V4 c, V2 kind PICTURES) {
-        V2 d = at - middle;
-        float cover = 1.0;
-        if (kind.x > 3.5) {
-            V2 t = V2(q.x + dot(d, q.yz), s.x + dot(d, s.yz));
-            if (kind.y > 0.5) {
-                V2 e = min(t, p.zw - t) / V2(length(q.yz), length(s.yz));
-                cover = clamp(min(e.x, e.y) + 0.5, 0.0, 1.0);
-            }
-            if (q.w > 0.5) t = clamp(t, V2(0.5, 0.5), p.zw - 0.5);
-            else t = clamp(floor(t + 0.001), V2(0.0, 0.0), p.zw - 1.0) + 0.5;
-            V4 color = PICTURE((p.xy + t) / PICTURE_SIZE);
-            return kind.x > 4.5 ? V4(color.rgb, 1.0) : color * cover;
-        }
-        if (kind.x > 2.5) cover = LETTER(at + p.xy);
-        else if (kind.x > 1.5) {
-            float along = dot(d, p.xy);
-            float side = d.y * p.x - d.x * p.y - q.x;
-            cover = q.y - length(V2(max(max(p.z - along, along - p.w), 0.0), side)) + 0.5;
-            if (abs(d.x) > q.z || abs(d.y) > q.w) cover = 0.0;
-        } else if (kind.x > 0.5) cover = p.z - length(at - p.xy) + 0.5;
-        else {
-            V2 e = q.x - min(at - p.xy, p.zw - at);
-            if (min(e.x, e.y) > 0.0) cover = q.x - length(e) + 0.5;
-        }
-        cover = clamp(cover, 0.0, 1.0) * c.a;
-        return V4(c.rgb * cover, cover);
-    }
-    bool nothing(float a, float t) { return a > 1.5 ? t < 0.5 : a > -0.001 && a * t < 0.002; }
-    V4 corner(V4 c, V4 t) {
-        float a = min(abs(c.a), 1.0);
-        return V4(min(max(c.rgb, V3(0.0, 0.0, 0.0)) * t.rgb, V3(t.a, t.a, t.a)) * a, c.a < 0.0 ? 0.0 : t.a * a);
-    }
-);
+#define COMMON_PLACE SHADER( \
+    V3 rgb(float c) { \
+        float r = floor(c / 65536.0); \
+        float g = floor((c - r * 65536.0) / 256.0); \
+        return V3(r, g, c - r * 65536.0 - g * 256.0) / 255.0; \
+    } \
+    V2 place(V2 k, V4 box, V4 p, V4 q, float kind) { \
+        if (kind != 2.0) return mix(box.xy, box.zw, k); \
+        float r = q.y + 1.0; \
+        float most = length(q.zw); \
+        float along = mix(max(p.z - r, 0.0 - most), min(p.w + r, most), k.x); \
+        float side = q.x + mix(0.0 - r, r, k.y); \
+        return (box.xy + box.zw) * 0.5 + p.xy * along + V2(0.0 - p.y, p.x) * side; \
+    })
+#define COMMON_SHAPE SHADER( \
+    V4 shape(V2 at, V2 middle, V4 p, V4 q, V4 s, V4 c, V2 kind PICTURES) { \
+        V2 d = at - middle; \
+        float cover = 1.0; \
+        if (kind.x > 3.5) { \
+            V2 t = V2(q.x + dot(d, q.yz), s.x + dot(d, s.yz)); \
+            if (kind.y > 0.5) { \
+                V2 e = min(t, p.zw - t) / V2(length(q.yz), length(s.yz)); \
+                cover = clamp(min(e.x, e.y) + 0.5, 0.0, 1.0); \
+            } \
+            if (q.w > 0.5) t = clamp(t, V2(0.5, 0.5), p.zw - 0.5); \
+            else t = clamp(floor(t + 0.001), V2(0.0, 0.0), p.zw - 1.0) + 0.5; \
+            V4 color = PICTURE((p.xy + t) / PICTURE_SIZE); \
+            return kind.x > 4.5 ? V4(color.rgb, 1.0) : color * cover; \
+        } \
+        if (kind.x > 2.5) cover = LETTER(at + p.xy); \
+        else if (kind.x > 1.5) { \
+            float along = dot(d, p.xy); \
+            float side = d.y * p.x - d.x * p.y - q.x; \
+            cover = q.y - length(V2(max(max(p.z - along, along - p.w), 0.0), side)) + 0.5; \
+            if (abs(d.x) > q.z || abs(d.y) > q.w) cover = 0.0; \
+        } else if (kind.x > 0.5) cover = p.z - length(at - p.xy) + 0.5; \
+        else { \
+            V2 e = q.x - min(at - p.xy, p.zw - at); \
+            if (min(e.x, e.y) > 0.0) cover = q.x - length(e) + 0.5; \
+        } \
+        cover = clamp(cover, 0.0, 1.0) * c.a; \
+        return V4(c.rgb * cover, cover); \
+    })
+#define COMMON_CORNER SHADER( \
+    bool nothing(float a, float t) { return a > 1.5 ? t < 0.5 : a > -0.001 && a * t < 0.002; } \
+    V4 corner(V4 c, V4 t) { \
+        float a = min(abs(c.a), 1.0); \
+        return V4(min(max(c.rgb, V3(0.0, 0.0, 0.0)) * t.rgb, V3(t.a, t.a, t.a)) * a, c.a < 0.0 ? 0.0 : t.a * a); \
+    })
 
 #ifdef __APPLE__
 // ---------------------------------------------------------------- game: the graphics card of a Mac (Metal)
@@ -260,8 +261,8 @@ static const char mac_shader[] =
     "#include <metal_stdlib>\nusing namespace metal;\n#define V2 float2\n#define V3 float3\n#define V4 float4\n"
     "#define PICTURES , texture2d<float> pic, texture2d<float> letters, sampler near_by\n"
     "#define PICTURE(at) pic.sample(near_by, at, level(0))\n#define PICTURE_SIZE V2(pic.get_width(), pic.get_height())\n"
-    "#define LETTER(at) letters.read(uint2(at)).r\n";
-static const char mac_shader_ends[] = SHADER(
+    "#define LETTER(at) letters.read(uint2(at)).r\n"
+    COMMON_PLACE COMMON_SHAPE COMMON_CORNER SHADER(
     struct Shape { V4 box, p, q, s, c; };
     struct ShapeOut {
         V4 at [[position]];
@@ -327,12 +328,7 @@ static int metal_make(void) {
     void *lib = dlopen("/System/Library/Frameworks/Metal.framework/Metal", RTLD_LAZY);
     Id (*first)(void) = lib ? (Id(*)(void))dlsym(lib, "MTLCreateSystemDefaultDevice") : NULL;
     if (!first || !(metal.device = first()) || !(metal.queue = SEND0(Id, metal.device, "newCommandQueue"))) return 0;
-    size_t n = sizeof mac_shader + sizeof card_shader + sizeof mac_shader_ends;
-    char *text = malloc(n);
-    if (!text) return 0;
-    snprintf(text, n, "%s%s%s", mac_shader, card_shader, mac_shader_ends);
-    Id bad = NULL, code = SEND(Id, metal.device, "newLibraryWithSource:options:error:", (Id, Id, Id, Id, Id *), mac_text(text), (Id)NULL, &bad);
-    free(text);
+    Id bad = NULL, code = SEND(Id, metal.device, "newLibraryWithSource:options:error:", (Id, Id, Id, Id, Id *), mac_text(mac_shader), (Id)NULL, &bad);
     if (!code) return 0;
     for (int k = 0; k < 4; k++) {
         Id d = mac_new("MTLRenderPipelineDescriptor"), to = SEND1(Id, SEND0(Id, d, "colorAttachments"), "objectAtIndexedSubscript:", unsigned long, 0);
@@ -550,6 +546,82 @@ static void sys_card_stop(void) {
     for (int i = 0; i < 5; i++) mac_free(all[i]);
     mac_pop(pool);
 }
+
+#elif defined __wasm__
+// ---------------------------------------------------------------- game: the graphics card of a page (WebGL 2)
+// The other half is in runtime/card.js. In the card, blue is first, like in game.px. Six shaders,
+// with a 0 between them; in the picture where they draw, the first row is the one at the top.
+
+#define PARTS "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n#define V2 vec2\n#define V3 vec3\n#define V4 vec4\n"
+static const char page_shader[] =
+    PARTS "layout(location=0) in V4 box; layout(location=1) in V4 p; layout(location=2) in V4 q; layout(location=3) in V4 s; layout(location=4) in V4 c;"
+    "uniform V2 size; flat out V2 middle; flat out V4 op, oq, os, oc; flat out V2 kind;"
+    COMMON_PLACE SHADER(
+    void main() {
+        V2 at = place(V2(gl_VertexID % 2, gl_VertexID / 2), box, p, q, c.z);
+        gl_Position = V4(at / size * 2.0 - 1.0, 0.0, 1.0);
+        middle = (box.xy + box.zw) * 0.5;
+        op = p; oq = q; os = s; oc = V4(rgb(c.x).bgr, c.y); kind = c.zw;
+    }) "\0"
+    PARTS "#define PICTURES\n#define PICTURE(at) textureLod(pic, at, 0.0)\n#define PICTURE_SIZE V2(textureSize(pic, 0))\n#define LETTER(at) texelFetch(letters, ivec2(at), 0).r\n"
+    "uniform sampler2D pic, letters; flat in V2 middle; flat in V4 op, oq, os, oc; flat in V2 kind; out V4 color;"
+    COMMON_SHAPE SHADER(void main() { color = shape(gl_FragCoord.xy, middle, op, oq, os, oc, kind); }) "\0"
+    PARTS SHADER(
+    layout(location=0) in V3 at; layout(location=1) in V4 c; layout(location=2) in V2 uv;
+    uniform V2 size; out V4 oc; out V2 ouv;
+    void main() {
+        gl_Position = V4(at.xy / size * 2.0 - 1.0, 0.0, 1.0) / at.z;
+        oc = c.bgra; ouv = uv;
+    }) "\0"
+    PARTS "uniform sampler2D pic; in V4 oc; in V2 ouv; out V4 color;"
+    COMMON_CORNER SHADER(
+    void main() { // the distance goes from 1 / 0.0005 to 0, that is where a decimal number is the most exact
+        V4 t = texture(pic, ouv);
+        if (nothing(oc.a, t.a)) discard;
+        color = corner(oc, t);
+        gl_FragDepth = gl_FragCoord.w * 0.0005;
+    }) "\0"
+    PARTS SHADER(void main() { gl_Position = V4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }) "\0"
+    PARTS SHADER(
+    uniform sampler2D pic; out V4 color;
+    void main() {
+        ivec2 at = ivec2(gl_FragCoord.xy);
+        color = V4(texelFetch(pic, ivec2(at.x, textureSize(pic, 0).y - 1 - at.y), 0).bgr, 1.0);
+    });
+
+PAGE(card_start) int page_card_start(const char *shaders, size_t n);
+PAGE(card_picture) int page_card_picture(const uint32_t *px, int w, int h, int tiles); // gives its number, or 0
+PAGE(card_forget) void page_card_forget(int picture);
+PAGE(card_letter) void page_card_letter(const uint8_t *a, int x, int y, int w, int h);
+PAGE(card_begin) int page_card_begin(int w, int h, int start, double r, double g, double b, int far, const Shape *shapes, int numbers, const float *corners, int more);
+PAGE(card_run) void page_card_run(int kind, int first, int n, int picture);
+PAGE(card_read) int page_card_read(uint32_t *px, int w, int h);
+PAGE(card_write) int page_card_write(const uint32_t *px, int w, int h);
+PAGE(card_show) int page_card_show(void);
+static int page_card;
+static void sys_card_start(int wait) {
+    (void)wait;
+    page_card = page_card_start(page_shader, sizeof page_shader - 1) ? 1 : -1;
+    if (page_card > 0) sys_card_letter(NULL);
+}
+static int sys_card_ready(void) { return page_card; }
+static void *sys_card_picture(const Picture *p, int tiles) { return (void *)(uintptr_t)page_card_picture(p->px, p->w, p->h, tiles); }
+static void sys_card_forget(void *picture) { page_card_forget((int)(uintptr_t)picture); }
+static int sys_card_letter(const Drawn *d) {
+    if (d) page_card_letter(d->a, d->card_x, d->card_y, d->w, d->h);
+    else page_card_letter(NULL, 0, 0, LETTERS, LETTERS);
+    return 1;
+}
+static int sys_card_draw(int start, uint32_t rgb, int far) {
+    if (!page_card_begin(card.w, card.h, start, (rgb >> 16) / 255., (rgb >> 8 & 255) / 255., (rgb & 255) / 255., far, card.shapes, card.shapes_n * (int)(sizeof(Shape) / sizeof(float)), ops.corners, (int)ops.corners_n)) return 0;
+    for (int i = 0; i < card.runs_n; i++) page_card_run(card.runs[i].kind, card.runs[i].first, card.runs[i].n, card.runs[i].p ? (int)(uintptr_t)card.runs[i].p->card[card.runs[i].kind >= 0] : 0);
+    return 1;
+}
+static int sys_card_read(void) { return page_card_read(game.px, card.w, card.h); }
+static int sys_card_write(void) { return page_card_write(game.px, card.w, card.h); }
+static int sys_card_show(void) { return page_card_show(); }
+static void sys_card_stop(void) {}
+
 #else
 static void sys_card_start(int wait) { (void)wait; }
 static int sys_card_ready(void) { return -1; }

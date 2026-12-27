@@ -207,6 +207,14 @@ function makeWindow({ screen, typist, keys, room, mine, call, mix, state, wake }
         for (silent = Math.max(silent, now - 100); silent < now; silent += PIECE / RATE * 1000) mix(PIECE);
     }
     setInterval(pump, 20);
+    function resize(w, h) {
+        if (screen.width !== w || screen.height !== h) {
+            screen.width = w;
+            screen.height = h;
+        }
+        screen.style.width = w / dots + "px";
+        screen.style.height = h / dots + "px";
+    }
     let full = false; // wanted, for the next time that the browser allows it
     function gesture() {
         if (audio && audio.state !== "running") audio.resume();
@@ -227,13 +235,12 @@ function makeWindow({ screen, typist, keys, room, mine, call, mix, state, wake }
             focus(screen);
         },
         show(bytes, w, h) {
-            if (screen.width !== w || screen.height !== h) {
-                screen.width = w;
-                screen.height = h;
-            }
-            screen.style.width = w / dots + "px";
-            screen.style.height = h / dots + "px";
+            resize(w, h);
             pen.putImageData(new ImageData(new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, w * h * 4), w, h), 0, 0);
+        },
+        paint(canvas) { // the same, from another canvas
+            resize(canvas.width, canvas.height);
+            pen.drawImage(canvas, 0, 0);
         },
         // After each turn of the program.
         after() {

@@ -70,6 +70,8 @@ const host = {
     copy(at, n) { clip = game.text(at, n); postMessage({ copy: clip }); },
     paste: () => (game.give(clip), 1),
     sound: () => { sound = sound || setInterval(play, 20); },
+    // no graphics card here: the processor draws
+    ...Object.fromEntries(["start", "picture", "forget", "letter", "begin", "run", "read", "write", "show"].map(n => ["card_" + n, () => 0])),
   },
 };
 function play() {

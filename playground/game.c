@@ -6,7 +6,9 @@ static const char *const languages[][2] = {{"", ""}}; // the interpreter transla
 #include "../included/game.c"
 #include "../included/game_pictures.c"
 #include "../included/game_sound.c"
+#include "../included/game_paint.c"
 #include "../included/game_system.c"
+#include "../included/game_card.c"
 
 static Text texts[2];
 static Text *answer; // a text that a function gives

@@ -28,5 +28,6 @@ jobs:
       - name: A real window
         run: python3 tests/window.py
       - run: cargo build --release
+      - run: python3 tests/install.py
       - run: python3 tests/cross.py build
       - run: python3 tests/cross.py run

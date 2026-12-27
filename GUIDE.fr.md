@@ -4,6 +4,30 @@ Tout le langage tient sur cette page. Un programme est un fichier texte qui fini
 
 *[In English](GUIDE.md)*
 
+## Installer Colibri
+
+Sur Mac et Linux, dans un terminal :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sh4rk0000/colibri/main/install.sh | sh
+```
+
+Sur Windows, dans PowerShell :
+
+```powershell
+irm https://raw.githubusercontent.com/sh4rk0000/colibri/main/install.ps1 | iex
+```
+
+Ouvre ensuite un nouveau terminal. `coli new` crée un dossier avec un petit programme pour commencer :
+
+```sh
+coli new hello
+cd hello
+coli run hello.coli
+```
+
+Tout est dans le dossier `.colibri` de ton dossier personnel, et l'installeur ajoute `coli` à ton `PATH`. `coli update` prend la version la plus récente, `coli uninstall` enlève tout. Sur Windows, ces deux commandes montrent la ligne à copier dans PowerShell.
+
 ## Afficher et demander
 
 ```python coli
@@ -406,6 +430,12 @@ while game.running()                    # 60 fois par seconde, jusqu'à la ferme
 | `color(t, "red")` `clear()` | colorer un texte (red, green, yellow, blue, pink, cyan, white, gray, bold), effacer le terminal |
 | `fail("why")` | arrêter avec une erreur |
 | `args()` `quit()` | mots donnés au lancement, arrêter |
+
+## Ranger ton programme
+
+`coli tidy game.coli` met les espaces en ordre : 4 par niveau, un autour de `=` et `+`, un après une virgule, une ligne vide entre les longues fonctions. `coli tidy .` range tous les programmes d'un dossier.
+
+Seuls les espaces et les lignes vides changent, jamais ce que fait le programme. Les commentaires et les nombres que tu as alignés restent alignés. S'il y a une erreur dans le programme, rien n'est écrit. `coli tidy --check .` dit seulement quels fichiers ne sont pas rangés.
 
 ## Donner ton programme
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Hunts for crashes. tests/fuzz.py [rounds] [seed]
 1. breaks good programs at random: the compiler must never crash, and what it accepts must compile
+   (`coli tidy` must not crash either, nor change what they do)
 2. writes random programs in Colibri and in Python: both must print the same thing"""
 import glob, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -42,8 +43,10 @@ def mutate(i):
         elif c == 2: t.insert(k, r.choice(pool))
         elif c == 3: t[k], t[r.randrange(len(t))] = t[r.randrange(len(t))], t[k]
         else: t.insert(k, r.choice(["\n", "    ", "{", "\"", "é", "\\", "(", "0", "\t"]))
+    if r.random() < .3:  # other spaces everywhere
+        t = [r.choice(["", " ", " ", "  ", "   ", "\t"]) if w.isspace() and "\n" not in w and r.random() < .3 else w for w in t]
     src = "".join(t)
-    f = os.path.join(tmp, f"m{i}.coli")
+    f = mine = os.path.join(tmp, f"m{i}.coli")
     open(f, "w").write(src)
     if r.random() < .3:  # broken inside an import
         open(os.path.join(tmp, f"i{i}.coli"), "w").write(f"import m{i}\nimport units\n" + r.choice(["", f"print(m{i}.x)\n", f"m{i}.made()\n", f"print(m{i}.area(3), units.unit)\n"]))
@@ -53,7 +56,14 @@ def mutate(i):
     if p.returncode == 0:
         q = subprocess.run(["clang", "-std=gnu11", "-w", "-fsyntax-only", "-x", "c", "-"], input=p.stdout, capture_output=True)
         if q.returncode: return ("bad C", src, q.stderr.decode())
-        return "ok"
+    t = subprocess.run([coli, "tidy", mine], capture_output=True, timeout=60)
+    if t.returncode not in (0, 1) or b"bug" in t.stderr: return ("tidy", src, t.stderr.decode(errors="replace"))
+    if t.returncode == 0:
+        if subprocess.run([coli, "tidy", "--check", mine], capture_output=True).returncode: return ("tidy twice", src, "")
+        new = open(mine).read()
+        if p.returncode == 0 and new.count("\n") == src.count("\n") and subprocess.run([coli, "c", f], capture_output=True).stdout != p.stdout:
+            return ("tidy changes the program", src, new)
+    if p.returncode == 0: return "ok"
     os.remove(f)
 
 class Gen:

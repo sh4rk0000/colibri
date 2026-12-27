@@ -21,11 +21,17 @@ pub fn err_hint<T>(at: Pos, msg: impl Into<String>, hint: impl Into<String>) -> 
     Err(Error { file: at.file, line: at.line, col: at.col, msg: msg.into(), hint: Some(hint.into()) })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Clone, Copy, PartialEq, Default)]
 pub struct Pos {
     pub line: u32,
     pub col: u32,
     pub file: u32,
+}
+/// Shows nothing: two programs are the same when only the places differ (see tidy.rs).
+impl std::fmt::Debug for Pos {
+    fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result {
+        Ok(())
+    }
 }
 impl Pos {
     /// Line and file in one number, for the messages of the compiled program.
@@ -152,7 +158,7 @@ pub struct Program {
 // ------------------------------------------------------------------ tokens
 
 #[derive(Debug, Clone, PartialEq)]
-enum Tok {
+pub enum Tok {
     Int(i64),
     Dec(f64),
     Str(Vec<Part>),
@@ -164,7 +170,7 @@ enum Tok {
     End,
 }
 #[derive(Debug, Clone, PartialEq)]
-enum Part {
+pub enum Part {
     Text(String),
     Code(Vec<(Tok, Pos)>),
 }
@@ -428,6 +434,30 @@ impl Lexer {
     }
 }
 
+/// Every word of a text, with the place of its first letter and the place just after it.
+pub fn words(text: &str) -> Res<Vec<(Tok, usize, usize)>> {
+    let mut l = Lexer { src: text.chars().collect(), i: 0, at: Pos { line: 1, col: 1, file: 0 }, depth: 0 };
+    let toks = l.tokens(false)?;
+    let mut lines = vec![0];
+    lines.extend(l.src.iter().enumerate().filter(|(_, c)| **c == '\n').map(|(i, _)| i + 1));
+    let mut out = vec![];
+    for (t, at) in toks {
+        let from = lines[at.line as usize - 1] + at.col as usize - 1;
+        let to = match &t {
+            Tok::Sym(s) => from + s.len(),
+            Tok::Name(n) => from + n.chars().count(),
+            Tok::Line | Tok::Indent | Tok::Dedent | Tok::End => from,
+            Tok::Int(_) | Tok::Dec(_) | Tok::Str(_) => {
+                l.i = from;
+                if let Tok::Str(_) = t { l.text(l.src[from])? } else { l.number()? };
+                l.i
+            }
+        };
+        out.push((t, from, to));
+    }
+    Ok(out)
+}
+
 // ------------------------------------------------------------------ parser
 
 struct Parser {
@@ -437,7 +467,7 @@ struct Parser {
     depth: u32,
 }
 
-const KEYWORDS: &[&str] = &[
+pub const KEYWORDS: &[&str] = &[
     "if", "else", "elif", "while", "repeat", "for", "in", "func", "thing", "return", "break", "continue", "and", "or", "not", "true",
     "false", "global", "self", "try", "catch",
 ];
@@ -453,6 +483,17 @@ pub struct Files {
     pub included: Vec<bool>,
     /// Files that are in memory, for the web page and for editors.
     pub ready: Vec<(PathBuf, String)>,
+    /// Only the first file, not those that it imports.
+    alone: bool,
+}
+
+/// The tree of one text, for `coli tidy`: what it imports may be missing.
+pub fn parse_alone(files: &mut Files, path: &Path, text: &str) -> Res<Program> {
+    let mut prog = Program::default();
+    files.alone = true;
+    files.ready.push((path.to_path_buf(), text.to_string()));
+    parse_file(files, path, &mut prog, &mut 0, Pos::default(), 0)?;
+    Ok(prog)
 }
 
 pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
@@ -539,6 +580,9 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
             let Tok::Str(parts) = p.next() else { unreachable!() };
             let [Part::Text(name)] = parts.as_slice() else { return err(at, "`use` needs a simple name, like use \"tools\"") };
             p.end_line()?;
+            if files.alone {
+                continue;
+            }
             let mut other = path.parent().unwrap_or(Path::new("")).join(name);
             if other.extension().is_none() {
                 other.set_extension("coli");
@@ -570,6 +614,9 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
             let fine = alias.chars().all(|c| c.is_alphanumeric() || c == '_') && !alias.starts_with(|c: char| c.is_ascii_digit());
             if alias.is_empty() || !fine || KEYWORDS.contains(&alias.as_str()) {
                 return err_hint(at, format!("`{alias}` can't be a name in a program"), format!("give it one: import \"{name}\" as tools"));
+            }
+            if files.alone {
+                continue;
             }
             let Some(other) = find_import(files, path, &name) else {
                 if crate::names::INCLUDED.contains(&name.as_str()) {

@@ -4,6 +4,30 @@ The whole language fits on this page. A program is a text file that ends with `.
 
 *[En français](GUIDE.fr.md)*
 
+## Get Colibri
+
+On Mac and Linux, in a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sh4rk0000/colibri/main/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/sh4rk0000/colibri/main/install.ps1 | iex
+```
+
+Then open a new terminal. `coli new` makes a folder with a small program to start from:
+
+```sh
+coli new hello
+cd hello
+coli run hello.coli
+```
+
+Everything is in the folder `.colibri` of your own folder, and the installer adds `coli` to your `PATH`. `coli update` gets the newest version, `coli uninstall` removes it all. On Windows, these two show the line to copy in PowerShell.
+
 ## Show and ask
 
 ```python coli
@@ -406,6 +430,12 @@ while game.running()                    # 60 times per second, until the window 
 | `color(t, "red")` `clear()` | color a text (red, green, yellow, blue, pink, cyan, white, gray, bold), clear the terminal |
 | `fail("why")` | stop with an error |
 | `args()` `quit()` | words given at the start, stop |
+
+## Tidy your program
+
+`coli tidy game.coli` puts the spaces in order: 4 for each level, one around `=` and `+`, one after a comma, an empty line between long functions. `coli tidy .` does all the programs of a folder.
+
+Only spaces and empty lines change, never what the program does. Comments and numbers that you lined up stay lined up. With a mistake in the program, nothing is written. `coli tidy --check .` only says which files are not tidy.
 
 ## Share your program
 

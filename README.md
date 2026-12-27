@@ -12,7 +12,7 @@ A tiny programming language that compiles to small native programs for Windows, 
 ![Windows, Linux, Mac](https://img.shields.io/badge/makes-Windows%20%C2%B7%20Linux%20%C2%B7%20Mac-00a888?style=flat)
 [![MIT license](https://img.shields.io/badge/license-MIT-00a888?style=flat)](LICENSE)
 
-[**Try it in your browser**](https://sh4rk0000.github.io/colibri/) · [**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**README en français**](README.fr.md) · [**Guide en français**](GUIDE.fr.md)
+[**Try it in your browser**](https://sh4rk0000.github.io/colibri/) · [**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Blockibri**](https://sh4rk0000.github.io/colibri/blocks/) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**README en français**](README.fr.md) · [**Guide en français**](GUIDE.fr.md)
 
 </div>
 
@@ -65,6 +65,8 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 
 ## Start
 
+**Never programmed? [Blockibri](https://sh4rk0000.github.io/colibri/blocks/)**: move blocks, and they become a real Colibri program that you see growing next to them. On your computer, `coli blocks` also runs games and makes programs for Windows, Linux and Mac.
+
 **Mac and Linux**, in a terminal:
 
 ```sh
@@ -88,10 +90,15 @@ coli new hello
 | `coli new hello` | makes a folder with a first program |
 | `coli run game.coli` | runs the program |
 | `coli build game.coli` | makes the Windows, Linux and Mac programs |
+| `coli build --web game.coli` | makes a web page that plays it |
+| `coli blocks` | opens Blockibri |
 | `coli check game.coli` | looks for mistakes without running |
 | `coli tidy game.coli` | puts the spaces in order |
-| `coli add table` | gets a [package](#packages) |
+| `coli find game` | looks for a [package](#packages) |
+| `coli add table` | gets it |
 | `coli update` | gets the newest Colibri |
+
+`coli build --web game.coli` makes one web page that plays your game in any recent browser: put it on GitHub Pages or itch.io, or just send the file. [Some games to try](https://sh4rk0000.github.io/colibri/games.html).
 
 The first `coli run` or `coli build` takes a few seconds, the next ones less than one.
 
@@ -257,7 +264,7 @@ table.show([["Zoe", "12"], ["Max", "7.5"]], "name, points")
 └──────┴────────┘
 ```
 
-Ready to use: [`table`, `chart`, `csv` and `stats`](packages). A package is only a folder on GitHub with a `.coli` file: make yours, and everybody can get it with `coli add you/project`. No account, no form, nothing to send. Packages need Colibri 0.3 or newer.
+`coli find game` looks for packages, and [the page Packages](https://sh4rk0000.github.io/colibri/packages/) shows them all with their functions and their source: dates, menus, dice, tile maps, Markdown... To share yours, give your GitHub project the topic `colibri-package`.
 
 ## Speed
 
@@ -327,9 +334,11 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Your own web site, and `store` to keep things between two runs
 - [x] Windows, drawing and games, even in 3D
 - [x] Buttons, fields and lists with `ui`
+- [x] Programs and games in a web page
+- [x] Blockibri: make programs by moving blocks
+- [x] `coli find`, and a page with all the packages
+- [ ] Your own web site with HTTPS
 - [ ] Colibri in the store of VS Code
-- [ ] Games in the browser
-- [ ] More official packages
 
 Ideas and bug reports are welcome in the [issues](../../issues). A good report has the `.coli` file and what you expected.
 

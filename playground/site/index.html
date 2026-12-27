@@ -5,18 +5,13 @@
 <title data-t="text">Try Colibri</title>
 <meta name="description" content="Colibri, an easy language that makes fast programs. Try it here, without installing anything.">
 <link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="header.css">
 <style>
 :root{color-scheme:light;--back:#f4f8f6;--card:#fff;--ink:#0b1f1c;--soft:#55706a;--line:#d5e2dd;--brand:#007d64;--on:#fff;--red:#c5243f;--key:#b3246b;--str:#0a6b52;--num:#0b5cad;--fn:#6d3fc0;--com:#708a84;--hit:#e3f3ee}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--back:#0a1412;--card:#0f1d1a;--ink:#e6f4ef;--soft:#8fb0a7;--line:#213a34;--brand:#2ff0bb;--on:#04221b;--red:#ff7b8e;--key:#ff85b8;--str:#7ee0bf;--num:#7cc4ff;--fn:#c9a8ff;--com:#6d8b83;--hit:#16302a}}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:var(--back);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{display:flex;align-items:center;gap:12px;padding:10px 20px}
-header img{width:44px;height:44px}
-h1{margin:0;font-size:21px;letter-spacing:-.01em}
-nav{margin-left:auto;display:flex;gap:18px}
-header select{flex:none;height:32px;font-size:14px}
-a{color:var(--brand);text-underline-offset:3px}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;padding:0 20px 20px}
 section{display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .bar{display:flex;align-items:center;gap:8px;min-height:54px;padding:8px 10px 8px 16px;border-bottom:1px solid var(--line)}
@@ -49,19 +44,17 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
 #ask input{flex:1;min-width:0;height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--back);color:inherit}
 @media (max-width:800px){
   body{height:auto;min-height:100%}
-  header{padding:10px 14px}main{grid-template-columns:minmax(0,1fr);padding:0 14px 14px}
+  main{grid-template-columns:minmax(0,1fr);padding:0 14px 14px}
   .edit{height:52vh;flex:none}#out{min-height:32vh}
-  nav a:nth-child(2){display:none}
   #name{position:absolute;opacity:0;pointer-events:none}
-  .bar{padding-left:10px}select{flex:1;min-width:0;max-width:none}
+  .bar{padding-left:10px}.bar select{flex:1;min-width:0;max-width:none}
 }
-@media (max-width:480px){nav a:not(:first-child){display:none}h1{font-size:18px}} /* a phone needs the room */
 @media (prefers-reduced-motion:reduce){#run:active{transform:none}}
 </style>
 <header>
   <img src="logo.svg" alt="">
   <h1 data-t="text">Try Colibri</h1>
-  <nav><a href="blocks/">Blockibri</a><a data-t="text" href="games.html">Games</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
+  <nav><a href="blocks/">Blockibri</a><a data-t="text" href="games.html">Games</a><a data-t="text" href="packages/">Packages</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
   <select id="language" data-t="aria-label" aria-label="Language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
 </header>
 <main>

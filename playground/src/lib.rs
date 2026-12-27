@@ -5,12 +5,15 @@
 mod check;
 #[path = "../../src/included.rs"]
 mod included;
+#[path = "../../src/json.rs"]
 mod json;
 #[path = "../../src/language.rs"]
 pub mod language;
 #[path = "../../src/names.rs"]
 mod names;
 pub mod run;
+#[path = "../../src/official.rs"]
+mod official;
 #[path = "../../src/syntax.rs"]
 pub mod syntax;
 #[path = "../../src/tidy.rs"]
@@ -21,13 +24,6 @@ pub mod tree;
 
 use run::{End, Run, World};
 use std::path::{Path, PathBuf};
-
-const PACKAGES: [(&str, &str); 4] = [
-    ("table", include_str!("../../packages/table/table.coli")),
-    ("csv", include_str!("../../packages/csv/csv.coli")),
-    ("stats", include_str!("../../packages/stats/stats.coli")),
-    ("chart", include_str!("../../packages/chart/chart.coli")),
-];
 
 /// What tidy.rs calls for files, that a page doesn't have.
 fn print_error(_: &syntax::Files, _: &syntax::Error) {}
@@ -64,7 +60,7 @@ pub fn mistakes(text: String) -> String {
 fn memory(name: &Path, text: String) -> syntax::Files {
     let mut files = syntax::Files::default();
     files.ready.push((name.to_path_buf(), text));
-    files.ready.extend(PACKAGES.map(|(n, t)| (PathBuf::from(format!("packages/{n}/{n}.coli")), t.to_string())));
+    files.ready.extend(official::ALL.map(|(n, t)| (PathBuf::from(format!("packages/{n}/{n}.coli")), t.to_string())));
     files
 }
 

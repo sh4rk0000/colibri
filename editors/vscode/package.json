@@ -2,7 +2,7 @@
   "name": "colibri",
   "displayName": "Colibri",
   "description": "Run Colibri programs (.coli), see mistakes while typing, suggestions, colors and snippets",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "sh4rk0000",
   "license": "MIT",
   "icon": "icon.png",

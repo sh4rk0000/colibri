@@ -3,7 +3,7 @@
 //! exact version, so that everybody gets the same one.
 //! Only Colibri files are kept: nothing of a package is ever started by adding it.
 
-use crate::stop;
+use crate::{find, official, stop};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,7 +15,7 @@ const OFFICIAL: &str = "sh4rk0000/colibri/packages";
 type Res<T> = Result<T, String>;
 
 #[derive(Clone, PartialEq)]
-struct Source {
+pub struct Source {
     user: String,
     repo: String,
     folder: Vec<String>,
@@ -27,7 +27,7 @@ struct Entry {
 }
 
 impl Source {
-    fn read(text: &str) -> Res<Source> {
+    pub fn read(text: &str) -> Res<Source> {
         let (place, version) = match text.split_once('@') {
             Some((p, v)) => (p, Some(v)),
             None => (text, None),
@@ -53,10 +53,14 @@ impl Source {
         [&[self.user.clone(), self.repo.clone()], self.folder.as_slice()].concat().join("/")
     }
     /// The name to import: `coli-table`, `colibri-table` and `table.coli` are all `table`.
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         let last = self.folder.last().unwrap_or(&self.repo).to_lowercase();
         let short = last.trim_end_matches(".coli").trim_end_matches("-coli").trim_start_matches("coli-").trim_start_matches("colibri-");
         short.replace(['-', '.'], "_")
+    }
+    /// The part of the official packages that this is, like `table`.
+    fn official(&self) -> bool {
+        self.place().starts_with(&format!("{OFFICIAL}/"))
     }
     fn text(&self) -> String {
         let version = self.version.as_ref().map_or(String::new(), |v| format!("@{v}"));
@@ -93,7 +97,7 @@ fn save(list: &[Entry]) -> Res<()> {
 }
 
 /// curl and tar come with Windows, Mac and nearly every Linux.
-fn tool(name: &str) -> Command {
+pub fn tool(name: &str) -> Command {
     if let Some(root) = std::env::var_os("SystemRoot").filter(|_| cfg!(windows)) {
         let p = Path::new(&root).join("System32").join(format!("{name}.exe"));
         if p.is_file() {
@@ -102,7 +106,7 @@ fn tool(name: &str) -> Command {
     }
     Command::new(name)
 }
-fn run(mut c: Command, name: &str) -> Res<Result<Vec<u8>, (i32, String)>> {
+pub fn run(mut c: Command, name: &str) -> Res<Result<Vec<u8>, (i32, String)>> {
     match c.output() {
         Ok(o) if o.status.success() => Ok(Ok(o.stdout)),
         Ok(o) => Ok(Err((o.status.code().unwrap_or(0), String::from_utf8_lossy(&o.stderr).trim().to_string()))),
@@ -194,10 +198,7 @@ fn install(e: &Entry) -> Res<()> {
     let inside = matches!((folder.canonicalize(), top.path().canonicalize()), (Ok(f), Ok(t)) if f.starts_with(&t));
     if !inside || !real(&folder.join(format!("{name}.coli"))) {
         let hint = format!("Hint: a package needs a file {name}.coli");
-        return Err(match s.place().strip_prefix(OFFICIAL) {
-            Some(_) => format!("there is no official package `{name}`\nHint: for one made by somebody else, write coli add user/project"),
-            None => format!("{} is not a Colibri package\n{hint}", s.place()),
-        });
+        return Err(if s.official() { not_official(&name) } else { format!("{} is not a Colibri package\n{hint}", s.place()) });
     }
     copy(&folder, &temp.0.join("new")).map_err(disk)?;
     let to = Path::new("packages").join(&name);
@@ -207,8 +208,83 @@ fn install(e: &Entry) -> Res<()> {
     std::fs::rename(temp.0.join("new"), &to).map_err(disk)
 }
 
+/// Nothing is added when only a part of the name is there: we say what it could be.
+fn not_official(name: &str) -> String {
+    let hint = match looks_official(name).map(|n| vec![n.to_string()]) {
+        Some(near) => near,
+        None => find::search(&[name.to_string()]).unwrap_or_default().into_iter().take(3).map(|p| p.place).collect(),
+    };
+    let hint = match hint.as_slice() {
+        [] => "for one made by somebody else, write coli add user/project".to_string(),
+        [one] if !one.contains('/') => format!("did you mean coli add {one}?"),
+        all => format!("others made these, look at them first: coli add {}", all.join(", coli add ")),
+    };
+    format!("there is no official package `{name}`\nHint: {hint}")
+}
+/// The official package that this name could be taken for: `tabel`, `tables` and `table2` for `table`.
+fn looks_official(name: &str) -> Option<&'static str> {
+    let short = |n: &str| n.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_').trim_end_matches('s').replace('_', "");
+    let near = |a: &str, b: &str| {
+        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+        let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+        let (a, b) = (&a[start..], &b[start..]);
+        let swapped = a.len() > 1 && b.len() == a.len() && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..];
+        // one letter more, less or different: many short names are like that by chance
+        let one = !a.is_empty() && a.get(1..) == b.get(1..) || a.get(1..) == Some(b) || b.get(1..) == Some(a);
+        start > 0 && (swapped || one && start + a.len().max(b.len()) > 4)
+    };
+    let names = official::ALL.iter().map(|o| o.0);
+    names.clone().find(|n| *n == name).or(names.clone().find(|n| short(n) == short(name) || near(name, n)))
+}
+
+/// How many files and lines of Colibri are in a folder: is it short enough to read it?
+fn size(dir: &Path) -> (usize, usize) {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().fold((0, 0), |(files, lines), f| {
+        let p = f.path();
+        if p.is_dir() {
+            let (f, l) = size(&p);
+            (files + f, lines + l)
+        } else if p.extension().is_some_and(|e| e == "coli") {
+            (files + 1, lines + std::fs::read(&p).map_or(0, |t| t.iter().filter(|b| **b == b'\n').count()))
+        } else {
+            (files, lines)
+        }
+    })
+}
+/// What helps to trust a package or not. GitHub may not answer: then we say what we know.
+fn who(s: &Source, name: &str, known: Option<find::Project>) {
+    let (files, lines) = size(&Path::new("packages").join(name));
+    let mut all = vec![];
+    if let Some(p) = &known {
+        all.push(find::stars(p.stars));
+        all.push(crate::language::say(&match p.license.as_str() {
+            "" => "no license".to_string(),
+            "NOASSERTION" => "its own license".to_string(),
+            l => format!("license {l}"),
+        }));
+        if !p.day.is_empty() {
+            all.push(crate::language::say(&format!("last change {}", p.day)));
+        }
+    }
+    all.push(crate::language::say(&if files == 1 { format!("{lines} lines to read") } else { format!("{lines} lines to read in {files} files") }));
+    println!("  made by {}: {}", s.user, all.join(", "));
+    if known.is_some_and(|p| p.old) {
+        println!("  its author has stopped working on it");
+    }
+    if let Some(n) = looks_official(name) {
+        println!("  careful: this is not the official package `{n}` (coli add {n})");
+    }
+}
+
 fn add_one(list: &mut Vec<Entry>, e: Entry, renew: bool) -> Res<()> {
     let name = e.from.name();
+    if crate::included::find(Path::new(&name)).is_some() {
+        return Err(if e.from.official() {
+            format!("`{name}` comes with Colibri, there is nothing to add\nHint: just write `import {name}` in your program")
+        } else {
+            format!("a package can't have the name `{name}`: this one comes with Colibri")
+        });
+    }
     let to = Path::new("packages").join(&name);
     let old = list.iter().position(|o| o.from.name() == name);
     if let Some(o) = old.filter(|&i| list[i].from.place() != e.from.place()) {
@@ -226,8 +302,13 @@ fn add_one(list: &mut Vec<Entry>, e: Entry, renew: bool) -> Res<()> {
             return Ok(());
         }
     }
+    let place = format!("{}/{}", e.from.user, e.from.repo);
+    let known = (!e.from.official()).then(|| std::thread::spawn(move || find::project(&place)));
     install(&e)?;
     println!("added {name}   (write `import {name}` in your program)");
+    if let Some(k) = known {
+        who(&e.from, &name, k.join().ok().flatten());
+    }
     let needs = std::fs::read_to_string(to.join(LIST)).map(|t| read_list(&t)).unwrap_or(Ok(vec![]))?;
     match old {
         Some(i) => list[i] = e,
@@ -248,7 +329,10 @@ fn add_all(names: &[String]) -> Res<()> {
     if !names.is_empty() {
         for n in names {
             let from = Source::read(n)?;
-            add_one(&mut list, complete(Entry { from, commit: String::new() })?, true)?;
+            let e = Entry { from, commit: String::new() };
+            // a module of Colibri needs no question to GitHub
+            let e = if crate::included::find(Path::new(&e.from.name())).is_some() { e } else { complete(e)? };
+            add_one(&mut list, e, true)?;
         }
         return Ok(());
     }

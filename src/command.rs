@@ -16,6 +16,7 @@ Colibri, the tiny fast language
   coli build --web game.coli  make a web page that plays it
   coli blocks               Blockibri: make a program by moving blocks, in your browser
 
+  coli find game            look for a package, official or made by others
   coli add table            get a package, then write `import table`
   coli add user/project     the same, from github.com/user/project
   coli add                  get again all those of packages.txt
@@ -33,7 +34,7 @@ Other:
 
 The guide: https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md
 ";
-const COMMANDS: &[&str] = &["new", "run", "blocks", "check", "tidy", "build", "add", "remove", "help", "version", "update", "uninstall"];
+const COMMANDS: &[&str] = &["new", "run", "blocks", "check", "tidy", "build", "find", "add", "remove", "help", "version", "update", "uninstall"];
 
 fn hint(msg: String, hint: String) -> ! {
     stop(&format!("Error: {msg}\nHint: {hint}"))

@@ -30,7 +30,7 @@ Everything is in the folder `.colibri` of your own folder, and the installer add
 
 ## Start with blocks: Blockibri
 
-Never programmed? Move blocks, and they become a real Colibri program that you see growing next to them: [open Blockibri](https://sh4rk0000.github.io/colibri/blocks/). Nothing to install. On your computer, it can also open windows, play games, and make programs for your friends:
+Never programmed? Move blocks, and they become a real Colibri program that you see growing next to them: [open Blockibri](https://sh4rk0000.github.io/colibri/blocks/). Nothing to install: games run there too, in a recent browser. On your computer, it opens and saves your files, and makes programs for your friends:
 
 ```sh
 coli blocks              # the programs of this folder, in your browser
@@ -285,7 +285,8 @@ table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
 
 | | |
 |---|---|
-| `coli add table` | an [official package](packages): `table`, `chart`, `csv`, `stats` |
+| `coli find game` | look for a package: the official ones, then those of everybody |
+| `coli add table` | an [official package](packages): `table` `chart` `csv` `stats` `dates` `pattern` `terminal` `luck` `markdown` `tiles` |
 | `coli add user/project` | the project of anybody on GitHub |
 | `coli add user/project@v1.2` | a chosen version |
 | `coli add` | get again everything written in `packages.txt` |
@@ -293,9 +294,13 @@ table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
 
 Packages go in the folder `packages`, and `packages.txt` remembers the exact versions. Give `packages.txt` with your program: `coli add` gets the same packages on another computer. To get the newest version of one, add it again.
 
-A package is a program like yours: it can read and delete files. Only add those you trust.
+The page [Packages](https://sh4rk0000.github.io/colibri/packages/) shows them all, with their functions and their source.
+
+A package is a program like yours: it can read and delete files. Nobody checks those that are not official, so read them first. `coli add` says who made it, and how many lines there are to read.
 
 **Make yours:** put `hello.coli` in a GitHub project named `hello` (or `coli-hello`). That's all: `coli add you/hello`. If it needs other packages, leave its `packages.txt` next to it.
+
+**So that others find it:** on the page of your project on GitHub, click on the wheel next to *About* and add the topic `colibri-package`. A little later, it is in `coli find` and on the page Packages.
 
 ## Use every core of the computer
 

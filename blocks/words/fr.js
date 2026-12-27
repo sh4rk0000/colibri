@@ -192,7 +192,7 @@ export default {
     save: "Enregistrer", saved: "Enregistré dans {0}", unsaved: "pas enregistré", changed: "{0} a été changé par un autre programme.", keepMine: "Garder le mien", takeOther: "Prendre l'autre", build: "Fabriquer les programmes", building: "Je fabrique les programmes pour Windows, Linux et Mac…", built: "Ils sont dans le dossier {0}, à côté de ton programme. Donne-les à tes amis !", files: "Programmes de {0}",
     lost: "Colibri s'est arrêté sur l'ordinateur. Tape encore « coli blocks » : ton programme est gardé ici.",
     sounds: "Petits sons", zoom: "Taille des blocs", close: "Fermer", showText: "Montrer le texte", skip: "Passer", next: "Suivant",
-    lineOf: "{0}, ligne {1}", moved: "Déplacé", added: "Ajouté", keyboard: "Clavier",
+    lineOf: "{0}, ligne {1}", moved: "Déplacé", added: "Ajouté", keyboard: "Clavier", tryText: "Essayer Colibri en texte", games: "Jeux faits avec Colibri", packages: "Paquets",
   },
   shortcuts: [
     ["↑ ↓", "aller à un autre bloc"], ["← →", "aller dans ses valeurs"], ["Entrée", "changer la valeur"], ["/", "trouver un bloc et l'ajouter"],

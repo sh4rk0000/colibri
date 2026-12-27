@@ -298,3 +298,18 @@ fn the_ready_projects_work() {
         assert!(text("blocks/js/projects.js").contains(&format!("\"{}\"", Path::new(f).file_stem().unwrap().to_string_lossy())), "{f}");
     }
 }
+
+/// The page to try Colibri and Blockibri show the same windows: each message of the worker is for both.
+#[test]
+fn windows_on_the_web() {
+    let worker = text("playground/site/worker.js");
+    let sent = worker.split("postMessage({ ").skip(1).map(|t| t.split([':', ' ', ',']).next().unwrap());
+    let window: Vec<&str> = sent.filter(|n| !["out", "state"].contains(n)).collect();
+    assert!(window.len() >= 7, "{window:?}");
+    for page in ["playground/site/index.html", "blocks/js/stage.js"] {
+        let t = text(page);
+        for n in &window {
+            assert!(t.contains(&format!("if (m.{n}")), "{page} forgets the message {n}");
+        }
+    }
+}

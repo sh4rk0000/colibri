@@ -16,10 +16,13 @@ macro_rules! eprintln {
 mod blocks;
 mod check;
 mod command;
+mod find;
 mod gen;
 mod included;
+mod json;
 mod language;
 mod names;
+mod official;
 mod packages;
 mod page;
 mod ranges;
@@ -556,6 +559,7 @@ fn start() {
             }
         }
         Some("add") => packages::add(after),
+        Some("find") => find::find(after),
         Some("remove") => packages::remove(after),
         Some(what @ ("update" | "uninstall")) => command::installer(what),
         Some("c") => { // for people who work on Colibri

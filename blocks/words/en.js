@@ -194,7 +194,7 @@ export default {
     save: "Save", saved: "Saved in {0}", unsaved: "not saved", changed: "{0} was changed by another program.", keepMine: "Keep mine", takeOther: "Take the other", build: "Make the programs", building: "Making the programs for Windows, Linux and Mac…", built: "They are in the folder {0}, next to your program. Give them to your friends!", files: "Programs in {0}",
     lost: "Colibri stopped on the computer. Type “coli blocks” again: your program is kept here.",
     sounds: "Little sounds", zoom: "Size of the blocks", close: "Close", showText: "Show the text", skip: "Skip", next: "Next",
-    lineOf: "{0}, line {1}", moved: "Moved", added: "Added", keyboard: "Keyboard",
+    lineOf: "{0}, line {1}", moved: "Moved", added: "Added", keyboard: "Keyboard", tryText: "Try Colibri as text", games: "Games made with Colibri", packages: "Packages",
   },
   shortcuts: [
     ["↑ ↓", "go to another block"], ["← →", "go into its values"], ["Enter", "change the value"], ["/", "find a block and add it"],

@@ -333,6 +333,7 @@ class App {
       [t("look"), () => this.setLook(dark ? "light" : "dark"), { icon: "look" }],
       [t("sounds"), () => { keep("blockibri sounds", soundsOn() ? "off" : "on"); sound(520); }, { icon: "sounds", on: soundsOn() }],
       [t("keyboard"), () => this.shortcuts(), { icon: "keyboard" }],
+      ...onComputer ? [] : [null, ...[["tryText", "../"], ["games", "../games.html"], ["packages", "../packages/"]].map(([k, to]) => [t(k), () => { location.href = to; }, { icon: "link" }])],
     ]);
   }
   shortcuts() {

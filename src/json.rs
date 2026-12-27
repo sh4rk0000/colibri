@@ -1,4 +1,4 @@
-//! Cuts a JSON text in pieces, like included/json.c.
+//! Cuts a JSON text in pieces, like included/json.c. For the web page, and for what GitHub answers.
 
 pub struct Cut<'a> {
     b: &'a [u8],
@@ -13,6 +13,7 @@ impl<'a> Cut<'a> {
         let b = t.as_bytes();
         Cut { b, p: if b.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 }, depth: 0, out: vec![] }
     }
+    #[allow(dead_code)] // only for the web page
     pub fn row(&self) -> usize {
         1 + self.b[..self.p.min(self.b.len())].iter().filter(|c| **c == b'\n').count()
     }

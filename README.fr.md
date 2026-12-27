@@ -7,7 +7,7 @@
 
 Un petit langage de programmation qui crée de petits programmes rapides pour Windows, Linux et Mac.
 
-[**Essayer dans le navigateur**](https://sh4rk0000.github.io/colibri/) · [**Commencer**](#commencer) · [**Guide**](GUIDE.fr.md) · [**English**](README.md)
+[**Essayer dans le navigateur**](https://sh4rk0000.github.io/colibri/) · [**Blockibri**](https://sh4rk0000.github.io/colibri/blocks/) · [**Commencer**](#commencer) · [**Guide**](GUIDE.fr.md) · [**English**](README.md)
 
 </div>
 
@@ -17,6 +17,8 @@ Un petit langage de programmation qui crée de petits programmes rapides pour Wi
 - **Tout seul.** `coli build` crée un fichier par système, d'environ 100 Ko pour un petit programme. Rien à installer de l'autre côté.
 
 ## Commencer
+
+**Jamais programmé ? [Blockibri](https://sh4rk0000.github.io/colibri/blocks/)** : déplace des blocs, ils deviennent un vrai programme Colibri que tu vois grandir à côté. Sur ton ordinateur, `coli blocks` lance aussi les jeux et crée les programmes pour Windows, Linux et Mac.
 
 **Mac et Linux**, dans un terminal :
 
@@ -41,10 +43,17 @@ coli new hello
 | `coli new hello` | crée un dossier avec un premier programme |
 | `coli run game.coli` | lance le programme |
 | `coli build game.coli` | crée les programmes pour Windows, Linux et Mac |
+| `coli build --web game.coli` | crée une page web qui le fait marcher |
+| `coli blocks` | ouvre Blockibri |
 | `coli check game.coli` | cherche les erreurs sans lancer |
 | `coli tidy game.coli` | range les espaces |
-| `coli add table` | prend un [paquet](packages) |
+| `coli find jeux` | cherche un paquet |
+| `coli add table` | le prend |
 | `coli update` | prend le Colibri le plus récent |
+
+`coli build --web game.coli` crée une seule page web qui fait marcher ton jeu dans tous les navigateurs récents : mets-la sur GitHub Pages ou itch.io, ou envoie juste le fichier. [Des jeux à essayer](https://sh4rk0000.github.io/colibri/games.html).
+
+`coli find jeux` cherche des paquets, et [la page Paquets](https://sh4rk0000.github.io/colibri/packages/) les montre tous avec leurs fonctions et leur programme : dates, menus, dés, cartes en carrés, Markdown... Pour partager le tien, donne à ton projet GitHub le sujet `colibri-package`.
 
 Le premier `coli run` ou `coli build` prend quelques secondes, les suivants moins d'une.
 

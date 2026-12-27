@@ -30,7 +30,7 @@ Tout est dans le dossier `.colibri` de ton dossier personnel, et l'installeur aj
 
 ## Commencer avec des blocs : Blockibri
 
-Jamais programmé ? Déplace des blocs : ils deviennent un vrai programme Colibri, que tu vois grandir à côté. [Ouvre Blockibri](https://sh4rk0000.github.io/colibri/blocks/), il n'y a rien à installer. Sur ton ordinateur, il sait aussi ouvrir des fenêtres, lancer des jeux, et fabriquer des programmes pour tes amis :
+Jamais programmé ? Déplace des blocs : ils deviennent un vrai programme Colibri, que tu vois grandir à côté. [Ouvre Blockibri](https://sh4rk0000.github.io/colibri/blocks/), il n'y a rien à installer : les jeux y marchent aussi, dans un navigateur récent. Sur ton ordinateur, il ouvre et enregistre tes fichiers, et fabrique des programmes pour tes amis :
 
 ```sh
 coli blocks              # les programmes de ce dossier, dans ton navigateur
@@ -285,7 +285,8 @@ table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
 
 | | |
 |---|---|
-| `coli add table` | un [paquet officiel](packages) : `table`, `chart`, `csv`, `stats` |
+| `coli find jeux` | chercher un paquet : les officiels, puis ceux de tout le monde |
+| `coli add table` | un [paquet officiel](packages) : `table` `chart` `csv` `stats` `dates` `pattern` `terminal` `luck` `markdown` `tiles` |
 | `coli add user/project` | le projet de n'importe qui sur GitHub |
 | `coli add user/project@v1.2` | une version précise |
 | `coli add` | reprendre tout ce qui est écrit dans `packages.txt` |
@@ -293,9 +294,13 @@ table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
 
 Les paquets vont dans le dossier `packages`, et `packages.txt` retient les versions exactes. Donne `packages.txt` avec ton programme : `coli add` reprend les mêmes paquets sur un autre ordinateur. Pour avoir la dernière version d'un paquet, ajoute-le encore une fois.
 
-Un paquet est un programme comme le tien : il peut lire et effacer des fichiers. N'ajoute que ceux en qui tu as confiance.
+La page [Paquets](https://sh4rk0000.github.io/colibri/packages/) les montre tous, avec leurs fonctions et leur programme.
+
+Un paquet est un programme comme le tien : il peut lire et effacer des fichiers. Personne ne vérifie ceux qui ne sont pas officiels, alors lis-les d'abord. `coli add` dit qui l'a fait, et combien de lignes il y a à lire.
 
 **Fais le tien :** mets `hello.coli` dans un projet GitHub nommé `hello` (ou `coli-hello`). C'est tout : `coli add toi/hello`. S'il a besoin d'autres paquets, laisse son `packages.txt` à côté.
+
+**Pour que les autres le trouvent :** sur la page de ton projet sur GitHub, clique sur la roue à côté de *About* et ajoute le sujet (topic) `colibri-package`. Un peu plus tard, il est dans `coli find` et sur la page Paquets.
 
 ## Utiliser tous les cœurs de l'ordinateur
 

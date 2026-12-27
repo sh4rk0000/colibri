@@ -385,7 +385,7 @@ fn a_site_with_bad_visitors() {
     let mut c = quiet.swap_remove(1);
     let mut said = String::new();
     c.read_to_string(&mut said).unwrap();
-    assert!(said.starts_with("HTTP/1.1 408 "), "{said}");
+    assert!(said.starts_with("HTTP/1.1 408 "), "[{said}] after {:?}, the site: {:?}", start.elapsed(), p.try_wait());
     // leaving in the middle
     for _ in 0..50 {
         let mut c = call(port);

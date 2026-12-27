@@ -30,11 +30,21 @@ function find(chosen, env = process.env) {
   return [...folders, ...INSTALLED].map((d) => path.join(d, PROGRAM)).find(isFile) || null;
 }
 
+/**
+ * What coli says is in the language of VS Code. When VS Code is in English, coli chooses: many
+ * people have VS Code in English on a computer in another language.
+ */
+let spoken = {};
+function speak(name) {
+  spoken = process.env.COLIBRI_LANG || /^en\b/.test(name) ? {} : { COLIBRI_LANG: name };
+}
+const language = () => spoken;
+
 /** Starts coli and gives { code, out }. `stop()` ends it before. */
 function start(coli, args, cwd, input) {
   let child;
   const done = new Promise((resolve) => {
-    const options = { cwd, timeout: 10000, killSignal: "SIGKILL", maxBuffer: 1 << 24, windowsHide: true };
+    const options = { cwd, env: { ...process.env, ...spoken }, timeout: 10000, killSignal: "SIGKILL", maxBuffer: 1 << 24, windowsHide: true };
     child = execFile(coli, args, options, (error, out) => resolve({ code: error ? error.code : 0, out }));
     child.stdin.on("error", () => {}); // it stopped before reading everything
     child.stdin.end(input);
@@ -44,7 +54,7 @@ function start(coli, args, cwd, input) {
 
 /**
  * Checks the program `file`, with `text` instead of what is on the disk for the file `changed`.
- * `done` gives { mistakes: [{ file, line, column, message, hint }], unchecked: ["name"] },
+ * `done` gives { mistakes: [{ file, line, column, message, hint, text }], unchecked: ["name"] },
  * With a coli that doesn't know `--json` yet, it also gives `old: true`.
  */
 function check(coli, file, changed, text) {
@@ -78,4 +88,4 @@ async function tidy(coli, text) {
   }
 }
 
-module.exports = { find, check, tidy, isFile };
+module.exports = { find, check, tidy, isFile, speak, language };

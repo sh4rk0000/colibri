@@ -181,18 +181,14 @@ impl Renamer<'_> {
     }
     fn nothing<T>(&self, m: usize, name: &str, x: &str, at: Pos) -> Res<T> {
         let own = &self.own[m];
+        let mut all: Vec<&str> = own.calls.iter().chain(&own.vars).map(|s| s.as_str()).filter(|n| !self.hidden(m, n)).collect();
+        all.sort();
+        let near = closest(x, all.iter().copied()).map(|c| format!("did you mean `{name}.{c}`?"));
         if self.modules[m].hides {
-            let hint = format!("for your own file {name}.coli, write: import \"./{name}\"");
+            let hint = near.unwrap_or(format!("for your own file {name}.coli, write: import \"./{name}\""));
             return err_hint(at, format!("`{name}` comes with Colibri, and it has no `{x}`"), hint);
         }
-        let mut all: Vec<&str> = own.calls.iter().chain(&own.vars).map(|s| s.as_str()).filter(|n| !self.hidden(m, n)).collect();
-        let hint = match closest(x, all.iter().copied()) {
-            Some(c) => format!("did you mean `{name}.{c}`?"),
-            None => {
-                all.sort();
-                if all.is_empty() { "it is empty".to_string() } else { format!("it has: {}", all.join(", ")) }
-            }
-        };
+        let hint = near.unwrap_or_else(|| if all.is_empty() { "it is empty".to_string() } else { format!("it has: {}", all.join(", ")) });
         err_hint(at, format!("`{name}` has no `{x}`"), hint)
     }
     fn expr(&mut self, e: &mut Expr) -> Res<()> {

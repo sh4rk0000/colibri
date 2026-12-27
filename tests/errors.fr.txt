@@ -1,0 +1,396 @@
+line 2: `nmae` doesn't exist
+Hint: did you mean `name`?
+---
+ligne 2 : `nmae` n'existe pas
+Conseil : tu voulais dire `name` ?
+===
+line 2: `age` is a number, it can't become a text
+Hint: use another name for the new value
+---
+ligne 2 : `age` est un nombre, ça ne peut pas devenir un texte
+Conseil : prends un autre nom pour la nouvelle valeur
+===
+line 1: `if` needs something inside
+Hint: put the lines below it 4 spaces to the right
+---
+ligne 1 : il manque quelque chose dans `if`
+Conseil : décale les lignes du dessous de 4 espaces vers la droite
+===
+line 2: `=` gives a value to a name
+Hint: to compare two values, use ==
+---
+ligne 2 : `=` donne une valeur à un nom
+Conseil : pour comparer deux valeurs, utilise ==
+===
+line 1: this text is never closed
+Hint: add " at the end
+---
+ligne 1 : ce texte n'est jamais refermé
+Conseil : ajoute " à la fin
+===
+line 1: can't subtract a text and a number
+Hint: number(...) turns a text into a number
+---
+ligne 1 : impossible de faire un texte moins un nombre
+Conseil : number(...) transforme un texte en nombre
+===
+line 1: everything inside must be the same kind: here it's a number, but this is a text
+---
+ligne 1 : tout ce qu'il y a dedans doit être du même genre : ailleurs c'est un nombre, mais ici c'est un texte
+===
+line 1: can't compare a text with a number
+Hint: number(...) turns a text into a number
+---
+ligne 1 : impossible de comparer un texte avec un nombre
+Conseil : number(...) transforme un texte en nombre
+===
+line 1: `def` doesn't exist here
+Hint: use `func` to make a function
+---
+ligne 1 : `def` n'existe pas ici
+Conseil : utilise `func` pour créer une fonction
+===
+line 1: no need to import `random`
+Hint: files, random, time and maths are already included: remove this line
+---
+ligne 1 : pas besoin d'importer `random`
+Conseil : les fichiers, le hasard, le temps et les maths sont déjà là : enlève cette ligne
+===
+line 1: `True` doesn't exist here
+Hint: write `true`
+---
+ligne 1 : `True` n'existe pas ici
+Conseil : écris `true`
+===
+line 3: `score` belongs to the main program, this function can read it but not change it
+Hint: to change it, add `global score` at the start of the function
+---
+ligne 3 : `score` appartient au programme principal : cette fonction peut le lire, mais pas le changer
+Conseil : pour le changer, ajoute `global score` au début de la fonction
+===
+line 4: `y` may not have a value here
+Hint: give it a first value above, before the `if` or the loop: y = ...
+---
+ligne 4 : `y` n'a peut-être pas de valeur ici
+Conseil : donne-lui une première valeur plus haut, avant le `if` ou la boucle : y = ...
+===
+line 3: this uses `base`, which may not have a value yet
+Hint: move `base = ...` above this line
+---
+ligne 3 : cette ligne utilise `base`, qui n'a peut-être pas encore de valeur
+Conseil : mets `base = ...` au-dessus de cette ligne
+===
+line 1: `f` doesn't always return a value
+Hint: add a `return` at the end
+---
+ligne 1 : `f` ne rend pas toujours une valeur
+Conseil : ajoute un `return` à la fin
+===
+line 3: `f` also needs a value for `b`
+---
+ligne 3 : `f` a aussi besoin d'une valeur pour `b`
+===
+line 3: `f` gives no value back, so it can't be used here
+---
+ligne 3 : `f` ne rend pas de valeur, donc on ne peut pas s'en servir ici
+===
+line 1: the function `prnt` doesn't exist
+Hint: did you mean `print`?
+---
+ligne 1 : la fonction `prnt` n'existe pas
+Conseil : tu voulais dire `print` ?
+===
+line 2: a list of numbers has no function `append`
+Hint: use add(...)
+---
+ligne 2 : il n'y a pas de fonction `append` ici : c'est une liste de nombres
+Conseil : utilise add(...)
+===
+line 4: a P has no `lief`
+Hint: did you mean `life`?
+---
+ligne 4 : il n'y a pas de `lief` dans la thing P
+Conseil : tu voulais dire `life` ?
+===
+line 1: a P would contain a P, which contains a P... without end
+Hint: use a list instead, like `children = []`
+---
+ligne 1 : une thing P contiendrait une thing P, qui contiendrait une thing P... sans fin
+Conseil : utilise plutôt une liste, comme `children = []`
+===
+line 1: `break` and `continue` only work inside a loop
+---
+ligne 1 : `break` et `continue` ne marchent que dans une boucle
+===
+line 1: this `[` is never closed
+---
+ligne 1 : ce `[` n'est jamais refermé
+===
+line 1: this `(` is never closed
+---
+ligne 1 : ce `(` n'est jamais refermé
+===
+line 2: everything inside must be the same kind: here it's something unknown, but this is a list of something
+---
+ligne 2 : tout ce qu'il y a dedans doit être du même genre, et ça ne va pas avec une liste
+===
+line 3: I can't tell what kind of value this is
+Hint: does this function always call itself, without an end?
+---
+ligne 3 : je ne sais pas quel genre de valeur c'est
+Conseil : est-ce que cette fonction s'appelle elle-même sans fin ?
+===
+line 2: `f` calls itself with a different kind of value each time, without end
+---
+ligne 2 : `f` s'appelle elle-même sans fin, avec un autre genre de valeur à chaque fois
+===
+line 4: there is no item number 3: this list has 3 (numbers go from 0 to 2)
+---
+ligne 4 : il n'y a pas d'élément numéro 3 : cette liste en a 3 (les numéros vont de 0 à 2)
+===
+line 4: this list is empty, so there is no item number 0
+---
+ligne 4 : cette liste est vide : il n'y a pas d'élément numéro 0
+===
+line 2: can't divide by zero
+---
+ligne 2 : impossible de diviser par zéro
+===
+line 2: this whole number is too big (the limit is about 9 billion billion)
+---
+ligne 2 : ce nombre entier est trop grand (la limite est d'environ 9 milliards de milliards)
+===
+line 3: a function calls itself too many times without stopping
+---
+ligne 3 : une fonction s'appelle elle-même trop de fois sans s'arrêter
+===
+line 1: "12a" is not a number (check first with is_number)
+---
+ligne 1 : "12a" n'est pas un nombre (vérifie d'abord avec is_number)
+===
+line 2: "b" is not in this map (check with `in`, or use get)
+---
+ligne 2 : "b" n'est pas dans ce dictionnaire (vérifie avec `in`, ou utilise get)
+===
+line 1: can't read the file "/nope/x.txt" (No such file or directory)
+---
+ligne 1 : impossible de lire le fichier "/nope/x.txt" (il n'existe pas)
+===
+line 2: a whole number is needed here, but this is 2.5 (you can use round)
+---
+ligne 2 : il faut un nombre entier ici, mais c'est 2.5 (tu peux utiliser round)
+===
+line 3: there is no item number 3: this list has 3 (numbers go from 0 to 2)
+---
+ligne 3 : il n'y a pas d'élément numéro 3 : cette liste en a 3 (les numéros vont de 0 à 2)
+===
+line 1: can't take the square root of a negative number
+---
+ligne 1 : un nombre négatif n'a pas de racine carrée
+===
+line 1: I expected a value here, but found the end of the line
+---
+ligne 1 : il faut une valeur ici, mais j'ai trouvé la fin de la ligne
+===
+line 1: I didn't expect a text here
+Hint: to use a function, add ( ): print(...)
+---
+ligne 1 : je ne m'attendais pas à un texte ici
+Conseil : pour utiliser une fonction, ajoute ( ) : print(...)
+===
+line 3: this line is not lined up with the lines above
+Hint: use 4 spaces for each level
+---
+ligne 3 : cette ligne n'est pas alignée avec celles du dessus
+Conseil : mets 4 espaces par niveau
+===
+line 1: my own error
+---
+ligne 1 : my own error
+===
+line 3: a `try` needs a `catch` after it
+Hint: catch error
+---
+ligne 3 : après un `try`, il faut un `catch`
+Conseil : catch error
+===
+line 5: `x` may not have a value here
+Hint: give it a first value above, before the `if` or the loop: x = ...
+---
+ligne 5 : `x` n'a peut-être pas de valeur ici
+Conseil : donne-lui une première valeur plus haut, avant le `if` ou la boucle : x = ...
+===
+line 1: `raise` doesn't exist here
+Hint: use fail("what went wrong")
+---
+ligne 1 : `raise` n'existe pas ici
+Conseil : utilise fail("ce qui ne va pas")
+===
+line 1: the file*
+---
+ligne 1 : le fichier nothing here.coli n'existe pas
+===
+line 1: I expected `else` here, but found the end of the line
+Hint: a if test else b
+---
+ligne 1 : il faut `else` ici, mais j'ai trouvé la fin de la ligne
+Conseil : a if test else b
+===
+line 1: both sides must be the same kind: here a text, there a number
+---
+ligne 1 : les deux côtés doivent être du même genre : ici un texte, là un nombre
+===
+line 4: two
+---
+ligne 4 : two
+===
+line 6: there is no item number 8: this list has 1 (numbers go from 0 to 0)
+---
+ligne 6 : il n'y a pas d'élément numéro 8 : cette liste en a 1 (les numéros vont de 0 à 0)
+===
+line 1: I can't find `nothing`
+Hint: make a file nothing.coli, or get the package: coli add nothing
+---
+ligne 1 : je ne trouve pas `nothing`
+Conseil : crée un fichier nothing.coli, ou prends le paquet : coli add nothing
+===
+line 2: `units` is a file of functions, not a value
+Hint: use something inside it, like units.name(...)
+---
+ligne 2 : `units` est un fichier de fonctions, pas une valeur
+Conseil : utilise quelque chose qui est dedans, comme units.nom(...)
+===
+line 2: `units` has no `squar`
+Hint: did you mean `units.square`?
+---
+ligne 2 : il n'y a pas de `squar` dans `units`
+Conseil : tu voulais dire `units.square` ?
+===
+line 2: `units.square` needs ( ) to be used
+Hint: units.square(...)
+---
+ligne 2 : il faut ( ) après `units.square` pour l'utiliser
+Conseil : units.square(...)
+===
+line 2: `units.unit` is not a function
+Hint: remove the ( )
+---
+ligne 2 : `units.unit` n'est pas une fonction
+Conseil : enlève les ( )
+===
+line 2: `units.unit` can only be changed inside `units`
+Hint: make a function in units that changes it
+---
+ligne 2 : `units.unit` ne peut être changé que dans `units`
+Conseil : crée dans units une fonction qui le change
+===
+line 1: `units` is also the name of something else here
+Hint: give it another name: import units as other
+---
+ligne 1 : `units` est aussi le nom d'autre chose ici
+Conseil : donne-lui un autre nom : import units as other
+===
+line 2: this file is already there with `import`
+Hint: choose: `import` or `use`, not both
+---
+ligne 2 : ce fichier est déjà là avec `import`
+Conseil : choisis : `import` ou `use`, pas les deux
+===
+line 2: `units.square` also needs a value for `n`
+---
+ligne 2 : `units.square` a aussi besoin d'une valeur pour `n`
+===
+line 1: import one thing per line
+Hint: import units
+---
+ligne 1 : importe une seule chose par ligne
+Conseil : import units
+===
+line 1: `from` doesn't exist here
+Hint: write `import tools`, then tools.name(...)
+---
+ligne 1 : `from` n'existe pas ici
+Conseil : écris `import tools`, puis tools.nom(...)
+===
+line 2: `import` can't be inside a block
+Hint: move it to the left edge
+---
+ligne 2 : `import` ne peut pas être dans un bloc
+Conseil : colle-le au bord gauche
+===
+line 6: `win` can't run in a `parallel`: it changes `score`, which belongs to the whole program
+Hint: give the result with `return`, and use it after the loop
+---
+ligne 6 : `win` ne peut pas être dans un `parallel` : elle change `score`, qui appartient à tout le programme
+Conseil : donne le résultat avec `return`, et utilise-le après la boucle
+===
+line 1: `ask` can't be used in a `parallel`
+Hint: do it before or after the loop
+---
+ligne 1 : `ask` ne peut pas s'utiliser dans un `parallel`
+Conseil : fais-le avant ou après la boucle
+===
+line 5: `f` can't run in a `parallel`: it uses `ask`
+Hint: give the result with `return`, and use it after the loop
+---
+ligne 5 : `f` ne peut pas être dans un `parallel` : elle utilise `ask`
+Conseil : donne le résultat avec `return`, et utilise-le après la boucle
+===
+line 2: `net.udp` can't run in a `parallel`: `net` works on one core only
+Hint: give the result with `return`, and use it after the loop
+---
+ligne 2 : `net.udp` ne peut pas être dans un `parallel` : `net` ne marche que sur un seul cœur
+Conseil : donne le résultat avec `return`, et utilise-le après la boucle
+===
+line 1: `parallel` needs a list, but this is a text
+Hint: cut it first: text.lines() or text.split(",")
+---
+ligne 1 : `parallel` a besoin d'une liste, mais c'est un texte
+Conseil : coupe-le d'abord : text.lines() ou text.split(",")
+===
+line 1: `parallel` goes in front of a list
+Hint: results = parallel [work(x) for x in list]
+---
+ligne 1 : `parallel` se met devant une liste
+Conseil : results = parallel [work(x) for x in list]
+===
+line 3: a `parallel` can't change something that was made outside of it
+---
+ligne 3 : un `parallel` ne peut pas changer quelque chose qui a été créé en dehors de lui
+===
+line 1: can't divide by zero
+---
+ligne 1 : impossible de diviser par zéro
+===
+line 3: `game.picture` can't work with this: this must be a list of whole numbers
+---
+ligne 3 : `game.picture` ne peut rien faire avec ça : il faut ici une liste de nombres entiers
+===
+line 3: too many comparisons in a row
+Hint: put the value in the middle in a variable first
+---
+ligne 3 : il y a trop de comparaisons à la suite
+Conseil : mets d'abord la valeur du milieu dans une variable
+===
+line 2: `ui` has no `zzz`
+Hint: it has: button, check, close, columns, field, image, label, line, list, look, menu, next_side, open, running, sides, slider, space, title
+---
+ligne 2 : il n'y a pas de `zzz` dans `ui`
+Conseil : il y a : button, check, close, columns, field, image, label, line, list, look, menu, next_side, open, running, sides, slider, space, title
+===
+line 2: `ui` has no `menu_draw`*
+---
+ligne 2 : il n'y a pas de `menu_draw` dans `ui`
+Conseil : il y a : button, check, close, columns, field, image, label, line, list, look, menu, next_side, open, running, sides, slider, space, title
+===
+line 3: a store.Store has no `values2`
+Hint: it has: set(), get(), list(), add(), has(), remove(), names(), close()
+---
+ligne 3 : il n'y a pas de `values2` dans la thing store.Store
+Conseil : il y a : set(), get(), list(), add(), has(), remove(), names(), close()
+===
+line 2: a net.Client has no `zzz`
+Hint: it has: open, news, text, name, host
+---
+ligne 2 : il n'y a pas de `zzz` dans la thing net.Client
+Conseil : il y a : open, news, text, name, host

@@ -8,6 +8,8 @@ const vscode = require("vscode");
 const coli = require("./coli");
 const { NAME, outline, lineUp, usedFile, importedFiles } = require("./outline");
 const { suggest, explain } = require("./suggest");
+// the translations are in languages/ of the project, pack.py puts them in the package
+const { t } = vscode.l10n;
 
 const INSTALL = "https://github.com/sh4rk0000/colibri#start";
 const PAUSE = 400; // milliseconds without typing before looking for mistakes
@@ -32,10 +34,12 @@ function findColi(asked) {
   }
   if (!found && (asked || !told)) {
     told = true;
-    const button = "Install Colibri";
-    const why = chosen ? `There is no coli at ${chosen}: look at the setting colibri.path.` : "Colibri is not on this computer yet, or I can't find it.";
+    const button = t("Install Colibri");
+    const why = chosen
+      ? t("There is no coli at {0}: look at the setting colibri.path. It is needed to run programs and to show mistakes.", chosen)
+      : t("Colibri is not on this computer yet, or I can't find it. It is needed to run programs and to show mistakes.");
     vscode.window
-      .showInformationMessage(`${why} It is needed to run programs and to show mistakes.`, button)
+      .showInformationMessage(why, button)
       .then((b) => b === button && vscode.env.openExternal(vscode.Uri.parse(INSTALL)));
   }
   return found;
@@ -44,9 +48,9 @@ function findColi(asked) {
 /** Nothing is started, and no other file is read, for a folder that the user doesn't trust. */
 function trusted(asked) {
   if (!vscode.workspace.isTrusted && asked) {
-    const button = "Show";
+    const button = t("Show");
     vscode.window
-      .showInformationMessage("This folder is in restricted mode. To run its programs, tell VS Code that you trust it.", button)
+      .showInformationMessage(t("This folder is in restricted mode. To run its programs, tell VS Code that you trust it."), button)
       .then((b) => b === button && vscode.commands.executeCommand("workbench.trust.manage"));
   }
   return vscode.workspace.isTrusted;
@@ -136,9 +140,9 @@ async function check(doc) {
   waiting.delete(key(doc.uri));
   if (answer.old && !tooOld) {
     tooOld = true;
-    const button = "Update Colibri";
+    const button = t("Update Colibri");
     vscode.window
-      .showInformationMessage("This version of Colibri is too old to show mistakes while you type.", button)
+      .showInformationMessage(t("This version of Colibri is too old to show mistakes while you type."), button)
       .then((b) => b === button && vscode.env.openExternal(vscode.Uri.parse(INSTALL)));
   }
   answers.set(key(doc.uri), [...answer.mistakes.flatMap((m) => underline(doc, file, m)), ...answer.unchecked.flatMap((n) => notChecked(doc, n))]);
@@ -146,13 +150,15 @@ async function check(doc) {
 }
 
 function underline(doc, file, mistake) {
-  const message = mistake.hint ? `${mistake.message}\nHint: ${mistake.hint}` : mistake.message;
+  const message = mistake.text || [mistake.message, mistake.hint && `Hint: ${mistake.hint}`].filter(Boolean).join("\n"); // coli 0.3 has no `text`
   if (mistake.file === file) return [{ uri: doc.uri, diagnostic: diagnostic(rangeOf(doc.getText(), mistake), message) }];
   // in another file: there, and on the line that brings it
   const out = [];
-  const where = mistake.file ? `${path.basename(mistake.file)}, line ${mistake.line}` : "a module of Colibri";
+  const there = mistake.file
+    ? t("There is a mistake in {0}, line {1}: {2}", path.basename(mistake.file), mistake.line, message)
+    : t("There is a mistake in a module of Colibri: {0}", message);
   const line = bringing(doc, file, mistake.file);
-  const other = line === undefined ? null : diagnostic(doc.lineAt(line).range, `There is a mistake in ${where}: ${message}`);
+  const other = line === undefined ? null : diagnostic(doc.lineAt(line).range, there);
   if (mistake.file) {
     const uri = vscode.Uri.file(mistake.file);
     const range = rangeOf(read(mistake.file) || "", mistake);
@@ -200,7 +206,7 @@ function notChecked(doc, name) {
   if (!f) return [];
   const start = doc.lineAt(f.line).text.indexOf(f.use);
   const range = new vscode.Range(f.line, start, f.line, start + f.name.length);
-  const message = `Nothing uses \`${f.name}\` yet, so it is not fully checked.`;
+  const message = t("Nothing uses `{0}` yet, so it is not fully checked.", f.name);
   return [{ uri: doc.uri, diagnostic: diagnostic(range, message, vscode.DiagnosticSeverity.Hint) }];
 }
 
@@ -227,7 +233,7 @@ async function start(action, name, uri) {
   if (!trusted(true)) return;
   let doc = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
   if (!doc || !isColibri(doc)) {
-    vscode.window.showInformationMessage("Open a .coli file first.");
+    vscode.window.showInformationMessage(t("Open a .coli file first."));
     return;
   }
   const program = findColi(true);
@@ -243,14 +249,14 @@ async function start(action, name, uri) {
   for (const f of filesOf(file)) {
     const d = openFile(f);
     if (d?.isDirty && !(await d.save())) {
-      vscode.window.showWarningMessage(`${path.basename(f)} can't be saved, so nothing was started.`);
+      vscode.window.showWarningMessage(t("{0} can't be saved, so nothing was started.", path.basename(f)));
       return;
     }
   }
   await stop(action, file);
 
   // a "process" task has no shell, keeps its terminal open at the end, and can read the keyboard
-  const how = new vscode.ProcessExecution(program, [action, file], { cwd: path.dirname(file) });
+  const how = new vscode.ProcessExecution(program, [action, file], { cwd: path.dirname(file), env: coli.language() });
   const scope = vscode.workspace.getWorkspaceFolder(uri) || vscode.TaskScope.Global;
   const task = new vscode.Task({ type: "colibri", action, file }, scope, `${name} ${path.basename(file)}`, "Colibri", how, []);
   task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, focus: action === "run", clear: true, echo: false };
@@ -350,6 +356,7 @@ const tidying = {
 // ------------------------------------------------------------------ start and stop
 
 function activate(context) {
+  coli.speak(vscode.env.language);
   mistakes = vscode.languages.createDiagnosticCollection("colibri");
   const files = [
     { language: "colibri", scheme: "file" },
@@ -357,8 +364,8 @@ function activate(context) {
   ];
   context.subscriptions.push(
     mistakes,
-    vscode.commands.registerCommand("colibri.run", command("run", "Run")),
-    vscode.commands.registerCommand("colibri.build", command("build", "Build")),
+    vscode.commands.registerCommand("colibri.run", command("run", t("Run"))),
+    vscode.commands.registerCommand("colibri.build", command("build", t("Build"))),
     vscode.languages.registerCompletionItemProvider(files, suggestions, "."),
     vscode.languages.registerHoverProvider(files, tips),
     vscode.languages.registerOnTypeFormattingEditProvider(files, lining, "e", "f", "h"),

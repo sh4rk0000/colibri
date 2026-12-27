@@ -65,7 +65,7 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 
 ## Start
 
-**Never programmed? [Blockibri](https://sh4rk0000.github.io/colibri/blocks/)**: move blocks, and they become a real Colibri program that you see growing next to them. On your computer, `coli blocks` also runs games and makes programs for Windows, Linux and Mac.
+**Never programmed? [Blockibri](https://sh4rk0000.github.io/colibri/blocks/)**: move blocks, and they become a real Colibri program that you see growing next to them. It works in your browser, with nothing to install. On your computer, `coli blocks` opens it for the programs of a folder, and also makes them for Windows, Linux and Mac.
 
 **Mac and Linux**, in a terminal:
 
@@ -89,25 +89,23 @@ coli new hello
 |:--|:--|
 | `coli new hello` | makes a folder with a first program |
 | `coli run game.coli` | runs the program |
-| `coli watch game.coli` | the same, and starts it again each time you save |
-| `coli step game.coli` | shows it line by line, with its variables |
+| `coli watch game.coli` | runs it, and starts it again each time you save |
+| `coli step game.coli` | shows it line by line with its variables, even backwards |
 | `coli speed game.coli` | says which lines take the time |
 | `coli build game.coli` | makes the Windows, Linux and Mac programs |
-| `coli build --web game.coli` | makes a web page that plays it |
-| `coli blocks` | opens Blockibri |
+| `coli build --web game.coli` | makes one web page that runs it |
+| `coli blocks` | opens Blockibri in your browser |
 | `coli check game.coli` | looks for mistakes without running |
 | `coli tidy game.coli` | puts the spaces in order |
 | `coli find game` | looks for a [package](#packages) |
-| `coli add table` | gets it |
+| `coli add table` | gets a package |
 | `coli update` | gets the newest Colibri |
 
-`coli build --web game.coli` makes one web page that plays your game in any recent browser: put it on GitHub Pages or itch.io, or just send the file. [Some games to try](https://sh4rk0000.github.io/colibri/games.html).
-
-`coli watch` starts your program again each time you save, `coli step` shows it line by line with its variables, even backwards, and `coli speed` tells you which line is slow.
+The page of `coli build --web` works in any recent browser, on phones too: put it on GitHub Pages or itch.io, or just send the file. [Some games to try](https://sh4rk0000.github.io/colibri/games.html).
 
 The first `coli run` or `coli build` takes a few seconds, the next ones less than one.
 
-**VS Code:** the extension in [`editors/vscode`](editors/vscode) adds a Run button (F5), underlines mistakes while you type, and suggests functions with examples. Download [colibri-vscode.vsix](../../releases/latest/download/colibri-vscode.vsix), then choose **Install from VSIX** in the `…` menu of the extensions.
+**VS Code:** the extension in [`editors/vscode`](editors/vscode) adds a Run button (F5), underlines mistakes while you type, suggests functions with examples, and goes through a program line by line. Download [colibri-vscode.vsix](../../releases/latest/download/colibri-vscode.vsix), then choose **Install from VSIX** in the `…` menu of the extensions.
 
 Colibri speaks English. It knows French too: put `COLIBRI_LANG=fr` in front of a command, or choose it in the menu of a page. [One text file](languages/fr.txt) is enough to add your language.
 
@@ -181,15 +179,15 @@ pages = parallel [web.get(a) for a in addresses]            # on every core of t
 <a href="examples/nectar/nectar.coli"><img src="assets/nectar.png" height="320" alt="A hummingbird made of triangles flies over a river, between flowers, trees and mountains"></a>
 <a href="examples/calculator.coli"><img src="assets/calculator.png" height="320" alt="A calculator with dark buttons"></a>
 <br>
-<sub>Both are plain Colibri: a 3D game with <a href="examples/nectar/engine.coli">its own 3D engine</a>, and a calculator in 60 lines. Everything you see is computed by the program.</sub>
+<sub>Both are plain Colibri: a 3D game with <a href="examples/nectar/engine.coli">its own 3D engine</a>, and a calculator in 60 lines. No picture is loaded: the programs draw everything.</sub>
 </p>
 
-- **`game`** has pictures, animations, music, gamepads and full screen. Play [Nectar](examples/nectar/nectar.coli), the 3D one, or [a smaller game](examples/flappy.coli) to learn from.
-- On a Mac and in a web page, your games are drawn by the graphics card, with nothing to install and nothing to change: 5,000 moving pictures at 60 images per second, and real 3D with `game.triangles`. Elsewhere, all the cores of the processor draw them.
+- **`game`** has pictures, animations, music, gamepads and full screen, and `game.triangles` for 3D. [Play Nectar](https://sh4rk0000.github.io/colibri/play/nectar.html), the 3D one, or read [a smaller game](examples/flappy.coli).
+- **The graphics card** draws your games on a Mac and in a web page, with nothing to change in the program: an Apple M4 moves 5,000 pictures at 60 images per second. On Windows and Linux, all the cores of the processor draw them.
 - **`ui`** makes windows with buttons, fields, lists and sliders in a few lines, like [the calculator](examples/calculator.coli).
-- **`web.serve`** makes a web site in five lines, and **`store`** keeps scores, texts or whole things between two runs: nothing to install, no database. Together they make [a guest book](examples/site.coli).
-- **Functions are values.** Give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn, and no speed lost.
-- **`web.serve`** also takes the files that visitors send (`page.file("photo").save(...)`), and **`web.serve_https`** makes the same site with https: [a photo album](examples/photos.coli).
+- **`web.serve`** makes a web site in five lines, and takes the files that visitors send. **`web.serve_https`** makes the same one with https. See [a photo album](examples/photos.coli).
+- **`store`** keeps scores, texts or whole things between two runs, without a database, like in [this guest book](examples/site.coli).
+- **Functions are values.** Give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn.
 
 Use every core with one word: `parallel`. Starting it costs a few millionths of a second, so even a game can do it in every picture.
 
@@ -278,7 +276,7 @@ table.show([["Zoe", "12"], ["Max", "7.5"]], "name, points")
 
 Out of eleven small programs, eight are faster in Colibri than in Rust, one takes the same time, and two are slower: `image` (1.1 times) and `nbody` (1.4 times). And Colibri always checks that whole numbers don't overflow.
 
-Points, vectors and colors cost nothing to make: a small thing made of numbers that only one place knows never goes through the memory.
+Points, vectors and colors cost almost nothing to make: most small things made of numbers never go through the memory.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
@@ -328,7 +326,7 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 
 </details>
 
-## Next
+## What is done, and what is next
 
 - [x] Lists, maps, things, files, maths, random
 - [x] Windows, Linux and Mac programs from one computer
@@ -347,6 +345,7 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Programs and games in a web page
 - [x] Blockibri: make programs by moving blocks
 - [x] `coli watch`, `coli step` and `coli speed`
+- [x] Functions as values, and `match`
 - [x] `coli find`, and a page with all the packages
 - [x] Your own web site with https, and files sent by visitors
 - [ ] Colibri in the store of VS Code

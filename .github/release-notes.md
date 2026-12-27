@@ -2,16 +2,15 @@
 
 ## What is new in 0.4
 
-- **[Blockibri](https://sh4rk0000.github.io/colibri/blocks/)**: move blocks, and they become a real Colibri program. In your browser without installing anything, games included, or on your computer with `coli blocks`.
-- **`coli build --web game.coli`** makes one web page that plays your game or your program in any recent browser, on phones too. [Some games to try](https://sh4rk0000.github.io/colibri/games.html).
-- **`coli find`** and [the page Packages](https://sh4rk0000.github.io/colibri/packages/) show the packages of everybody. Six new official ones: `dates`, `pattern`, `terminal`, `luck`, `markdown`, `tiles`.
-- **`web.serve`** also takes the files that visitors send (`page.file("photo").save(...)`), and **`web.serve_https`** makes the same site with https. Try [`examples/photos.coli`](https://github.com/sh4rk0000/colibri/blob/main/examples/photos.coli).
-- **See what your program does.** `coli watch` starts your program again each time you save, `coli step` shows it line by line with its variables, even backwards, and `coli speed` tells you which line is slow.
-- **Faster games.** On a Mac and in a web page, your games are drawn by the graphics card, with nothing to install and nothing to change: 5,000 moving pictures at 60 images per second, and real 3D with `game.triangles`. Elsewhere, all the cores of the processor draw them.
-- **Functions are values:** give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn, and no speed lost. `pass` is a line that does nothing yet.
-- **Faster small things.** Points, vectors and colors cost nothing to make: a small thing made of numbers that only one place knows never goes through the memory.
-- **English everywhere, French when you ask for it:** Colibri doesn't follow the language of your computer any more. Put `COLIBRI_LANG=fr` in front of a command, choose Français in the menu of a page, or use the setting `colibri.language` of VS Code.
-- **[The page to try Colibri](https://sh4rk0000.github.io/colibri/)** now runs games and windows too.
+- **[Blockibri](https://sh4rk0000.github.io/colibri/blocks/):** move blocks, and they become a real Colibri program, games included. In your browser with nothing to install, or on your computer with `coli blocks`.
+- **Programs in a web page:** `coli build --web game.coli` makes one file that works in any recent browser, on phones too. [Some games to try](https://sh4rk0000.github.io/colibri/games.html). [The page to try Colibri](https://sh4rk0000.github.io/colibri/) runs games and windows too.
+- **See what your program does:** `coli watch` starts it again each time you save, `coli step` shows it line by line with its variables, even backwards, and `coli speed` tells you which line is slow.
+- **Faster games, and 3D:** on a Mac and in a web page, the graphics card draws your games, with nothing to change in them. On Windows and Linux, all the cores of the processor do. `game.triangles` is there for 3D.
+- **Web sites:** `web.serve` takes the files that visitors send, and `web.serve_https` makes the same site with https. Try [`examples/photos.coli`](https://github.com/sh4rk0000/colibri/blob/main/examples/photos.coli).
+- **Functions are values:** give a function to another one, keep it in a list or a map. `match` chooses between several cases, and `pass` is a line that does nothing.
+- **Packages:** `coli find` looks for them, and [the page Packages](https://sh4rk0000.github.io/colibri/packages/) shows what is inside. Six new official ones: `dates`, `pattern`, `terminal`, `luck`, `markdown`, `tiles`.
+- **Faster small things:** points, vectors and colors cost almost nothing to make.
+- **English everywhere, other languages when you ask:** Colibri doesn't follow the language of your computer any more. For French, put `COLIBRI_LANG=fr` in front of a command, choose Français in the menu of a page, or in the setting `colibri.language` of VS Code.
 
 ## Install
 

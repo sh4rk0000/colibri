@@ -90,6 +90,7 @@ jobs:
         working-directory: playground
       - run: bash .github/show.sh python3 tests/cross.py build
       - run: bash .github/show.sh python3 tests/fuzz.py 200
+      - run: bash .github/show.sh python3 tests/fuzz.py 100 $RANDOM step # line by line too, forwards and backwards
       - uses: actions/upload-artifact@v7
         with:
           name: programs

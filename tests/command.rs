@@ -1,0 +1,59 @@
+//! What `coli` says to somebody who makes a mistake, and the first program of `coli new`.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+#[test]
+fn commands() {
+    let dir = std::env::temp_dir().join(format!("colibri-command-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let coli = |args: &str| {
+        let args = args.split(' ').filter(|a| !a.is_empty()).map(|a| a.replace('_', " "));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
+        let mut p = c.args(args).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let _ = p.stdin.take().unwrap().write_all(b"Zoe\n");
+        let o = p.wait_with_output().unwrap();
+        let text = String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap();
+        (o.status.success(), text.replace("\r\n", "\n").replace('\\', "/"))
+    };
+    let bad = |args: &str, want: &str| {
+        let (ok, text) = coli(args);
+        assert!(!ok && text == format!("Error: {want}\n"), "coli {args}\n{text}");
+    };
+    let good = |args: &str, want: &str| {
+        let (ok, text) = coli(args);
+        assert!(ok && text.contains(want), "coli {args}\n{text}");
+    };
+    good("", "coli new hello");
+    assert_eq!(coli(""), coli("help"));
+    bad("run", "which file?\nHint: coli run game.coli   (no program yet? coli new game)");
+    bad("new", "which name?\nHint: coli new hello");
+    bad("new a/b", "`a/b` can't be the name of a program\nHint: use letters, digits, - and _, for example: coli new hello");
+    good("new game", "coli run game.coli");
+    bad("new game", "game already exists here\nHint: choose another name");
+    good("check game/game.coli", "No mistakes found.");
+    good("tidy --check game", "already tidy");
+    good("run game/game.coli", "Hello Zoe!");
+    good("new my_game", "cd \"my game\"\n  coli run \"my game.coli\"");
+    bad("run game", "game is a folder, not a program\nHint: coli run game/game.coli");
+    bad("game", "game is a folder, not a program\nHint: coli run game/game.coli");
+    bad("check my_game", "my game is a folder, not a program\nHint: coli check \"my game/my game.coli\"");
+
+    std::fs::copy(dir.join("game/game.coli"), dir.join("zoo.coli")).unwrap();
+    std::fs::copy(dir.join("game/game.coli"), dir.join("bird.coli.txt")).unwrap();
+    bad("check", "which file?\nHint: coli check zoo.coli");
+    bad("zoe.coli", "the file zoe.coli doesn't exist\nHint: did you mean zoo.coli?");
+    bad("run zoo", "zoo doesn't end with .coli\nHint: coli run zoo.coli");
+    bad("zoo", "zoo doesn't end with .coli\nHint: coli run zoo.coli");
+    bad("run bird.coli", "the file bird.coli doesn't exist\nHint: its name is bird.coli.txt: remove the .txt at the end");
+    bad("run bird.coli.txt", "bird.coli.txt ends with .txt\nHint: rename it bird.coli");
+    bad("run something.coli", "the file something.coli doesn't exist\nHint: there is zoo.coli");
+    bad("run nowhere/a.coli", "the file nowhere/a.coli doesn't exist\nHint: go to the folder of your program first: cd folder");
+    bad("rum zoo.coli", "I don't know the command rum\nHint: did you mean coli run?");
+    bad("dance", "I don't know the command dance\nHint: coli help shows them all");
+    bad("build --windows", "which file?\nHint: coli build zoo.coli");
+    bad("build zoo.coli --mak", "I don't know the option --mak\nHint: coli build game.coli --windows --linux --mac -o name");
+    bad("tidy --chek zoo.coli", "I don't know the option --chek\nHint: coli tidy --check game.coli");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

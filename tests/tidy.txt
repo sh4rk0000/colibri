@@ -1,0 +1,274 @@
+import   web
+use  "tools"
+x=5
+long_name  =  -  6+x*2
+y   = [ 1,2 , 3 ,]
+a,b=b , a
+print( x,y [0] ,y[-1] , - x )
+x+=1
+x **=2
+z=x**2//3%4 
+---
+import web
+use "tools"
+x = 5
+long_name = -6 + x * 2
+y = [1, 2, 3,]
+a, b = b, a
+print(x, y[0], y[-1], -x)
+x += 1
+x **= 2
+z = x ** 2 // 3 % 4
+===
+if (x>3)and not(y==[ ])or -x<-2
+  y .add (5)
+  if x!=2 :print( "yes" )
+  else if x in[1,2]
+      x= - 1
+---
+if (x > 3) and not (y == []) or -x < -2
+    y.add(5)
+    if x != 2: print("yes")
+    else if x in [1, 2]
+        x = -1
+===
+if true
+→z = "tab"
+→if false
+→→zz='x'if z=="tab"else"b"
+---
+if true
+    z = "tab"
+    if false
+        zz = 'x' if z == "tab" else "b"
+===
+# texts and what is in them stay the same
+print("a  b {x+1}   {y [0]}{"in,{ z }"}" , '#no')
+t="""
+   keep   this  |
+→and,this
+"""   # not this   |
+for i in 10 to(0)step -1
+  print(i)
+---
+# texts and what is in them stay the same
+print("a  b {x+1}   {y [0]}{"in,{ z }"}", '#no')
+t = """
+   keep   this  |
+→and,this
+"""   # not this
+for i in 10 to (0) step -1
+    print(i)
+===
+to=[parallel [f(i)for i in 1 to 3],parallel [0] , parallel[ [x for x in y] ] ]
+step=1-2
+step (1)
+to[step]=1 to step -1
+---
+to = [parallel [f(i) for i in 1 to 3], parallel[0], parallel[[x for x in y]]]
+step = 1 - 2
+step(1)
+to[step] = 1 to step - 1
+===
+
+
+
+x = 1
+
+
+
+y = 2
+func f(a,b = 2)
+  return a
+
+func one(): return 1
+func two()
+  return 2
+# about three
+func three()
+
+  x=1
+
+
+  return x
+f(1)
+thing T
+  a=1
+  func m()
+    a-=1
+
+
+
+---
+x = 1
+
+y = 2
+func f(a, b = 2)
+    return a
+
+func one(): return 1
+func two()
+    return 2
+
+# about three
+func three()
+
+    x = 1
+
+    return x
+f(1)
+thing T
+    a = 1
+    func m()
+        a -= 1
+===
+if a
+  # first
+  x()
+  # in the if
+     # a bit off
+#  x()
+  if b
+    x()
+    # in b
+  # in a
+# at the edge
+elif c
+      # before
+  x()   # behind
+---
+if a
+    # first
+    x()
+    # in the if
+    # a bit off
+#  x()
+    if b
+        x()
+        # in b
+    # in a
+# at the edge
+elif c
+    # before
+    x()   # behind
+===
+b=1          # these three
+longer=2     # stay
+if b
+  x=1        # together
+             # with this one
+
+y=2 # near
+yy=3 # near too
+z = 1# touching
+---
+b = 1          # these three
+longer = 2     # stay
+if b
+    x = 1      # together
+               # with this one
+
+y = 2 # near
+yy = 3 # near too
+z = 1  # touching
+===
+short     = 1
+long      = 100
+longer    =   5
+grid=[[1,   2,   3],
+      [10,  20,  30],
+
+      [100, 200, 300]]
+right = [
+    [  1,   2],
+    [100, -20],
+    # half
+    [ -5,   3]
+  ]
+ages = {
+  "a"    : 1,
+  "bcd"  : 2.5
+}
+numbers = [
+    1, 2,
+  100, 3
+]
+---
+short  = 1
+long   = 100
+longer =   5
+grid = [[1,   2,   3],
+        [10,  20,  30],
+
+        [100, 200, 300]]
+right = [
+    [  1,   2],
+    [100, -20],
+    # half
+    [ -5,   3]
+]
+ages = {
+    "a"  : 1,
+    "bcd": 2.5
+}
+numbers = [
+      1, 2,
+    100, 3
+]
+===
+total=foo(1,
+  2,
+     bar( 3,
+  4),
+  )
+other=foo(a,
+          b
+         )
+print( "a" )
+print( "b" )
+func f(a,
+       b=2)
+  return a+
+---
+Error
+===
+total=foo(1,
+  2,
+     bar( 3,
+  4),
+  )
+other=foo(a,
+          b
+         )
+print( "a" )
+print( "b" )
+func f(a,
+       b=2)
+  return (a+
+     b)
+---
+total = foo(1,
+    2,
+    bar(3,
+        4),
+)
+other = foo(a,
+            b
+           )
+print("a")
+print("b")
+func f(a,
+       b = 2)
+    return (a +
+        b)
+===
+x = 1
+    y = 2
+---
+Error
+===
+---
+===
+# only this
+---
+# only this

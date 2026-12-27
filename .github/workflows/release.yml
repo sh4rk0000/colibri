@@ -18,6 +18,7 @@ jobs:
           - { os: ubuntu-22.04, name: linux, zig: x86_64-linux }
           - { os: ubuntu-22.04-arm, name: linux-arm, zig: aarch64-linux }
           - { os: macos-latest, name: mac, zig: aarch64-macos }
+          - { os: macos-latest, name: mac-intel, zig: x86_64-macos, target: x86_64-apple-darwin } # made on an Apple chip
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -39,13 +40,17 @@ jobs:
           if [ "$ext" = zip ]; then 7z x "$file" -otoolchain > /dev/null; else tar -xJf "$file" -C toolchain; fi
           mv "toolchain/zig-${{ matrix.zig }}-$ZIG" toolchain/zig
       - run: cargo test --release
+        if: ${{ !matrix.target }}
       - run: cargo build --release
+        if: ${{ !matrix.target }}
+      - run: rustup target add ${{ matrix.target }} && cargo build --release --target ${{ matrix.target }}
+        if: ${{ matrix.target }}
       - name: Pack
         run: |
           mkdir colibri
-          cp target/release/coli* colibri/ && rm -f colibri/*.d colibri/*.pdb
+          cp target/${{ matrix.target }}/release/coli* colibri/ && rm -f colibri/*.d colibri/*.pdb
           cp -r examples GUIDE.md GUIDE.fr.md LICENSE toolchain/zig colibri/
-          # the packed copy works alone, far from the sources
+          # the packed copy works alone, far from the sources (Apple chips can start the Intel one)
           cp -r colibri "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try" && ./coli run examples/game.coli && cd -
           if [ "$RUNNER_OS" = Windows ]; then 7z a "colibri-${{ matrix.name }}.zip" colibri > /dev/null
           else tar -cJf "colibri-${{ matrix.name }}.tar.xz" colibri; fi
@@ -63,6 +68,7 @@ jobs:
         with:
           path: files
           merge-multiple: true
+      - run: cd files && sha256sum colibri-* | tee SHA256SUMS # what install.sh and install.ps1 check
       - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "Colibri $GITHUB_REF_NAME" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}

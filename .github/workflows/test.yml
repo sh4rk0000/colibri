@@ -44,6 +44,12 @@ jobs:
             echo "::error::$(tail -40 log.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
             exit 1
           }
+      - name: The installer
+        if: runner.os == 'Windows'
+        run: python tests/install.py
+      - name: The installer (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -qq fish zsh > /dev/null && python3 tests/install.py
 
   # programs made on Linux for every system...
   build:

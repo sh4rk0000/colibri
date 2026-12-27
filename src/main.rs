@@ -1,12 +1,15 @@
 //! The `coli` command.
 
 mod check;
+mod command;
 mod gen;
 mod included;
 mod names;
 mod packages;
 mod syntax;
+mod tidy;
 
+use command::{program, HELP};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -14,25 +17,6 @@ use std::process::{exit, Command};
 
 const RUNTIME: &str = include_str!("../runtime/colibri.c");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const HELP: &str = "\
-Colibri, the tiny fast language
-
-  coli run game.coli        run a program
-  coli build game.coli      make the programs for Windows, Linux and Mac
-  coli check game.coli      look for mistakes without running
-
-  coli add table            get a package, then write `import table`
-  coli add user/project     the same, from github.com/user/project
-  coli add                  get again all those of packages.txt
-  coli remove table
-
-Options for build:
-  --windows  --linux  --mac    only these systems
-  -o name                      name of the program
-
-Other:
-  coli version
-";
 
 /// (option, zig target, end of the file name)
 const TARGETS: &[(&str, &str, &str)] = &[
@@ -48,9 +32,10 @@ fn stop(msg: &str) -> ! {
     exit(1)
 }
 
-fn show_error(files: &syntax::Files, e: &syntax::Error) -> ! {
+fn print_error(files: &syntax::Files, e: &syntax::Error) {
     if e.line == 0 {
-        stop(&format!("Error: {}", e.msg));
+        eprintln!("Error: {}", e.msg);
+        return;
     }
     let (file, src) = (&files.names[e.file as usize], &files.texts[e.file as usize]);
     use std::io::IsTerminal;
@@ -68,6 +53,9 @@ fn show_error(files: &syntax::Files, e: &syntax::Error) -> ! {
     if let Some(h) = &e.hint {
         eprintln!("{blue}Hint{off}: {h}");
     }
+}
+fn show_error(files: &syntax::Files, e: &syntax::Error) -> ! {
+    print_error(files, e);
     exit(1)
 }
 
@@ -227,17 +215,20 @@ fn run(file: &str, args: &[String]) -> ! {
     }
 }
 
-fn build(file: &str, opts: &[String]) {
+fn build(opts: &[String]) {
     let mut name = None;
+    let mut file = None;
     let mut systems: Vec<&str> = vec![];
     let mut it = opts.iter();
     while let Some(o) = it.next() {
         match o.as_str() {
             "-o" => name = Some(it.next().unwrap_or_else(|| stop("Error: -o needs a name after it")).clone()),
             "--windows" | "--linux" | "--mac" => systems.push(o),
-            _ => stop(&format!("Error: I don't know the option {o}\n\n{HELP}")),
+            f if !f.starts_with('-') && file.is_none() => file = Some(f),
+            _ => stop(&format!("Error: I don't know the option {o}\nHint: coli build game.coli --windows --linux --mac -o name")),
         }
     }
+    let file = &program(file, "build");
     let c = to_c(file);
     let name = name.unwrap_or_else(|| Path::new(file).with_extension("").to_string_lossy().into_owned());
     let picked: Vec<_> = TARGETS.iter().filter(|t| systems.is_empty() || systems.contains(&t.0)).collect();
@@ -256,24 +247,39 @@ fn build(file: &str, opts: &[String]) {
 
 fn start() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let need_file = || args.get(1).map(|s| s.as_str()).unwrap_or_else(|| stop(&format!("Error: which file?\n\n{HELP}")));
+    let after = args.get(1..).unwrap_or_default();
+    let file = |cmd| program(after.first().map(|s| s.as_str()), cmd);
     match args.first().map(|s| s.as_str()) {
         None | Some("help" | "--help" | "-h") => print!("{HELP}"),
         Some("version" | "--version" | "-v") => println!("colibri {VERSION}"),
-        Some("run") => run(need_file(), &args[2..]),
-        Some("build") => build(need_file(), &args[2..]),
+        Some("new") => command::new(after.first()),
+        Some("run") => run(&file("run"), &args[2..]),
+        Some("build") => build(after),
         Some("check") => {
-            let unused = load(need_file()).0.unused();
+            let unused = load(&file("check")).0.unused();
             println!("No mistakes found.");
             if !unused.is_empty() {
                 println!("Not checked, because nothing uses them yet: {}", unused.join(", "));
             }
         }
-        Some("add") => packages::add(&args[1..]),
-        Some("remove") => packages::remove(&args[1..]),
-        Some("c") => print!("{}", to_c(need_file())), // for people who work on Colibri
-        Some(f) if f.ends_with(".coli") => run(f, &args[1..]),
-        Some(x) => stop(&format!("Error: I don't know the command {x}\n\n{HELP}")),
+        Some("tidy") => {
+            let (options, places): (Vec<_>, Vec<_>) = after.iter().cloned().partition(|a| a.starts_with('-'));
+            if let Some(o) = options.iter().find(|o| *o != "--check") {
+                stop(&format!("Error: I don't know the option {o}\nHint: coli tidy --check game.coli"));
+            }
+            if places.is_empty() {
+                program(None, "tidy");
+            }
+            if !tidy::run(&places, !options.is_empty()) {
+                exit(1);
+            }
+        }
+        Some("add") => packages::add(after),
+        Some("remove") => packages::remove(after),
+        Some(what @ ("update" | "uninstall")) => command::installer(what),
+        Some("c") => print!("{}", to_c(&file("c"))), // for people who work on Colibri
+        Some(f) if f.ends_with(".coli") => run(&program(Some(f), "run"), after),
+        Some(x) => command::unknown(x),
     }
 }
 

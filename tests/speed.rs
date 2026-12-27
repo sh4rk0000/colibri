@@ -9,14 +9,19 @@ impl Drop for Folder {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+/// Tests run at the same time: two of them with the same name must not share a folder.
+fn number() -> String {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
 /// What the program shows, then the report.
 fn speed(name: &str, program: &str, language: &str) -> (String, String) {
-    let dir = Folder(std::env::temp_dir().join(format!("colibri-speed-test-{name}-{}", std::process::id())));
+    let dir = Folder(std::env::temp_dir().join(format!("colibri-speed-test-{name}-{}", number())));
     std::fs::create_dir_all(&dir.0).unwrap();
     std::fs::write(dir.0.join("a.coli"), program).unwrap();
     std::fs::write(dir.0.join("tools.coli"), "func work(n)\n    t = 0\n    for i in 1 to n\n        t += i * i % 7\n    return t\n").unwrap();
     let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
-    let o = c.args(["speed", "a.coli"]).current_dir(&dir.0).env("COLIBRI_LANG", language).env("COLIBRI_NO_WINDOW", "30").output().unwrap();
+    let o = c.args(["speed", "a.coli"]).current_dir(&dir.0).env("COLIBRI_LANG", language).env("COLIBRI_NO_WINDOW", "30").env("COLIBRI_SPEED_CORES", "1").output().unwrap();
     let text = |b: Vec<u8>| String::from_utf8(b).unwrap().replace("\r\n", "\n");
     (text(o.stdout), text(o.stderr))
 }
@@ -119,12 +124,14 @@ fn a_program_that_is_stopped_still_says_it() {
     use std::os::unix::process::CommandExt;
     let dir = Folder(std::env::temp_dir().join(format!("colibri-speed-test-stop-{}", std::process::id())));
     std::fs::create_dir_all(&dir.0).unwrap();
-    std::fs::write(dir.0.join("a.coli"), "n = 1\nwhile true\n    n = (n * 7 + 3) % 1000003 + 1\n    if n == 1000004\n        print(n)\n").unwrap();
+    std::fs::write(dir.0.join("a.coli"), "print(\"go\")\nn = 1\nwhile true\n    n = (n * 7 + 3) % 1000003 + 1\n    if n == 1000004\n        print(n)\n").unwrap();
     let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
-    let p = c.args(["speed", "a.coli"]).current_dir(&dir.0).env("COLIBRI_LANG", "en").process_group(0).stderr(std::process::Stdio::piped()).spawn().unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(4));
+    let mut p = c.args(["speed", "a.coli"]).current_dir(&dir.0).env("COLIBRI_LANG", "en").env("COLIBRI_LIVE", "1").process_group(0).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    // on a busy computer, it can take long to compile
+    std::io::Read::read_exact(p.stdout.as_mut().unwrap(), &mut [0; 3]).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(1));
     // like Ctrl+C, that everybody in the terminal gets. (INT itself is ignored under a shell script with &)
     assert!(Command::new("kill").args(["-TERM", "--", &format!("-{}", p.id())]).status().unwrap().success());
     let report = String::from_utf8(p.wait_with_output().unwrap().stderr).unwrap();
-    assert!(["line 2", "line 3", "line 4"].iter().map(|l| part(&report, l)).sum::<u32>() > 90, "{report}");
+    assert!(["line 3", "line 4", "line 5"].iter().map(|l| part(&report, l)).sum::<u32>() > 90, "{report}");
 }

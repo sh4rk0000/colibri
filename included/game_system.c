@@ -210,10 +210,12 @@ static struct {
 } share;
 static void CALLBACK win_share(PTP_CALLBACK_INSTANCE i, void *arg, PTP_WORK w) {
     (void)i, (void)arg, (void)w;
+    SPEED_HELP();
     share.what((size_t)InterlockedIncrement(&share.next) - 1);
 }
 static void sys_share(void (*what)(size_t band), size_t n) {
     static PTP_WORK work;
+    SPEED_GIVE();
     if (!work) work = CreateThreadpoolWork(win_share, NULL, NULL);
     if (!work) {
         for (size_t i = 0; i < n; i++) what(i);
@@ -532,8 +534,14 @@ static int sys_place(int *place) {
 }
 static void sys_close(void) { SEND0(void, mac_window, "close"); }
 extern void dispatch_apply_f(size_t n, void *queue, void *arg, void (*what)(void *arg, size_t i));
-static void mac_share(void *what, size_t i) { ((void (*)(size_t))what)(i); }
-static void sys_share(void (*what)(size_t band), size_t n) { dispatch_apply_f(n, NULL, (void *)what, mac_share); }
+static void mac_share(void *what, size_t i) {
+    SPEED_HELP();
+    ((void (*)(size_t))what)(i);
+}
+static void sys_share(void (*what)(size_t band), size_t n) {
+    SPEED_GIVE();
+    dispatch_apply_f(n, NULL, (void *)what, mac_share);
+}
 static void sys_full_screen(int on) {
     static int is_on;
     static MacRect place;
@@ -1161,6 +1169,7 @@ static void share_turns(void) { // with the door locked
         size_t i = share.next++;
         share.busy++;
         pthread_mutex_unlock(&share.door);
+        SPEED_HELP();
         share.what(i);
         pthread_mutex_lock(&share.door);
         if (!--share.busy && share.next == share.n) pthread_cond_signal(&share.done);
@@ -1176,6 +1185,7 @@ static void *share_worker(void *arg) {
 }
 static void sys_share(void (*what)(size_t band), size_t n) {
     static int workers = -1;
+    SPEED_GIVE();
     pthread_mutex_lock(&share.door);
     if (workers < 0) {
         long cores = sysconf(_SC_NPROCESSORS_ONLN);

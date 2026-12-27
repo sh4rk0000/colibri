@@ -439,6 +439,8 @@ static TLS size_t mark_len, mark_cap;
 #define SPEED_MEMORY(n) ((void)0)
 #define SPEED_DOING(what, size) ((void)0)
 #define SPEED_IMAGE(starts) ((void)0)
+#define SPEED_GIVE() ((void)0) // the next SPEED_HELP, on other threads, are for this line
+#define SPEED_HELP() ((void)0)
 #endif
 
 COLD _Noreturn void out_of_memory(void) {

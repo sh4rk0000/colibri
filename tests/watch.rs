@@ -1,5 +1,6 @@
 //! `coli watch`: the program starts again when a file is saved, and goes on while there is a mistake.
 
+use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
@@ -7,10 +8,17 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
+/// Tests run at the same time: two of them with the same name must not share a folder.
+fn number() -> String {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
 struct Watch {
     dir: PathBuf,
     child: Child,
     news: Receiver<String>,
+    /// What came and was not asked for yet: two pipes don't keep the order between them.
+    kept: RefCell<Vec<String>>,
 }
 impl Drop for Watch {
     fn drop(&mut self) {
@@ -20,7 +28,7 @@ impl Drop for Watch {
 }
 impl Watch {
     fn start(name: &str, files: &[(&str, &str)]) -> Watch {
-        let dir = std::env::temp_dir().join(format!("colibri-watch-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("colibri-watch-test-{name}-{}", number()));
         std::fs::create_dir_all(&dir).unwrap();
         for (n, t) in files {
             std::fs::write(dir.join(n), t).unwrap();
@@ -33,7 +41,7 @@ impl Watch {
         let (out, bad) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
         std::thread::spawn(move || BufReader::new(out).lines().map_while(Result::ok).for_each(|l| drop(tell.send(l))));
         std::thread::spawn(move || BufReader::new(bad).lines().map_while(Result::ok).for_each(|l| drop(other.send(l))));
-        Watch { dir, child, news }
+        Watch { dir, child, news, kept: Default::default() }
     }
     fn stop(&mut self) {
         // on Windows, nobody can ask politely: the program is a child of our child
@@ -43,17 +51,27 @@ impl Watch {
         let _ = Command::new("kill").args(["-TERM", &self.child.id().to_string()]).stderr(Stdio::null()).status();
         let _ = self.child.wait();
     }
-    /// Waits for a line. The result: those that came before.
-    fn until(&self, line: &str) -> Vec<String> {
-        let mut before = vec![];
-        let end = Instant::now() + Duration::from_secs(60);
+    /// Waits for a line, that may be there already.
+    fn until(&self, line: &str) {
+        let mut kept = self.kept.borrow_mut();
+        if let Some(i) = kept.iter().position(|l| l == line) {
+            kept.remove(i);
+            return;
+        }
+        let end = Instant::now() + Duration::from_secs(120);
         while let Ok(l) = self.news.recv_timeout(end.saturating_duration_since(Instant::now())) {
             if l.trim_end() == line {
-                return before;
+                return;
             }
-            before.push(l);
+            kept.push(l.trim_end().into());
         }
-        panic!("no `{line}`\n{}", before.join("\n"));
+        panic!("no `{line}`\n{}", kept.join("\n"));
+    }
+    /// Until nothing comes any more, before something that must say nothing.
+    fn calm(&self) {
+        while let Ok(l) = self.news.recv_timeout(Duration::from_millis(500)) {
+            self.kept.borrow_mut().push(l.trim_end().into());
+        }
     }
     fn quiet(&self) {
         let more = self.news.recv_timeout(Duration::from_millis(700));
@@ -75,7 +93,8 @@ fn saves_and_mistakes() {
     let w = Watch::start("saves", &[("a.coli", &program(1)), ("tools.coli", "func name()\n    return \"one\"\n")]);
     w.until("1 one");
     w.write("a.coli", &program(2));
-    assert_eq!(w.until("2 one"), ["-- a.coli starts again"]);
+    w.until("-- a.coli starts again");
+    w.until("2 one");
     w.replace("tools.coli", "func name()\n    return \"two\"\n");
     w.until("2 two");
     // several saves in a row are one, or a few: the last one wins
@@ -86,8 +105,9 @@ fn saves_and_mistakes() {
     w.until("29 two");
     // a mistake is told once, and the program goes on
     w.replace("a.coli", "print(nme)\n");
-    let told = w.until("-- the version before this mistake goes on");
-    assert_eq!(told[0], "Error in a.coli, line 1: `nme` doesn't exist");
+    w.until("Error in a.coli, line 1: `nme` doesn't exist");
+    w.until("-- the version before this mistake goes on");
+    w.calm();
     w.write("a.coli", "print(nme)\n");
     w.quiet();
     w.write("a.coli", "import later\nprint(later.x())\n");
@@ -101,6 +121,7 @@ fn saves_and_mistakes() {
     w.until("-- finished: it starts again when you save it (Ctrl+C to stop)");
     w.write("a.coli", "print(\"go\")\nwait(100)\n");
     w.until("go");
+    w.calm();
     w.write("a.coli", "# only a comment\nprint(\"go\")\nwait(100)\n");
     w.quiet(); // the same program
 }
@@ -110,10 +131,15 @@ fn files_of_the_program() {
     let program = "write_file(\"score.txt\", \"{random(1, 1000000)}\")\nx = file_exists(\"cat.png\")\nprint(\"score.txt\", x)\nwait(100)\n";
     let w = Watch::start("files", &[("a.coli", program), ("cat.png", "1")]);
     w.until("score.txt true");
+    w.calm();
     w.quiet();
+    assert!(w.kept.borrow().is_empty(), "{:?}", w.kept);
     w.write("cat.png", "22");
+    w.until("-- a.coli starts again");
     w.until("score.txt true");
+    w.calm();
     w.quiet();
+    assert!(w.kept.borrow().is_empty(), "{:?}", w.kept);
 }
 #[test]
 fn a_window_comes_back_at_its_place() {
@@ -124,7 +150,7 @@ fn a_window_comes_back_at_its_place() {
     let look = || std::fs::read_to_string(&place).unwrap_or_default();
     let wait = |old: &str| {
         let end = Instant::now() + Duration::from_secs(30);
-        while (look().is_empty() || look().starts_with(old)) && Instant::now() < end {
+        while (look().is_empty() || look().split(' ').next() == Some(old)) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(20));
         }
         look()
@@ -145,9 +171,10 @@ fn a_window_comes_back_at_its_place() {
 }
 #[test]
 fn a_site() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // a free one
     let get = |path: &str| {
         for _ in 0..600 {
-            if let Ok(mut c) = TcpStream::connect("127.0.0.1:18473") {
+            if let Ok(mut c) = TcpStream::connect(("127.0.0.1", port)) {
                 let _ = c.write_all(format!("GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n").as_bytes());
                 let mut all = String::new();
                 if c.read_to_string(&mut all).is_ok() && !all.is_empty() {
@@ -158,7 +185,7 @@ fn a_site() {
         }
         panic!("no answer");
     };
-    let program = |t: &str| format!("import web\nsite = web.serve(18473)\nsite.files(\".\", \"/files\")\nprint(\"{t}\")\nrepeat\n    page = site.next()\n    page.answer(\"{t}\", type = \"text/html\") if page.path == \"/\" else page.text(\"no\")\n").replace("    page.answer(\"", "    if page.path == \"/\"\n        page.answer(\"").replace(" if page.path == \"/\" else page.text(\"no\")", "\n    else\n        page.text(\"no\")");
+    let program = |t: &str| format!("import web\nsite = web.serve({port})\nsite.files(\".\", \"/files\")\nprint(\"{t}\")\nrepeat\n    page = site.next()\n    page.answer(\"{t}\", type = \"text/html\") if page.path == \"/\" else page.text(\"no\")\n").replace("    page.answer(\"", "    if page.path == \"/\"\n        page.answer(\"").replace(" if page.path == \"/\" else page.text(\"no\")", "\n    else\n        page.text(\"no\")");
     let w = Watch::start("site", &[("a.coli", &program("one")), ("page.html", "<p>é</p>")]);
     w.until("one");
     let one = get("/");
@@ -168,7 +195,9 @@ fn a_site() {
     assert_eq!(id, get("/~colibri-watch"));
     for t in ["two", "three", "four"] {
         w.write("a.coli", &program(t));
-        assert_eq!(w.until(t), ["-- a.coli starts again"]); // the port was free at once
+        w.until("-- a.coli starts again");
+        w.until(t);
+        assert!(!w.kept.borrow().iter().any(|l| l.contains("port")), "{:?}", w.kept); // it was free at once
         assert!(get("/").starts_with(&format!("{t}<script>")));
     }
     assert_ne!(id, get("/~colibri-watch"));

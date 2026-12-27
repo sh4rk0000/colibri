@@ -278,7 +278,7 @@ static void watch_place(void) { // after an image
 #else
     int number = (int)getpid();
 #endif
-    FILE *f = fopen(watched.file, "w");
+    FILE *f = fopen(watched.file, "wb");
     if (!f) return;
     told = 1;
     memcpy(watched.place, now, sizeof now);

@@ -10,8 +10,13 @@ impl Drop for Folder {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+/// Tests run at the same time: two of them with the same name must not share a folder.
+fn number() -> String {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
 fn folder(name: &str, program: &str) -> Folder {
-    let dir = std::env::temp_dir().join(format!("colibri-step-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("colibri-step-{name}-{}", number()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.coli"), program).unwrap();
     Folder(dir.canonicalize().unwrap())
@@ -112,7 +117,7 @@ fn what_cant_be_done_is_said() {
     assert!(t.starts_with("Error: `web.serve` doesn't work step by step\nHint: "), "{t}");
     let t = step("window", "import game\ngame.open(\"x\", 300, 200)\nwhile game.running()\n    w = game.width()\n", "\n\n\n\nq", "en");
     assert!(t.contains("the window is not shown") && t.contains("w = 300"), "{t}");
-    let t = step("inside", "import ui\nui.open(\"x\")\nn = 5\nwhile ui.running()\n    n += 1\n", "\n\n\n\nq", "en");
+    let t = step("module", "import ui\nui.open(\"x\")\nn = 5\nwhile ui.running()\n    n += 1\n", "\n\n\n\nq", "en");
     assert!(t.contains("* n = 6") && !t.contains("ui.letters ="), "{t}");
     let t = step("wrong", "x = nme\n", "q", "en");
     assert!(t.starts_with("Error in a.coli, line 1: `nme` doesn't exist"), "{t}");

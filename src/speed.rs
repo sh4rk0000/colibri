@@ -11,6 +11,7 @@ use crate::syntax::{Expr, Files, Kind};
 use crate::{language, program_code, stop};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -23,12 +24,16 @@ pub const OPTIONS: [&str; 3] = ["-gline-tables-only", "-gdwarf-4", "-fno-omit-fr
 
 /// Like in runtime/speed.c.
 const MOST: usize = 50000;
-const HEAD: usize = 17;
+const HEAD: usize = 17 + CORES * 4;
+const CORES: usize = 16;
 const LINE: usize = 7;
 
 pub fn prepare(runtime: &str) -> String {
     let ours = runtime.replacen("// `coli speed` puts runtime/speed.c here\n", include_str!("../runtime/speed.c"), 1);
-    format!("{FRONT}{NO_LINES}{ours}#undef static\n")
+    // a compiled program is kept: another way to write the table must give another program
+    let mut h = DefaultHasher::new();
+    include_str!("speed.rs").hash(&mut h);
+    format!("{FRONT}// {:x}\n{NO_LINES}{ours}#undef static\n", h.finish())
 }
 
 /// The line of the user in the comment that follows a `.loc`, like
@@ -52,7 +57,8 @@ pub fn write_places(file: &Path) -> std::io::Result<()> {
     let (mut now, mut next) = (None, 0);
     let all: Vec<&str> = text.lines().collect();
     let block = |l: &str| l.starts_with("LBB") || l.starts_with(".LBB");
-    let is_line = |t: &str| t.starts_with(".loc\t") && !t.contains(&format!("{LINE_NAME}:0:")); // 0: the compiler doesn't know
+    // `.loc 1 0 5`: line 0, the compiler doesn't know. The line before goes on, in the C code of the modules too
+    let is_line = |t: &str| t.starts_with(".loc\t") && (t.split_whitespace().nth(2) != Some("0") || line_of(t) > 0);
     for (i, &l) in all.iter().enumerate() {
         let t = l.trim_start();
         let ends = t.starts_with(".cfi_endproc") || t.starts_with(".seh_endproc");
@@ -125,6 +131,13 @@ pub fn run(file: &str, args: &[String]) -> ! {
     let all: Vec<u64> = bytes.chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
     if all.len() >= HEAD {
         std::eprint!("{}", report(&c, &files, &all, took));
+        if std::env::var_os("COLIBRI_SPEED_CORES").is_some() {
+            // for the tests of Colibri itself, on computers that nobody can visit
+            for (i, n) in all[17..HEAD].chunks(4).enumerate().filter(|(_, n)| n.iter().any(|x| *x > 0)) {
+                std::eprintln!("(thread {i}: looked at {} times, waiting {}, not readable {}, {} ms of work)", n[0], n[1], n[2], n[3] / 1000);
+            }
+            std::eprintln!("(all: {} ms, {} ms outside of the lines, {} ms for the system)", all[1] / 1000, all[2] / 1000, (f64::from_bits(all[16]) * 1000.0).round());
+        }
     }
     std::process::exit(status.ok().and_then(|s| s.code()).unwrap_or(1))
 }

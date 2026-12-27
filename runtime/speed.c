@@ -22,6 +22,7 @@ typedef struct {
 extern SpeedPlace speed_places[], speed_places_end[];
 extern const uint64_t speed_lines[], speed_lines_end[]; // all the lines: `line` above is a number in this list, from 1
 #define SPEED_MOST 50000
+#define SPEED_CORES 16 // the last one is for all the others
 typedef struct {
     uint64_t line, samples, doing[3], bytes, image; // image: the samples since the last image
 } SpeedLine;
@@ -29,6 +30,7 @@ typedef struct {
     uint64_t lines, samples, other, cleaning, cleaned, images;
     double work, slow[3][3]; // of the images; the slowest ones: seconds, number, line
     double processor; // seconds
+    uint64_t cores[SPEED_CORES][4]; // for each thread: times it was looked at, was waiting, couldn't be read, and its work
     SpeedLine line[];
 } Speed;
 static Speed *speed;
@@ -37,6 +39,8 @@ enum { SPEED_LOOK, SPEED_MOVE, SPEED_COPY, SPEED_CLEANING, SPEED_NOTHING };
 typedef struct {
     char **base;
     volatile int doing;
+    int number;
+    SpeedLine *volatile helps; // for a thread that never runs the program itself: the line that gave it work
 #ifdef _WIN32
     HANDLE thread;
     uint64_t cycles;
@@ -46,6 +50,8 @@ typedef struct {
 #endif
 } SpeedCore;
 static TLS SpeedCore speed_core = {.doing = SPEED_NOTHING};
+static _Thread_local SpeedCore *speed_mine; // NULL: nobody looks at this thread
+enum { SPEED_SEEN, SPEED_WAITING, SPEED_REFUSED, SPEED_WORK };
 static TLS int64_t speed_left, speed_step;
 
 static double speed_clock(void) {
@@ -86,15 +92,17 @@ static SpeedLine *speed_line(uintptr_t at, uintptr_t back, uintptr_t frame, uint
     return l;
 }
 #define SPEED_ADD(place, n) __atomic_fetch_add(&(place), n, __ATOMIC_RELAXED)
+static void speed_note(int number, int what, uint64_t n) { SPEED_ADD(speed->cores[number < SPEED_CORES ? number : SPEED_CORES - 1][what], n); }
 // `weight`: about a microsecond of work for each 1.
 static void speed_sample(SpeedCore *c, uint64_t weight, uintptr_t at, uintptr_t back, uintptr_t frame, uintptr_t top) {
     SPEED_ADD(speed->samples, weight);
-    uintptr_t base = c ? (uintptr_t)*c->base : 0;
+    speed_note(c ? c->number : SPEED_CORES, SPEED_WORK, weight);
+    uintptr_t base = c && c->base ? (uintptr_t)*c->base : 0;
     if (c && c->doing == SPEED_CLEANING) {
         SPEED_ADD(speed->cleaning, weight);
         return;
     }
-    SpeedLine *l = top < base ? speed_line(at, back, frame, top, base) : NULL;
+    SpeedLine *l = c && c->helps ? c->helps : top < base ? speed_line(at, back, frame, top, base) : NULL;
     if (!l) {
         SPEED_ADD(speed->other, weight);
         return;
@@ -112,6 +120,7 @@ static void speed_signal(int number, siginfo_t *info, void *context) {
     int before = errno;
     mcontext_t *m = &((ucontext_t *)context)->uc_mcontext;
     SpeedCore *c = pthread_getspecific(speed_key);
+    speed_note(c ? c->number : SPEED_CORES, SPEED_SEEN, 1);
 #ifdef __aarch64__
     speed_sample(c, 1000, m->pc, m->regs[30], m->regs[29], m->sp);
 #else
@@ -120,9 +129,11 @@ static void speed_signal(int number, siginfo_t *info, void *context) {
     speed->processor = (double)clock() / CLOCKS_PER_SEC;
     errno = before;
 }
-static void speed_thread(void) { // each core says that it is there
-    speed_core.base = &stack_base;
-    if (speed) pthread_setspecific(speed_key, &speed_core);
+static int speed_core_count;
+static void speed_join(SpeedCore *c) {
+    c->number = __atomic_fetch_add(&speed_core_count, 1, __ATOMIC_RELAXED);
+    speed_mine = c;
+    pthread_setspecific(speed_key, c);
 }
 #else
 // A thread stops each core that works for an instant, and looks at it. It is often late when the
@@ -159,22 +170,48 @@ static void *speed_look(void *arg) {
         for (int i = 0; i < n && i < 256; i++) {
             SpeedCore *c = __atomic_load_n(&speed_cores[i], __ATOMIC_ACQUIRE);
             if (!c) continue;
+            speed_note(i, SPEED_SEEN, 1);
 #ifdef _WIN32
             ULONG64 cycles;
-            if (!QueryThreadCycleTime(c->thread, &cycles) || cycles - c->cycles < 100000) continue; // it was waiting
+            if (!QueryThreadCycleTime(c->thread, &cycles)) {
+                speed_note(i, SPEED_REFUSED, 1);
+                continue;
+            }
+            if (cycles - c->cycles < 100000) { // it was waiting
+                speed_note(i, SPEED_WAITING, 1);
+                continue;
+            }
             uint64_t weight = (cycles - c->cycles) / 2500;
             c->cycles = cycles;
+            if (c->helps) {
+                speed_sample(c, weight, 0, 0, 0, 0);
+                continue;
+            }
             CONTEXT x = {.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER};
-            if (SuspendThread(c->thread) == (DWORD)-1) continue;
+            if (SuspendThread(c->thread) == (DWORD)-1) {
+                speed_note(i, SPEED_REFUSED, 1);
+                continue;
+            }
             if (GetThreadContext(c->thread, &x)) speed_sample(c, weight, x.Rip, 0, 0, x.Rsp); // a frame there doesn't say who called
+            else speed_note(i, SPEED_REFUSED, 1);
             ResumeThread(c->thread);
 #else
             uint64_t used, weight;
             mach_msg_type_number_t size;
-            if (!speed_used(c->thread, &used)) continue;
+            if (!speed_used(c->thread, &used)) {
+                speed_note(i, SPEED_WAITING, 1);
+                continue;
+            }
             weight = used - c->used;
             c->used = used;
-            if (thread_suspend(c->thread)) continue;
+            if (c->helps) {
+                speed_sample(c, weight, 0, 0, 0, 0);
+                continue;
+            }
+            if (thread_suspend(c->thread)) {
+                speed_note(i, SPEED_REFUSED, 1);
+                continue;
+            }
 #ifdef __aarch64__
             arm_thread_state64_t x;
             size = ARM_THREAD_STATE64_COUNT;
@@ -189,22 +226,45 @@ static void *speed_look(void *arg) {
         }
     }
 }
-static void speed_thread(void) { // each core says that it is there
-    speed_core.base = &stack_base;
-    if (!speed) return;
+static void speed_join(SpeedCore *c) {
+    speed_mine = c;
 #ifdef _WIN32
-    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &speed_core.thread, 0, FALSE, DUPLICATE_SAME_ACCESS)) return;
+    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &c->thread, 0, FALSE, DUPLICATE_SAME_ACCESS)) return;
     ULONG64 cycles = 0; // the start of the program is not work of its lines
-    QueryThreadCycleTime(speed_core.thread, &cycles);
-    speed_core.cycles = cycles;
+    QueryThreadCycleTime(c->thread, &cycles);
+    c->cycles = cycles;
 #else
-    speed_core.thread = mach_thread_self();
-    speed_used(speed_core.thread, &speed_core.used); // the start of the program is not work of its lines
+    c->thread = mach_thread_self();
+    speed_used(c->thread, &c->used); // the start of the program is not work of its lines
 #endif
-    int i = __atomic_fetch_add(&speed_core_count, 1, __ATOMIC_ACQ_REL);
-    if (i < 256) __atomic_store_n(&speed_cores[i], &speed_core, __ATOMIC_RELEASE);
+    int i = c->number = __atomic_fetch_add(&speed_core_count, 1, __ATOMIC_ACQ_REL);
+    if (i < 256) __atomic_store_n(&speed_cores[i], c, __ATOMIC_RELEASE);
 }
 #endif
+static void speed_thread(void) { // each core that runs the program says that it is there
+    speed_core.base = &stack_base;
+    if (speed) speed_join(&speed_core);
+}
+
+// The threads that paint the bands of an image only help: their work is for the line that waits for them.
+static SpeedLine *speed_giver;
+static __attribute__((noinline)) void speed_give(void) {
+    uintptr_t frame = (uintptr_t)__builtin_frame_address(0);
+    if (speed) __atomic_store_n(&speed_giver, speed_line(0, 0, frame, frame, (uintptr_t)*speed_core.base), __ATOMIC_RELEASE);
+}
+static void speed_help(void) {
+    if (!speed || speed_mine == &speed_core) return; // the program itself takes its part
+    if (!speed_mine) { // never freed: the system can end this thread while somebody looks at it
+        SpeedCore *c = calloc(1, sizeof *c);
+        if (!c) return;
+        c->doing = SPEED_NOTHING;
+        c->helps = __atomic_load_n(&speed_giver, __ATOMIC_ACQUIRE);
+        speed_join(c);
+    }
+    speed_mine->helps = __atomic_load_n(&speed_giver, __ATOMIC_ACQUIRE);
+}
+#define SPEED_GIVE() speed_give()
+#define SPEED_HELP() speed_help()
 
 static int speed_order(const void *a, const void *b) {
     uint64_t x = ((const SpeedPlace *)a)->start, y = ((const SpeedPlace *)b)->start;

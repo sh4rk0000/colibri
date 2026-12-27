@@ -165,6 +165,9 @@ catch e
 
 type Out = std::process::ChildStdout;
 fn site(name: &str) -> (std::process::Child, u16, BufReader<Out>, std::path::PathBuf) {
+    start(name, SITE)
+}
+fn start(name: &str, program: &str) -> (std::process::Child, u16, BufReader<Out>, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("colibri-site-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("public/sub/.git")).unwrap();
@@ -178,8 +181,12 @@ fn site(name: &str) -> (std::process::Child, u16, BufReader<Out>, std::path::Pat
         std::os::unix::fs::symlink(&dir, dir.join("public/up")).unwrap();
     }
     let f = dir.join("site.coli");
-    std::fs::write(&f, SITE).unwrap();
-    let mut p = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(&f).arg(dir.join("public")).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    std::fs::write(&f, program).unwrap();
+    std::fs::create_dir(dir.join("temp")).unwrap();
+    let mut p = Command::new(env!("CARGO_BIN_EXE_coli"));
+    p.arg("run").arg(&f).arg(dir.join("public")).current_dir(&dir).env("COLIBRI_LANG", "en");
+    p.env("TMPDIR", dir.join("temp")).env("TMP", dir.join("temp")).env("TEMP", dir.join("temp"));
+    let mut p = p.stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut out = BufReader::new(p.stdout.take().unwrap());
     let mut port = String::new();
     out.read_line(&mut port).unwrap();
@@ -267,6 +274,21 @@ fn a_site() {
     c.write_all(&data).unwrap();
     assert!(answer(&mut r, false).2 == data);
 
+    // in pieces, without its size, and another request just after
+    c.write_all(b"POST /body HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: Chunked\r\n\r\n4;x=\"1\"\r\nab\r\n\r\nA\r\n0123456789\r\n000\r\nX-End: 1\r\n\r\n").unwrap();
+    c.write_all(echo.as_bytes()).unwrap();
+    assert_eq!(answer(&mut r, false).2, b"ab\r\n0123456789");
+    assert_eq!(answer(&mut r, false).2, said.as_bytes());
+    write!(c, "POST /body HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
+    assert_eq!(answer(&mut r, false).0, "HTTP/1.1 100 Continue");
+    for part in data.chunks(100_000) {
+        write!(c, "{:x}\r\n", part.len()).unwrap();
+        c.write_all(part).unwrap();
+        c.write_all(b"\r\n").unwrap();
+    }
+    c.write_all(b"0\r\n\r\n").unwrap();
+    assert!(answer(&mut r, false).2 == data);
+
     // files
     let (first, head, body) = get(port, "/cat.txt");
     assert!(first.ends_with("200 OK") && body == "I am a cat" && head.contains("Content-Type: text/plain; charset=utf-8\r\n"), "{first} {head} {body}");
@@ -309,6 +331,7 @@ fn a_site_with_bad_visitors() {
     let (mut p, port, mut out, dir) = site("bad");
     let long = "a".repeat(20_000);
     let h = "Host: localhost\r\n";
+    let chunks = format!("POST /body HTTP/1.1\r\n{h}Transfer-Encoding: chunked\r\n\r\n");
     let broken: &[(&str, String)] = &[
         ("400", "hello\r\n\r\n".into()),
         ("400", "\r\n\r\n\0\u{1}\r\n\r\n".into()),
@@ -332,7 +355,22 @@ fn a_site_with_bad_visitors() {
         ("400", format!("POST / HTTP/1.1\r\n{h}Content-Length: 1e3\r\n\r\n")),
         ("400", format!("POST / HTTP/1.1\r\n{h}Content-Length:\r\n\r\n")),
         ("400", format!("POST / HTTP/1.1\r\n{h}Content-Length: 1\r\nContent-Length: 2\r\n\r\nab")),
-        ("411", format!("POST / HTTP/1.1\r\n{h}Transfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n")),
+        ("400", format!("POST / HTTP/1.1\r\n{h}Transfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n")),
+        ("400", format!("POST / HTTP/1.1\r\n{h}Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")),
+        ("400", "POST / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".into()),
+        ("501", format!("POST / HTTP/1.1\r\n{h}Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n")),
+        ("400", format!("{chunks}x\r\n")),
+        ("400", format!("{chunks}\r\n")),
+        ("400", format!("{chunks} 5\r\nhello\r\n0\r\n\r\n")),
+        ("400", format!("{chunks}-5\r\nhello\r\n0\r\n\r\n")),
+        ("400", format!("{chunks}0x5\r\nhello\r\n0\r\n\r\n")),
+        ("400", format!("{chunks}5\nhello\n0\n\n")),
+        ("400", format!("{chunks}5\r\nhello0\r\n\r\n")),
+        ("400", format!("{chunks}5\r\nhelloo\r\n0\r\n\r\n")),
+        ("400", format!("{chunks}5;{long}")),
+        ("400", format!("{chunks}fffffffffffffffff\r\n")),
+        ("413", format!("{chunks}ffffffffff\r\n")),
+        ("413", format!("{chunks}5\r\nhello\r\n9ffffe\r\n")),
         ("413", format!("POST / HTTP/1.1\r\n{h}Content-Length: 99999999999999999999999999\r\n\r\n{long}")),
         ("431", format!("GET /{long} HTTP/1.1\r\n{h}\r\n")),
         ("431", format!("GET / HTTP/1.1\r\n{h}X: {long}{long}{long}\r\n\r\n")),
@@ -418,5 +456,173 @@ fn a_site_with_bad_visitors() {
     out.read_to_string(&mut rest).unwrap();
     assert!(rest.starts_with("this page already has its answer\nthe header \"Content-Length\" is written by `answer` itself\n\"a b\" can't be the name of a header (use letters, digits and -)\nthe status of an answer goes from 200 to 599, not 99\ntrue "), "{rest}");
     assert!(p.wait().unwrap().success());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// ---------------------------------------------------------------- files sent by visitors
+
+const UPLOADS: &str = r#"
+import web
+make_folder("kept")
+site = web.serve(0, max_mb = 40)
+print(site.port)
+old = web.File()
+repeat
+    page = site.next()
+    try
+        if page.path == "/quit"
+            break
+        elif page.path == "/old"
+            old.read()
+        elif page.path == "/none"
+            page.file("nothing").save("kept/nothing")
+        elif page.path == "/nowhere"
+            page.file("f").save("no folder/x")
+        elif page.path == "/over"
+            page.text(page.file("f").save("kept/one.txt", replace = true))
+        else
+            out = "{page.get("a", "none")}|{page.all("b")}|"
+            for f in page.files("f")
+                old = f
+                out += "\n{f.name}|{f.type}|{f.size}|{f.save("kept/" + f.safe_name)}|"
+                if f.size < 100
+                    out += f.read()
+            page.text(out)
+    catch e
+        page.text("error: {e}", 500)
+"#;
+const FORM: &str = "Content-Type: multipart/form-data; boundary=XyZ\r\n";
+
+/// The answer to a form, sent in pieces of this size.
+fn form(port: u16, path: &str, head: &str, body: &[u8], chunked: Option<usize>) -> (String, String) {
+    let mut request = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\n{head}").into_bytes();
+    if let Some(n) = chunked {
+        request.extend(b"Transfer-Encoding: chunked\r\n\r\n");
+        for c in body.chunks(n) {
+            request.extend(format!("{:X}\r\n", c.len()).bytes());
+            request.extend(c);
+            request.extend(b"\r\n");
+        }
+        request.extend(b"0\r\n\r\n");
+    } else {
+        request.extend(format!("Content-Length: {}\r\n\r\n", body.len()).bytes());
+        request.extend(body);
+    }
+    let (first, _, body) = raw(port, &request);
+    (first[9..12].to_string(), body)
+}
+fn part(name: &str, file: &str, text: &str) -> String {
+    format!("--XyZ\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{file}\"\r\nContent-Type: image/png\r\n\r\n{text}\r\n")
+}
+
+#[test]
+fn files_from_visitors() {
+    let (mut p, port, _out, dir) = start("files", UPLOADS);
+    let ok = |body: &str, chunked| {
+        let (status, said) = form(port, "/", FORM, body.as_bytes(), chunked);
+        assert_eq!(status, "200", "{said}");
+        said
+    };
+    // texts and files together, with what looks like a border, in pieces of every size
+    let odd = "\r\n--XyY\r\n--Xy\r\n\r\n--\r";
+    let all = format!("before\r\n--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\né & +%\r\n=\r\n{}--XyZ\r\ncontent-disposition: Form-Data; name=b\r\n\r\n\r\n{}--XyZ--\r\nafter", part("f", "one.txt", odd), part("f", "", ""));
+    for n in 0..60 {
+        let said = ok(&all, if n == 0 { None } else { Some(n) });
+        let name = match n {
+            0 => "one.txt".to_string(),
+            n => format!("one-{}.txt", n + 1),
+        };
+        assert_eq!(said, format!("é & +%\r\n=|[\"\"]|\none.txt|image/png|{}|kept/{name}|{odd}", odd.len()), "{n}");
+        assert_eq!(std::fs::read_to_string(dir.join("kept").join(name)).unwrap(), odd);
+    }
+    let (status, said) = form(port, "/over", FORM, format!("{}--XyZ--", part("f", "x", "new")).as_bytes(), None);
+    assert_eq!((status.as_str(), said.as_str()), ("200", "kept/one.txt"));
+    assert_eq!(std::fs::read_to_string(dir.join("kept/one.txt")).unwrap(), "new");
+    assert_eq!(std::fs::read_dir(dir.join("kept")).unwrap().count(), 60);
+
+    // names made to do harm
+    let long = "é".repeat(300) + ".jpeg";
+    let cut = format!("{}.jpeg", "é".repeat(47));
+    let names = [
+        ("../../../etc/passwd", "passwd"), ("C:\\Users\\me\\cat.png", "cat.png"), ("..", "file"), ("...", "file"), (".htaccess", "htaccess"),
+        ("a/..", "file"), ("con", "file-con"), ("NUL.txt", "file-NUL.txt"), ("com1.png", "file-com1.png"), ("a b  c'<%22>&;$(x)`|*?#%.png", "a-b-c-x-.png"),
+        ("evil.html", "evil.html.txt"), ("evil.SVG", "evil.SVG.txt"), ("evil.html.", "evil.html.txt"), ("evil.html::$DATA", "evil.html-DATA"),
+        ("-rf", "rf"), ("été 日本.png", "été-日本.png"), ("a\u{202e}gnp.exe", "a-gnp.exe"), ("x.tar.gz", "x.tar.gz"), (&long, &cut), ("\t", "file"), ("a.png ", "a.png"),
+    ];
+    let mut seen = std::collections::HashMap::new();
+    for (name, want) in names {
+        let said = ok(&format!("{}--XyZ--", part("f", name, "")), None);
+        let n = seen.entry(want).and_modify(|n| *n += 1).or_insert(1);
+        let (start, end) = want.rsplit_once('.').map_or((want, String::new()), |(a, b)| (a, format!(".{b}")));
+        let want = if *n == 1 { want.to_string() } else { format!("{start}-{n}{end}") };
+        assert!(said.ends_with(&format!("|kept/{want}|")), "{name}: {said}, not {want}");
+        assert!(dir.join("kept").join(want).is_file(), "{name}");
+    }
+
+    // a big one, more than once
+    let data: String = (0..30_000_000u32).map(|i| char::from(b'a' + (i % 23) as u8)).collect();
+    for (chunked, name) in [(None, "big"), (Some(1_000_000), "big-2")] {
+        let said = ok(&format!("{}--XyZ--", part("f", "big", &data)), chunked);
+        assert!(said.ends_with(&format!("|30000000|kept/{name}|")), "{said:.300}");
+        assert!(std::fs::read(dir.join("kept").join(name)).unwrap() == data.as_bytes());
+    }
+    #[cfg(unix)]
+    {
+        let o = Command::new("ps").args(["-o", "rss=", "-p", &p.id().to_string()]).output().unwrap();
+        let kb: usize = String::from_utf8(o.stdout).unwrap().trim().parse().unwrap();
+        assert!(kb < 30_000 || std::env::var_os("COLIBRI_CFLAGS").is_some(), "the files were in the memory: {kb} KB");
+    }
+
+    // broken ones
+    let field = "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n";
+    let many = field.repeat(1001) + "--XyZ--";
+    let texts = format!("--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n{}\r\n--XyZ--", "=".repeat(4_000_000));
+    let lines = format!("--XyZ\r\nX: {}\r\n", "x".repeat(70_000));
+    let big = format!("{}--XyZ--", part("f", "big", &data[..100].repeat(420_000)));
+    for (status, body) in [
+        ("400", ""), ("400", "--XyZ"), ("400", "--XyZ\r\n"), ("400", "--XyZ-"), ("400", "--xyz--"), ("400", "--XyZ\n\n--XyZ--"), ("400", "--XyZ \r\n\r\n--XyZ--"), ("400", field),
+        ("400", "--XyZ\r\n\r\n\r\n--XyZ--"), ("400", "--XyZ\r\nContent-Disposition: form-data\r\n\r\n\r\n--XyZ--"), ("400", "--XyZ\r\nContent-Disposition: attachment; name=\"a\"\r\n\r\n\r\n--XyZ--"),
+        ("400", "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\nbad\r\n\r\n\r\n--XyZ--"), ("400", &part("f", "cut", "abc")), ("400", &lines), ("413", &many), ("413", &texts), ("413", &big),
+    ] {
+        for chunked in [None, Some(9999)] {
+            assert_eq!(form(port, "/", FORM, body.as_bytes(), chunked).0, status, "{body:.80}");
+        }
+    }
+    for head in ["Content-Type: multipart/form-data\r\n", "Content-Type: multipart/form-data; boundary=\r\n", &format!("Content-Type: multipart/form-data; boundary={}\r\n", "x".repeat(71))] {
+        assert_eq!(form(port, "/", head, b"--XyZ--", None).0, "400", "{head}");
+    }
+    assert_eq!(form(port, "/", "Content-Type: Multipart/Form-Data; charset=x; boundary=\"a b\"\r\n", b"--a b\r\nContent-Disposition: form-data; name=a\r\n\r\nz\r\n--a b--", None).1, "z|[]|");
+    // mistakes of the program
+    let one = format!("{}--XyZ--", part("f", "x", "1"));
+    for (path, want) in [("/old", "error: this file is gone: save it before the answer"), ("/none", "error: nobody sent this file (look first if its size is above 0)"), ("/nowhere", "error: can't write the file \"no folder/x\" (No such file or directory)")] {
+        assert_eq!(form(port, path, FORM, one.as_bytes(), None), ("500".into(), want.into()));
+    }
+
+    // people who leave in the middle, or say nothing more; then random letters
+    let mut quiet = vec![];
+    for i in 0..40 {
+        let mut c = call(port);
+        write!(c, "POST / HTTP/1.1\r\nHost: localhost\r\n{FORM}Content-Length: 5000000\r\n\r\n{}", part("f", "x", &data[..200_000 + i])).unwrap();
+        if i % 2 == 0 {
+            quiet.push(c);
+        }
+    }
+    let mut x = 88172645463325252u64;
+    for i in 0..400 {
+        let mut request = all.clone().into_bytes();
+        for _ in 0..3 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let at = (x >> 8) as usize % request.len();
+            request[at] = x as u8;
+        }
+        let status = form(port, "/", FORM, &request, if i % 2 == 0 { None } else { Some(1 + i % 50) }).0;
+        assert!(["200", "400", "500"].contains(&status.as_str()), "{status}");
+    }
+    drop(quiet);
+    get(port, "/quit");
+    assert!(p.wait().unwrap().success());
+    assert_eq!(std::fs::read_dir(dir.join("temp")).unwrap().count(), 0, "temporary files stay");
     std::fs::remove_dir_all(dir).unwrap();
 }

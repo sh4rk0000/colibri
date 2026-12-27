@@ -61,8 +61,11 @@ impl<'a> Alone<'a> {
     pub fn new(c: &'a Checker, no_stack: &HashSet<usize>, shared_work: &HashSet<usize>) -> Alone<'a> {
         let prog = c.program();
         let ok = |t: &ThingInfo| t.fields.len() <= SMALL && t.fields.iter().all(|f| matches!(c.ty(&f.1), Ty::Int | Ty::Dec | Ty::Bool));
+        let small: Vec<bool> = c.things.iter().map(ok).collect();
+        let size = |l: &Local| if let Ty::Thing(t) = c.ty(&l.ty) { if small[t] { c.things[t].fields.len() } else { 0 } } else { 0 };
         let able = |i: usize| {
-            let mut yes = !no_stack.contains(&i) && c.insts[i].locals.len() < 1000;
+            // the stack isn't endless, and the C compiler takes minutes when there is too much on it
+            let mut yes = !no_stack.contains(&i) && c.insts[i].locals.iter().filter(|l| !l.is_loop).map(size).sum::<usize>() < 1000;
             let mut look = |n: Node| yes &= !matches!(n, Node::Stmt(Stmt { kind: Do::Try(..), .. }));
             match &c.insts[i].code {
                 Code::Main => walk(&prog.main, &mut look),
@@ -73,8 +76,8 @@ impl<'a> Alone<'a> {
         };
         let mut a = Alone {
             c,
-            small: c.things.iter().map(ok).collect(),
             able: (0..c.insts.len()).map(able).collect(),
+            small,
             shared_work: shared_work.clone(),
             gives: HashSet::new(),
             known: HashSet::new(),

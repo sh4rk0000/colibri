@@ -256,3 +256,26 @@ fn a_very_long_elif() {
     assert!(err.ends_with("Hint: use a `match`, a map, or several functions\n"), "{err}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The stack isn't endless, and the C compiler needs minutes for a function that puts too much on it.
+#[test]
+fn a_function_with_many_small_things() {
+    let dir = std::env::temp_dir().join(format!("colibri-many-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let on_the_stack = |variables: usize| {
+        let list = |f: &dyn Fn(usize) -> String| (0..16).map(f).collect::<Vec<_>>();
+        let fields = list(&|i| format!("    x{i} = {i}\n")).concat();
+        let sums = list(&|i| format!("x{i} + o.x{i}")).join(", ");
+        let mut t = format!("thing V\n{fields}    func plus(o)\n        return V({sums})\nfunc many(o)\n    v0 = o\n    v1 = o.plus(o)\n");
+        t.extend((2..=variables).map(|i| format!("    v{i} = v1.plus(o)\n")));
+        t += &format!("    return v{variables}.x1\nprint(many(V()))\n");
+        let f = dir.join(format!("a{variables}.coli"));
+        std::fs::write(&f, t).unwrap();
+        let f = f.to_str().unwrap();
+        assert_eq!(coli(&["run", f], None), ("3\n".into(), String::new(), Some(0)));
+        coli(&["c", f], None).0.lines().filter(|l| l.starts_with("struct Thing0 u")).count()
+    };
+    assert!(on_the_stack(20) >= 20);
+    assert!(on_the_stack(400) * 16 < 1100);
+    std::fs::remove_dir_all(dir).unwrap();
+}

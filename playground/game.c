@@ -6,7 +6,9 @@ static const char *const languages[][2] = {{"", ""}}; // the interpreter transla
 #include "../included/game.c"
 #include "../included/game_pictures.c"
 #include "../included/game_sound.c"
+#include "../included/game_paint.c"
 #include "../included/game_system.c"
+#include "../included/game_card.c"
 
 static Text texts[2];
 static Text *answer; // a text that a function gives
@@ -25,7 +27,7 @@ FOR_PAGE(set_text) char *set_text(int k, size_t n) {
     texts[k] = (Text){(int64_t)n, -1, d, NULL};
     return d;
 }
-FOR_PAGE(set_pixels) int64_t *set_pixels(size_t n) { // for game.picture
+FOR_PAGE(set_pixels) int64_t *set_pixels(size_t n) { // the list that the next function takes
     static ListI pixels;
     if ((size_t)pixels.cap < n) {
         free(pixels.data);
@@ -80,6 +82,9 @@ CALL(text_width, (double size), game_text_width(A, size, 0))
 DO(image, (double x, double y, double scale, double turn, double flip, double smooth, double columns, double rows, double part),
    game_image(A, x, y, scale, turn, flip != 0, smooth != 0, (int64_t)columns, (int64_t)rows, part, 0))
 CALL(image_size, (double wide), game_image_size(A, wide != 0, 0))
+DO(make_picture, (double w, double h), game_make_picture(A, (ListI *)list, (int64_t)w, (int64_t)h, 0))
+DO(triangles, (double light), game_triangles((ListF *)list, A, light != 0, 0))
+CALL(has_card, (void), game_has_card(0))
 CALL(key, (double how), game_key(A, (int64_t)how, 0))
 DO(typed, (void), answer = game_typed(0))
 DO(edits, (void), list = game_edits(0))

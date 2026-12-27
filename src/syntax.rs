@@ -562,6 +562,8 @@ struct Parser {
     i: usize,
     ids: u32,
     depth: u32,
+    /// How many `elif` we are in: each one is inside the one before it, and C has a limit.
+    chain: u32,
     /// This file has a function called `match`, or `pass`.
     own_match: bool,
     own_pass: bool,
@@ -685,7 +687,7 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
     let toks = Lexer { src: src.chars().collect(), i: 0, at: Pos { line: 1, col: 1, file }, depth: 0 }.tokens(false)?;
     let own = |name| has_func(toks.iter().map(|t| &t.0), name);
     let (own_match, own_pass) = (own("match"), own("pass"));
-    let mut p = Parser { toks, i: 0, ids: *ids, depth: 0, own_match, own_pass };
+    let mut p = Parser { toks, i: 0, ids: *ids, depth: 0, chain: 0, own_match, own_pass };
     while *p.peek() != Tok::End {
         if p.is_word("func") {
             let f = p.func()?;
@@ -1234,13 +1236,15 @@ impl Parser {
         let c = self.expr()?;
         let yes = self.block("`if`")?;
         let at = self.at();
-        if self.eat_word("elif") {
-            let k = self.if_rest()?;
-            return Ok(Do::If(c, yes, vec![Stmt { at, kind: k }]));
-        }
-        if self.eat_word("else") {
-            if self.eat_word("if") {
+        let more = self.eat_word("elif");
+        if more || self.eat_word("else") {
+            if more || self.eat_word("if") {
+                self.chain += 1;
+                if self.chain > 500 {
+                    return err_hint(at, "too many `elif` in a row", "use a `match`, a map, or several functions");
+                }
                 let k = self.if_rest()?;
+                self.chain -= 1;
                 return Ok(Do::If(c, yes, vec![Stmt { at, kind: k }]));
             }
             return Ok(Do::If(c, yes, self.block("`else`")?));
@@ -1509,7 +1513,7 @@ impl Parser {
                     match p {
                         Part::Text(s) => out.push(self.mk(at, Kind::Text(s))),
                         Part::Code(toks) => {
-                            let mut sub = Parser { toks, i: 0, ids: self.ids, depth: self.depth, own_match: self.own_match, own_pass: false };
+                            let mut sub = Parser { toks, i: 0, ids: self.ids, depth: self.depth, chain: self.chain, own_match: self.own_match, own_pass: false };
                             let e = sub.expr()?;
                             if *sub.peek() != Tok::End {
                                 return err_hint(

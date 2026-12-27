@@ -194,10 +194,11 @@ fn start(name: &str, program: &str) -> (std::process::Child, u16, BufReader<Out>
 }
 fn call(port: u16) -> std::net::TcpStream {
     // a Mac refuses some when more than 128 come before the site has looked at the first ones
-    let one = |_| std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|_| std::thread::sleep(std::time::Duration::from_millis(50)));
-    let c = (0..40).find_map(|i| one(i).ok()).expect("the site answers");
-    c.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
-    c
+    // and one that is already closed takes no settings
+    let timeout = Some(std::time::Duration::from_secs(20));
+    let ready = |c: std::net::TcpStream| c.set_read_timeout(timeout).map(|_| c);
+    let one = |_| std::net::TcpStream::connect(("127.0.0.1", port)).and_then(ready).map_err(|_| std::thread::sleep(std::time::Duration::from_millis(50)));
+    (0..40).find_map(|i| one(i).ok()).expect("the site answers")
 }
 /// One answer: its first line, its other lines, what follows.
 fn answer(r: &mut impl BufRead, no_body: bool) -> (String, String, Vec<u8>) {

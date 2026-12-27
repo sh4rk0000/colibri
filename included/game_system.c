@@ -83,7 +83,7 @@ static LRESULT CALLBACK win_event(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_PAINT: {
         PAINTSTRUCT p;
         HDC dc = BeginPaint(w, &p);
-        if (game.px) win_paint(dc);
+        if (game.px && !card_shown()) win_paint(dc);
         EndPaint(w, &p);
         return 0;
     }
@@ -190,6 +190,26 @@ static char *sys_paste(size_t *n) {
     }
     CloseClipboard();
     return b;
+}
+
+static struct {
+    void (*what)(size_t band);
+    LONG next;
+} share;
+static void CALLBACK win_share(PTP_CALLBACK_INSTANCE i, void *arg, PTP_WORK w) {
+    (void)i, (void)arg, (void)w;
+    share.what((size_t)InterlockedIncrement(&share.next) - 1);
+}
+static void sys_share(void (*what)(size_t band), size_t n) {
+    static PTP_WORK work;
+    if (!work) work = CreateThreadpoolWork(win_share, NULL, NULL);
+    if (!work) {
+        for (size_t i = 0; i < n; i++) what(i);
+        return;
+    }
+    share.what = what, share.next = 0;
+    for (size_t i = 0; i < n; i++) SubmitThreadpoolWork(work);
+    WaitForThreadpoolWorkCallbacks(work, FALSE);
 }
 
 static void sys_pads(void) {
@@ -308,21 +328,20 @@ static void mac_size(void) {
     game.base = mac_dots;
     game_event_size((int)(r.w * mac_dots), (int)(r.h * mac_dots));
 }
-static void sys_open(const char *title, int line) {
-    void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY), *kit = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY);
-    void *cg = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY);
-    if (!objc || !kit || !cg) fail(line, "can't open a window");
-#define FIND(to, lib, name) if (!(*(void **)&to = dlsym(lib, name))) fail(line, "can't open a window (%s)", name)
-    FIND(mac_class, objc, "objc_getClass");
-    FIND(mac_sel, objc, "sel_registerName");
-    FIND(mac_send, objc, "objc_msgSend");
-#ifdef __x86_64__
-    FIND(mac_send_rect, objc, "objc_msgSend_stret");
-#else
+#define FOUND(to, lib, name) ((*(void **)&to = dlsym(lib, name)) != NULL)
+static int mac_start(void) { // the language of the system
+    void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY);
+    if (!objc || !FOUND(mac_class, objc, "objc_getClass") || !FOUND(mac_sel, objc, "sel_registerName") || !FOUND(mac_send, objc, "objc_msgSend")) return 0;
     mac_send_rect = mac_send;
+#ifdef __x86_64__
+    if (!FOUND(mac_send_rect, objc, "objc_msgSend_stret")) return 0;
 #endif
-    FIND(mac_push, objc, "objc_autoreleasePoolPush");
-    FIND(mac_pop, objc, "objc_autoreleasePoolPop");
+    return FOUND(mac_push, objc, "objc_autoreleasePoolPush") && FOUND(mac_pop, objc, "objc_autoreleasePoolPop");
+}
+static void sys_open(const char *title, int line) {
+    void *kit = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY), *cg = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY);
+    if (!mac_start() || !kit || !cg) fail(line, "can't open a window");
+#define FIND(to, lib, name) if (!FOUND(to, lib, name)) fail(line, "can't open a window (%s)", name)
     FIND(mac_space, cg, "CGColorSpaceCreateDeviceRGB");
     FIND(mac_provider, cg, "CGDataProviderCreateWithData");
     FIND(mac_picture, cg, "CGImageCreate");
@@ -484,6 +503,9 @@ static void sys_show(void) {
     mac_pop(pool);
 }
 static void sys_close(void) { SEND0(void, mac_window, "close"); }
+extern void dispatch_apply_f(size_t n, void *queue, void *arg, void (*what)(void *arg, size_t i));
+static void mac_share(void *what, size_t i) { ((void (*)(size_t))what)(i); }
+static void sys_share(void (*what)(size_t band), size_t n) { dispatch_apply_f(n, NULL, (void *)what, mac_share); }
 static void sys_full_screen(int on) {
     static int is_on;
     static MacRect place;
@@ -652,6 +674,9 @@ static void sys_show(void) { // red comes first in a page
 static void sys_events(void) {}
 static void sys_wait(double most) { (void)most; }
 static void sys_close(void) { page_close(); }
+static void sys_share(void (*what)(size_t band), size_t n) { // a page has one core
+    for (size_t i = 0; i < n; i++) what(i);
+}
 static void sys_full_screen(int on) { page_full(on); }
 static void sys_copy(const char *text, size_t n) { page_copy(text, n); }
 static char *sys_paste(size_t *n) {
@@ -1078,6 +1103,49 @@ static void sys_show(void) {
     }
 }
 static void sys_close(void) { close(x11.fd); }
+
+static struct {
+    pthread_mutex_t door;
+    pthread_cond_t work, done;
+    void (*what)(size_t band);
+    size_t next, n, busy;
+} share = {.door = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER};
+static void share_turns(void) { // with the door locked
+    while (share.next < share.n) {
+        size_t i = share.next++;
+        share.busy++;
+        pthread_mutex_unlock(&share.door);
+        share.what(i);
+        pthread_mutex_lock(&share.door);
+        if (!--share.busy && share.next == share.n) pthread_cond_signal(&share.done);
+    }
+}
+static void *share_worker(void *arg) {
+    pthread_mutex_lock(&share.door);
+    for (;;) {
+        share_turns();
+        pthread_cond_wait(&share.work, &share.door);
+    }
+    return arg;
+}
+static void sys_share(void (*what)(size_t band), size_t n) {
+    static int workers = -1;
+    pthread_mutex_lock(&share.door);
+    if (workers < 0) {
+        long cores = sysconf(_SC_NPROCESSORS_ONLN);
+        for (workers = 0; workers < cores - 1 && workers < 15; workers++) {
+            pthread_t t;
+            if (pthread_create(&t, NULL, share_worker, NULL)) break;
+            pthread_detach(t);
+        }
+    }
+    share.what = what, share.next = 0, share.n = n;
+    pthread_cond_broadcast(&share.work);
+    share_turns();
+    while (share.busy) pthread_cond_wait(&share.done, &share.door);
+    pthread_mutex_unlock(&share.door);
+}
+
 static void sys_full_screen(int on) { // the desktop does it
     if (!game.follow) x_hints(!on);
     uint32_t m[11] = {25 | 11 << 16, x11.root, 1u << 19 | 1u << 20, 33 | 32 << 8, x11.window, x_atom("_NET_WM_STATE"), (uint32_t)on, x_atom("_NET_WM_STATE_FULLSCREEN"), 0, 1, 0};

@@ -366,6 +366,10 @@ line 3: `game.picture` can't work with this: this must be a list of whole number
 ---
 ligne 3 : `game.picture` ne peut rien faire avec ça : il faut ici une liste de nombres entiers
 ===
+line 2: `game.triangles` can't work with this: this must be a list of numbers
+---
+ligne 2 : `game.triangles` ne peut rien faire avec ça : il faut ici une liste de nombres
+===
 line 3: too many comparisons in a row
 Hint: put the value in the middle in a variable first
 ---

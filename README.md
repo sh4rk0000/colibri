@@ -180,6 +180,7 @@ pages = parallel [web.get(a) for a in addresses]            # on every core of t
 </p>
 
 - **`game`** has pictures, animations, music, gamepads and full screen. Play [Nectar](examples/nectar/nectar.coli), the 3D one, or [a smaller game](examples/flappy.coli) to learn from.
+- On a Mac and in a web page, your games are drawn by the graphics card, with nothing to install and nothing to change: 5,000 moving pictures at 60 images per second, and real 3D with `game.triangles`. Elsewhere, all the cores of the processor draw them.
 - **`ui`** makes windows with buttons, fields, lists and sliders in a few lines, like [the calculator](examples/calculator.coli).
 - **`web.serve`** makes a web site in five lines, and **`store`** keeps scores, texts or whole things between two runs: nothing to install, no database. Together they make [a guest book](examples/site.coli).
 - **Functions are values.** Give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn, and no speed lost.

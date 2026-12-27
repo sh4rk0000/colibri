@@ -31,6 +31,11 @@ jobs:
         if: runner.os != 'Linux'
         shell: bash
         run: bash .github/show.sh python tests/window.py
+      - name: A real window, drawn by the graphics card (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env: { COLIBRI_CARD: 1 }
+        run: bash .github/show.sh python tests/window.py
       - name: More programs for the tests (Linux)
         if: runner.os == 'Linux'
         run: bash .github/show.sh bash -ec 'sudo apt-get update -qq; sudo apt-get install -y -qq xvfb xdotool imagemagick fish zsh'

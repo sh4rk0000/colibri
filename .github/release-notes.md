@@ -6,6 +6,7 @@
 - **`coli build --web game.coli`** makes one web page that plays your game or your program in any recent browser, on phones too. [Some games to try](https://sh4rk0000.github.io/colibri/games.html).
 - **`coli find`** and [the page Packages](https://sh4rk0000.github.io/colibri/packages/) show the packages of everybody. Six new official ones: `dates`, `pattern`, `terminal`, `luck`, `markdown`, `tiles`.
 - **`web.serve`** also takes the files that visitors send (`page.file("photo").save(...)`), and **`web.serve_https`** makes the same site with https. Try [`examples/photos.coli`](https://github.com/sh4rk0000/colibri/blob/main/examples/photos.coli).
+- **Faster games.** On a Mac and in a web page, your games are drawn by the graphics card, with nothing to install and nothing to change: 5,000 moving pictures at 60 images per second, and real 3D with `game.triangles`. Elsewhere, all the cores of the processor draw them.
 - **Functions are values:** give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn, and no speed lost. `pass` is a line that does nothing yet.
 - **[The page to try Colibri](https://sh4rk0000.github.io/colibri/)** now runs games and windows too.
 

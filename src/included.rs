@@ -47,7 +47,14 @@ pub const ALL: &[Included] = &[
     Included {
         name: "game",
         text: include_str!("../included/game.coli"),
-        c: c!("../included/game.c", "../included/game_pictures.c", "../included/game_sound.c", "../included/game_system.c"),
+        c: c!(
+            "../included/game.c",
+            "../included/game_pictures.c",
+            "../included/game_sound.c",
+            "../included/game_paint.c",
+            "../included/game_system.c",
+            "../included/game_card.c"
+        ),
         hidden: &[],
     },
     Included {
@@ -72,7 +79,7 @@ pub fn hidden(long: &str) -> bool {
     ALL.iter().any(|m| m.name == module && m.hidden.contains(&name))
 }
 
-/// t: text, i: whole number, d: decimal, b: true or false, T: list of texts, I: list of whole numbers, a: anything, ' ': nothing
+/// t: text, i: whole number, d: decimal, b: true or false, T: list of texts, I: list of whole numbers, D: list of decimals, a: anything, ' ': nothing
 pub struct Native {
     name: &'static str,
     pub takes: &'static str,
@@ -143,11 +150,14 @@ const NATIVES: &[Native] = &[
     n("_game_rect", "ddddtd", ' '),
     n("_game_pixels", "Iii", ' '),
     n("_game_circle", "dddt", ' '),
+    n("_game_triangles", "Dtb", ' '),
     n("_game_line", "ddddtd", ' '),
     n("_game_text", "tddtd", ' '),
     n("_game_text_width", "td", 'd'),
     n("_game_image", "tddddbbiid", ' '),
     n("_game_image_size", "tb", 'i'),
+    n("_game_make_picture", "tIii", ' '),
+    n("_game_has_card", "", 'b'),
     n("_game_key", "ti", 'b'),
     n("_game_typed", "", 't'),
     n("_game_edits", "", 'T'),

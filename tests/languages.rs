@@ -165,6 +165,7 @@ fn sources() -> Vec<(String, bool)> {
     let page = text(&root().join("playground/site/index.html"));
     add(after(&page, "t("), false, &|_| true);
     let (html, script) = page.split_once("<script>").unwrap();
+    let html = html.to_string() + &text(&root().join("playground/site/games.html"));
     for tag in html.split('<').filter_map(|t| t.split_once('>')).filter(|t| t.0.contains("data-t=")) {
         let value = |name: &str| tag.0.split_once(&format!(" {name}=\"")).map_or("", |x| x.1.split('"').next().unwrap());
         let all = value("data-t").split(' ').map(|n| if n == "text" { tag.1 } else { value(n) }.to_string()).collect();

@@ -22,7 +22,7 @@ section{display:flex;flex-direction:column;min-height:0;background:var(--card);b
 .bar{display:flex;align-items:center;gap:8px;min-height:54px;padding:8px 10px 8px 16px;border-bottom:1px solid var(--line)}
 .bar h2{margin:0 auto 0 0;font-size:15px;font-weight:600}
 button,select{font:inherit;white-space:nowrap;font-size:15px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer}
-select{padding:0 8px;max-width:180px}
+select{padding:0 8px;max-width:180px;min-width:0}
 button:hover,select:hover{background:var(--hit)}
 #run{background:var(--brand);border-color:var(--brand);color:var(--on);font-weight:650;min-width:84px}
 #run:hover{filter:brightness(1.08)}
@@ -84,6 +84,7 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
 <input id="typist" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" tabindex="-1" aria-hidden="true" hidden>
 <div id="keys" hidden></div>
 <script src="window.js"></script>
+<script src="language.js"></script>
 <script>
 const EXAMPLES = {
   "First steps": `name = "Ada"
@@ -157,6 +158,38 @@ print()
 print("mean:", round(stats.mean(points.values()), 1))
 print(chart.line([round(sin(i / 4) * 10) for i in 0 to 50]))
 `,
+  "A small game": `import game
+
+game.open("Catch the lemons", 400, 420)
+x = 200                        # the basket
+lemons = [[random(20, 380), i * -120] for i in 1 to 4]
+score = 0
+missed = 0
+while game.running()
+    if game.key("left")
+        x = max(x - 6, 40)
+    if game.key("right")
+        x = min(x + 6, 360)
+    game.clear("#0e2a38")
+    for lemon in lemons
+        lemon[1] += 2 + score // 5
+        caught = lemon[1] > 370 and abs(lemon[0] - x) < 48
+        if caught
+            score += 1
+            game.beep(500 + score * 10)
+        else if lemon[1] > 420
+            missed += 1
+        if caught or lemon[1] > 420
+            lemon[0] = random(20, 380)
+            lemon[1] = -20
+        game.circle(lemon[0], lemon[1], 11, "yellow")
+    game.rect(x - 40, 380, 80, 22, "orange", 8)
+    game.text("{score}", 20, 12, size = 34)
+    game.text("missed: {missed} / 10", 210, 20, "gray", 18)
+    if missed >= 10
+        break
+print("You caught {score} lemons!")
+`,
   "Prime numbers": `# all the prime numbers up to a million
 size = 1000000
 prime = [true] * (size + 1)
@@ -187,27 +220,12 @@ print("{place.text("name")}, {place.text("country")}: {now.number("current.tempe
 };
 const $ = id => document.getElementById(id), code = $("code"), out = $("out");
 
-// ---- languages: the page is written in English, and fr.txt (languages/fr.txt) has the French
-let language = "en", words = {}; // English -> translation
-const t = s => words[s] ?? s;
 /** The lines of an example that have a translation. */
 const example = k => EXAMPLES[k].split("\n").map(l => l.replace(/\S.*/, t)).join("\n");
 async function speak(name) {
   const before = shown && code.value === example(shown);
-  words = {};
-  if (name !== "en") {
-    let key = "";
-    try {
-      for (const l of (await (await fetch(name + ".txt")).text()).split("\n")) l.startsWith("    ") ? words[key] = l.slice(4) : key = l;
-    } catch { name = "en"; }
-  }
-  language = $("language").value = document.documentElement.lang = name;
-  for (const e of document.querySelectorAll("[data-t]")) for (const what of e.dataset.t.split(" ")) {
-    const first = "first-" + what, now = what === "text" ? e.textContent : e.getAttribute(what);
-    if (!e.hasAttribute(first)) e.setAttribute(first, now);
-    const s = t(e.getAttribute(first));
-    what === "text" ? e.textContent = s : e.setAttribute(what, s);
-  }
+  await translate(name);
+  $("language").value = language;
   $("pick").innerHTML = `<option value="" disabled selected>${t("Examples")}</option>` + Object.keys(EXAMPLES).map(k => `<option value="${k}">${t(k)}</option>`).join("");
   if (before) put(example(shown));
 }
@@ -217,11 +235,6 @@ $("language").onchange = e => {
   try { localStorage.setItem("language", e.target.value); } catch {}
   speak(e.target.value);
 };
-function wanted() {
-  let list = [...navigator.languages || []];
-  try { list.unshift(localStorage.getItem("language") || ""); } catch {}
-  return list.map(l => l.slice(0, 2)).find(l => l === "en" || l === "fr") || "en";
-}
 
 const KEYS = new Set("if else elif while repeat for in func thing return break continue and or not true false global self try catch to step import use as parallel".split(" "));
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -288,7 +301,7 @@ const win = makeWindow({
   wake() {}, // what happens wakes the worker
 });
 function inWindow(m) {
-  if (m.open) { $("stage").hidden = false; win.open(...m.open); }
+  if (m.open) { $("stage").hidden = false; win.open(...m.open); $("stage").scrollIntoView({ block: "nearest" }); }
   if (m.show) win.show(...m.show);
   if (m.after) { last = m.after; win.after(); }
   if (m.hear) win.sound(), win.hear(m.hear);

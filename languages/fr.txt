@@ -1302,6 +1302,32 @@ Prime numbers
     Nombres premiers
 The weather
     La météo
+A small game
+    Un petit jeu
+Games
+    Jeux
+Games made with Colibri
+    Des jeux faits avec Colibri
+A hummingbird flies over a river, between flowers and mountains
+    Un colibri vole au-dessus d'une rivière, entre des fleurs et des montagnes
+A small round bird between two flowers
+    Un petit oiseau rond entre deux fleurs
+A calculator with big buttons
+    Une calculatrice avec de gros boutons
+Fly from flower to flower, in 3D. Arrows and space, or your fingers.
+    Vole de fleur en fleur, en 3D. Les flèches et espace, ou tes doigts.
+Space or click to flap. 111 lines.
+    Espace ou un clic pour battre des ailes. 111 lignes.
+Not a game: its buttons come from the module ui.
+    Pas un jeu : ses boutons viennent du module ui.
+Calculator
+    Calculatrice
+See the program
+    Voir le programme
+Each one is a single file, made by this command:
+    Chacun est un seul fichier, fait par cette commande :
+this browser is too old to show a window here: it needs Chrome or Edge 137, Firefox 153, Safari 27, or a newer one
+    ce navigateur est trop vieux pour montrer une fenêtre ici : il faut Chrome ou Edge 137, Firefox 153, Safari 27, ou un plus récent
 
 // the examples of the page, line by line
 == examples ==
@@ -1315,6 +1341,14 @@ print(fruits, "the first one is", fruits[0])
     print(fruits, "le premier est", fruits[0])
 func double(x)                 # works with numbers, texts, lists...
     func double(x)                 # marche avec des nombres, des textes, des listes...
+game.open("Catch the lemons", 400, 420)
+    game.open("Attrape les citrons", 400, 420)
+x = 200                        # the basket
+    x = 200                        # le panier
+game.text("missed: {missed} / 10", 210, 20, "gray", 18)
+    game.text("ratés : {missed} / 10", 210, 20, "gray", 18)
+print("You caught {score} lemons!")
+    print("Tu as attrapé {score} citrons !")
 catch error                    # nothing crashes
     catch error                    # rien ne plante
 print("Oops: {error}")

@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Games made with Colibri</title>
+<title data-t="text">Games made with Colibri</title>
 <meta name="description" content="Games written in Colibri, that play in your browser at full speed.">
 <link rel="icon" href="icon.svg">
 <style>
@@ -30,21 +30,23 @@ code{font:.95em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(-
 </style>
 <header>
   <img src="logo.svg" alt="">
-  <h1>Games made with Colibri</h1>
-  <nav><a href="./">Try Colibri</a></nav>
+  <h1 data-t="text">Games made with Colibri</h1>
+  <nav><a href="./" data-t="text">Try Colibri</a></nav>
 </header>
 <main>
   <article>
-    <a href="play/nectar.html"><img src="nectar.png" alt="A hummingbird flies over a river, between flowers and mountains"></a>
-    <div><h2><a href="play/nectar.html">Nectar</a></h2><p>Fly from flower to flower, in 3D. Arrows and space, or your fingers.</p><a href="https://github.com/sh4rk0000/colibri/tree/main/examples/nectar">See the program</a></div>
+    <a href="play/nectar.html"><img src="nectar.png" data-t="alt" alt="A hummingbird flies over a river, between flowers and mountains"></a>
+    <div><h2><a href="play/nectar.html">Nectar</a></h2><p data-t="text">Fly from flower to flower, in 3D. Arrows and space, or your fingers.</p><a href="https://github.com/sh4rk0000/colibri/tree/main/examples/nectar" data-t="text">See the program</a></div>
   </article>
   <article class="fit">
-    <a href="play/flappy.html"><img src="flappy.png" alt="A small round bird between two flowers"></a>
-    <div><h2><a href="play/flappy.html">Flappy Colibri</a></h2><p>Space or click to flap. 111 lines.</p><a href="https://github.com/sh4rk0000/colibri/blob/main/examples/flappy.coli">See the program</a></div>
+    <a href="play/flappy.html"><img src="flappy.png" data-t="alt" alt="A small round bird between two flowers"></a>
+    <div><h2><a href="play/flappy.html">Flappy Colibri</a></h2><p data-t="text">Space or click to flap. 111 lines.</p><a href="https://github.com/sh4rk0000/colibri/blob/main/examples/flappy.coli" data-t="text">See the program</a></div>
   </article>
   <article class="fit">
-    <a href="play/calculator.html"><img src="calculator.png" alt="A calculator with big buttons"></a>
-    <div><h2><a href="play/calculator.html">Calculator</a></h2><p>Not a game: buttons and fields come from <code>ui</code>.</p><a href="https://github.com/sh4rk0000/colibri/blob/main/examples/calculator.coli">See the program</a></div>
+    <a href="play/calculator.html"><img src="calculator.png" data-t="alt" alt="A calculator with big buttons"></a>
+    <div><h2><a data-t="text" href="play/calculator.html">Calculator</a></h2><p data-t="text">Not a game: its buttons come from the module ui.</p><a href="https://github.com/sh4rk0000/colibri/blob/main/examples/calculator.coli" data-t="text">See the program</a></div>
   </article>
 </main>
-<footer>Each one is a single file, made by <code>coli build --web flappy.coli</code>.</footer>
+<footer><span data-t="text">Each one is a single file, made by this command:</span> <code>coli build --web flappy.coli</code></footer>
+<script src="language.js"></script>
+<script>translate(wanted());</script>

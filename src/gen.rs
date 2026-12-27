@@ -1763,7 +1763,7 @@ impl Gen<'_> {
         if test.is_some() {
             self.line(&format!("if (j{r}.bad == INT64_MAX) {{\nint64_t n = 0;\nfor (int64_t i = 0; i < {count}; i++) if (j{r}.keep[i]) {r}->data[n++] = {r}->data[i];\n{r}->len = n;\n}}\nKEEP(j{r}.keep);"));
         }
-        self.line(&format!("if (j{r}.bad != INT64_MAX) fail(j{r}.bad_line, \"%s\", j{r}.bad_text);\nKEEP({source});"));
+        self.line(&format!("if (j{r}.bad != INT64_MAX) fail_with(j{r}.bad_line, j{r}.bad_text);\nKEEP({source});"));
         r
     }
 

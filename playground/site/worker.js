@@ -44,16 +44,18 @@ onmessage = async e => {
   await ready;
   wasm = await start(); // a new memory each time
   waiting = ""; size = 0;
-  let state;
+  let state, problem;
   try {
+    give(e.data.language);
+    wasm.exports.speak();
     give([e.data.code, ...e.data.answers].join("\0"));
     state = wasm.exports.run(e.data.seed);
   } catch (x) {
     state = 1;
-    waiting += "\x01" + (x instanceof RangeError ? "Error: a function calls itself too many times without stopping\n(a web page has little room for this, Colibri on your computer goes much further)\n"
-      : x.message === "too much" ? "Error: this program shows too much text for a web page\n"
-      : "Error: this program needs more memory than a web page has\n");
+    problem = x instanceof RangeError ? "a function calls itself too many times without stopping (a web page has little room for this, Colibri on your computer goes much further)"
+      : x.message === "too much" ? "this program shows too much text for a web page"
+      : "this program needs more memory than a web page has";
   }
   flush();
-  postMessage({ state });
+  postMessage({ state, problem });
 };

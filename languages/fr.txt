@@ -1,0 +1,1315 @@
+// Colibri en français.
+//
+// A message in English, as it is written in the code, then its translation 4 spaces to the right.
+// What is between { } changes each time: `{name}` is shown as it is, and a name that is also
+// the title of a list, like {kind}, is translated with this list (a number at the end changes
+// nothing: {kind2} is a {kind} too). When several messages fit, the longest one wins, then the first.
+//
+// To offer another language: copy this file, translate it, and add it in src/language.rs.
+// What is not translated is shown in English. `cargo test --test languages` checks everything.
+
+== errors ==
+Error in {file}, line {line}: {message}
+    Erreur dans {file}, ligne {line} : {message}
+Error on line {line}: {message}
+    Erreur à la ligne {line} : {message}
+Error: {message}
+    Erreur : {message}
+Hint: {message}
+    Conseil : {message}
+Press Enter to close.
+    Appuie sur Entrée pour fermer.
+
+// the kinds of values
+== {kind} ==
+something unknown
+    quelque chose d'inconnu
+a number
+    un nombre
+true/false
+    `true` ou `false`
+a text
+    un texte
+a list of something
+    une liste
+a list of {kinds}
+    une liste de {kinds}
+a map from something to something
+    un dictionnaire
+a map from {kinds} to {kinds2}
+    un dictionnaire ({kinds} → {kinds2})
+a {thing}
+    une thing {thing}
+
+== {kinds} ==
+something
+    quelque chose
+numbers
+    nombres
+true/false
+    `true` ou `false`
+texts
+    textes
+lists of something
+    listes
+lists of {kinds}
+    listes de {kinds}
+maps from something to something
+    dictionnaires
+maps from {kinds} to {kinds2}
+    dictionnaires ({kinds} → {kinds2})
+{thing}s
+    things {thing}
+
+== {count} ==
+1 value
+    1 valeur
+0 values
+    0 valeur
+0 to 1 values
+    0 ou 1 valeur
+1 to 2 values
+    1 ou 2 valeurs
+{low} to {high} values
+    {low} à {high} valeurs
+{number} values
+    {number} valeurs
+
+== {found} ==
+a text
+    un texte
+the end of the line
+    la fin de la ligne
+extra spaces
+    des espaces en trop
+
+== {what} ==
+a name
+    un nom
+the name of the function
+    le nom de la fonction
+the name of the thing
+    le nom de la thing
+a name like `life = 100`, or a func
+    un nom comme `life = 100`, ou une func
+a function
+    la fonction
+
+== {do} ==
+add
+    additionner
+subtract
+    soustraire
+multiply
+    multiplier
+divide
+    diviser
+
+== {why} ==
+it changes `{name}`, which belongs to the whole program
+    elle change `{name}`, qui appartient à tout le programme
+it uses `{name}`
+    elle utilise `{name}`
+`{module}` works on one core only
+    `{module}` ne marche que sur un seul cœur
+
+// What the system answers. Other answers stay as the system gives them.
+== {reason} ==
+{reason} (os error {number})
+    {reason}
+No such file or directory
+    il n'existe pas
+Permission denied
+    tu n'en as pas le droit
+Is a directory
+    c'est un dossier
+Not a directory
+    un nom du chemin n'est pas un dossier
+File exists
+    il existe déjà
+Read-only file system
+    ce disque ne peut pas être modifié
+No space left on device
+    le disque est plein
+Address already in use
+    un autre programme l'utilise déjà
+Address in use
+    un autre programme l'utilise déjà
+it is read-only
+    il est en lecture seule
+// Windows
+The system cannot find the file specified.
+    il n'existe pas
+The system cannot find the path specified.
+    son dossier n'existe pas
+Access is denied.
+    tu n'en as pas le droit
+The process cannot access the file because it is being used by another process.
+    un autre programme l'utilise
+Only one usage of each socket address (protocol/network address/port) is normally permitted.
+    un autre programme l'utilise déjà
+
+// ------------------------------------------------------------ mistakes found before running
+
+== coli ==
+this line is not lined up with the lines above
+    cette ligne n'est pas alignée avec celles du dessus
+use 4 spaces for each level
+    mets 4 espaces par niveau
+a `{` in this text is never closed
+    dans ce texte, un `{` n'est jamais refermé
+write \{ if you want a real {
+    écris \{ si tu veux un vrai {
+this `{sign}` is never closed
+    ce `{sign}` n'est jamais refermé
+`{word}` doesn't exist here
+    `{word}` n'existe pas ici
+write `{word}`
+    écris `{word}`
+`;` is not needed
+    `;` ne sert à rien ici
+just start a new line
+    va simplement à la ligne
+these quotes don't work
+    ces guillemets ne marchent pas
+use the simple ones: "text"
+    utilise les simples : "texte"
+I don't understand the character `{letter}`
+    je ne comprends pas le caractère `{letter}`
+this `{sign}` doesn't match the `{sign2}` opened before
+    ce `{sign}` ne va pas avec le `{sign2}` ouvert avant
+this `{sign}` closes nothing
+    ce `{sign}` ne referme rien
+a name can't start with a number
+    un nom ne peut pas commencer par un chiffre
+put the letters first, like `x2`
+    mets les lettres d'abord, comme `x2`
+this number is too big
+    ce nombre est trop grand
+this whole number is too big
+    ce nombre entier est trop grand
+add .0 at the end to make it a decimal number
+    ajoute .0 à la fin pour en faire un nombre à virgule
+too many texts inside texts
+    il y a trop de textes dans des textes
+this text is never closed
+    ce texte n'est jamais refermé
+add {sign} at the end
+    ajoute {sign} à la fin
+`{sign}` means nothing
+    `{sign}` ne veut rien dire
+write \\ for a real \
+    écris \\ pour un vrai \
+there is nothing between { and }
+    il n'y a rien entre { et }
+write \{\} if you want real braces
+    écris \{\} si tu veux de vraies accolades
+`{name}` is both a thing and a function: rename one
+    `{name}` est à la fois une thing et une fonction : change le nom de l'une des deux
+this file is already there with `import`
+    ce fichier est déjà là avec `import`
+choose: `import` or `use`, not both
+    choisis : `import` ou `use`, pas les deux
+the file {file} doesn't exist
+    le fichier {file} n'existe pas
+can't read {file} ({reason})
+    impossible de lire {file} ({reason})
+{file} is not a text file (save it as UTF-8)
+    {file} n'est pas un fichier texte (enregistre-le en UTF-8)
+the function `{name}` already exists
+    la fonction `{name}` existe déjà
+the thing `{name}` already exists
+    la thing `{name}` existe déjà
+`use` needs a simple name, like use "tools"
+    `use` veut un nom simple, comme use "tools"
+`import` needs a simple name, like import tools
+    `import` veut un nom simple, comme import tools
+import one thing per line
+    importe une seule chose par ligne
+for a file in a folder: import "{file}"
+    pour un fichier dans un dossier : import "{file}"
+`{name}` can't be a name in a program
+    `{name}` ne peut pas être un nom dans un programme
+give it one: import "{file}" as tools
+    donne-lui-en un : import "{file}" as tools
+no need to import `{name}`
+    pas besoin d'importer `{name}`
+files, random, time and maths are already included: remove this line
+    les fichiers, le hasard, le temps et les maths sont déjà là : enlève cette ligne
+I can't find `{name}`
+    je ne trouve pas `{name}`
+make a file {name}.coli, or get the package: coli add {name2}
+    crée un fichier {name}.coli, ou prends le paquet : coli add {name2}
+a file can't import itself
+    un fichier ne peut pas s'importer lui-même
+there are two `{name}`
+    il y a deux `{name}`
+give one another name: import {name} as other
+    donne un autre nom à l'un des deux : import {name} as other
+I expected {what} here, but found {found}
+    il faut {what} ici, mais j'ai trouvé {found}
+`{name}` is a word of the language, it can't be {what}
+    `{name}` est un mot du langage, ça ne peut pas être {what}
+choose another name
+    choisis un autre nom
+I didn't expect {found} here
+    je ne m'attendais pas à {found} ici
+to compare two values, use ==
+    pour comparer deux valeurs, utilise ==
+`=` gives a value to a name
+    `=` donne une valeur à un nom
+{what} needs something inside
+    il manque quelque chose dans {what}
+put the lines below it 4 spaces to the right
+    décale les lignes du dessous de 4 espaces vers la droite
+a function needs ( ) after its name
+    une fonction a besoin de ( ) après son nom
+`{name}` is there twice
+    `{name}` est là deux fois
+a default value must be a simple number, text, true, false, [] or {}
+    une valeur par défaut doit être simple : un nombre, un texte, true, false, [] ou {}
+`{name}` needs a default value too, because the one before has one
+    `{name}` a aussi besoin d'une valeur par défaut, parce que celui d'avant en a une
+a thing needs something inside
+    il manque quelque chose dans la thing
+for example:  life = 100
+    par exemple :  life = 100
+`{name}` is there twice in this thing
+    `{name}` est là deux fois dans cette thing
+`{name}` needs a starting value
+    `{name}` a besoin d'une valeur de départ
+too many blocks inside blocks
+    il y a trop de blocs dans des blocs
+this line starts too far to the right
+    cette ligne commence trop à droite
+line it up with the line above
+    aligne-la avec la ligne du dessus
+`for` can have one or two names, not more
+    `for` peut avoir un ou deux noms, pas plus
+a `try` needs a `catch` after it
+    après un `try`, il faut un `catch`
+this `catch` has no `try` before it
+    ce `catch` n'a pas de `try` avant lui
+line it up with its `{word}`
+    aligne-le avec son `{word}`
+use `{word}`
+    utilise `{word}`
+use {code}
+    utilise {code}
+use fail("what went wrong")
+    utilise fail("ce qui ne va pas")
+`{word}` can't be inside a block
+    `{word}` ne peut pas être dans un bloc
+move it to the left edge
+    colle-le au bord gauche
+this `{word}` has no `if` before it
+    ce `{word}` n'a pas de `if` avant lui
+a {word} can't be inside another block
+    une {word} ne peut pas être dans un autre bloc
+use `func` to make a function
+    utilise `func` pour créer une fonction
+write `import tools`, then tools.name(...)
+    écris `import tools`, puis tools.nom(...)
+`{word}` is not needed
+    `{word}` ne sert à rien ici
+just write `name = value`
+    écris simplement `nom = valeur`
+1 names on the left, but {right} values on the right
+    il y a un seul nom à gauche, mais {right} valeurs à droite
+{left} names on the left, but 1 values on the right
+    il y a {left} noms à gauche, mais une seule valeur à droite
+{left} names on the left, but {right} values on the right
+    il y a {left} noms à gauche, mais {right} valeurs à droite
+to use a function, add ( ): {code}
+    pour utiliser une fonction, ajoute ( ) : {code}
+this line does nothing
+    cette ligne ne fait rien
+to give a value, use a single =
+    pour donner une valeur, mets un seul =
+use print(...) to show a value
+    utilise print(...) pour afficher une valeur
+I can't give a value to this
+    je ne peux pas donner une valeur à ça
+on the left of = put a name, like `x = 5`
+    à gauche du = mets un nom, comme `x = 5`
+this is too complicated, split it in several lines
+    c'est trop compliqué, coupe ça en plusieurs lignes
+too many comparisons in a row
+    il y a trop de comparaisons à la suite
+put the value in the middle in a variable first
+    mets d'abord la valeur du milieu dans une variable
+use == to compare
+    utilise == pour comparer
+too many `{sign}` in a row
+    il y a trop de `{sign}` à la suite
+values without a name must come first
+    les valeurs sans nom doivent venir en premier
+I expected `,` or `)` here, but found {found}
+    il faut `,` ou `)` ici, mais j'ai trouvé {found}
+separate the values with ,
+    sépare les valeurs avec ,
+I expected a name after the dot
+    il faut un nom après le point
+to take a part, use `to`
+    pour prendre un morceau, utilise `to`
+like names[0 to 2]
+    comme names[0 to 2]
+only a function name can be followed by ( )
+    seul le nom d'une fonction peut être suivi de ( )
+I didn't expect {found} inside { }
+    je ne m'attendais pas à {found} entre { }
+give a real value, like 0, "" or []
+    donne une vraie valeur, comme 0, "" ou []
+`parallel` goes in front of a list
+    `parallel` se met devant une liste
+I expected a value here, but found {found}
+    il faut une valeur ici, mais j'ai trouvé {found}
+
+use number(...) for a text, or round(...) for a number
+    utilise number(...) pour un texte, ou round(...) pour un nombre
+use wait(seconds)
+    utilise wait(secondes)
+use read_file(...) or write_file(...)
+    utilise read_file(...) ou write_file(...)
+`{function}` takes {count}, but you gave {number}
+    `{function}` attend {count}, mais tu en as donné {number}
+did you mean `{name}`?
+    tu voulais dire `{name}` ?
+it has: {names}
+    il y a : {names}
+`{owner}` has no `{name}`
+    il n'y a pas de `{name}` dans `{owner}`
+`{name}` is given twice
+    `{name}` est donné deux fois
+`{function}` also needs a value for `{name}`
+    `{function}` a aussi besoin d'une valeur pour `{name}`
+I can't tell what this list or map holds
+    je ne sais pas ce que contient cette liste ou ce dictionnaire
+put something in it before using it
+    mets quelque chose dedans avant de l'utiliser
+I can't tell what kind of value this is
+    je ne sais pas quel genre de valeur c'est
+does this function always call itself, without an end?
+    est-ce que cette fonction s'appelle elle-même sans fin ?
+this program is too complicated for me to understand its types
+    ce programme est trop compliqué, je n'arrive pas à savoir quel genre de valeurs il utilise
+the keys of a map must be texts or whole numbers, not {kind}
+    les clés d'un dictionnaire sont des textes ou des nombres entiers, pas {kind}
+the keys of a map must be texts or whole numbers
+    les clés d'un dictionnaire sont des textes ou des nombres entiers
+a {name} would contain a {name2}, which contains a {name3}... without end
+    une thing {name} contiendrait une thing {name2}, qui contiendrait une thing {name3}... sans fin
+use a list instead, like `children = []`
+    utilise plutôt une liste, comme `children = []`
+`{function}` can't run in a `parallel`: {why}
+    `{function}` ne peut pas être dans un `parallel` : {why}
+give the result with `return`, and use it after the loop
+    donne le résultat avec `return`, et utilise-le après la boucle
+this uses `{name}`, which may not have a value yet
+    cette ligne utilise `{name}`, qui n'a peut-être pas encore de valeur
+move `{code}` above this line
+    mets `{code}` au-dessus de cette ligne
+`{function}` calls itself with a different kind of value each time, without end
+    `{function}` s'appelle elle-même sans fin, avec un autre genre de valeur à chaque fois
+`global {name}`: there is no `{name2}` in the main program
+    `global {name}` : il n'y a pas de `{name2}` dans le programme principal
+add `{code}` at the top
+    ajoute `{code}` tout en haut
+`{function}` can't work with this: {message}
+    `{function}` ne peut rien faire avec ça : {message}
+`{function}` doesn't always return a value
+    `{function}` ne rend pas toujours une valeur
+add a `return` at the end
+    ajoute un `return` à la fin
+`{name}` may not have a value here
+    `{name}` n'a peut-être pas de valeur ici
+give it a first value above, before the `if` or the loop: {code}
+    donne-lui une première valeur plus haut, avant le `if` ou la boucle : {code}
+`{name}` belongs to the main program, this function can read it but not change it
+    `{name}` appartient au programme principal : cette fonction peut le lire, mais pas le changer
+to change it, add `global {name}` at the start of the function
+    pour le changer, ajoute `global {name}` au début de la fonction
+`{name}` has no value yet
+    `{name}` n'a pas encore de valeur
+write `{code}` above this line
+    écris `{code}` au-dessus de cette ligne
+`{name}` needs ( ) to be used
+    il faut ( ) après `{name}` pour l'utiliser
+`{name}` doesn't exist
+    `{name}` n'existe pas
+write `{code}` first, or "{name}" if it is a text
+    écris d'abord `{code}`, ou "{name}" si c'est un texte
+this doesn't fit in `{name}`
+    ça ne rentre pas dans `{name}`
+decimal and whole numbers are mixed: write 1.0 instead of 1
+    des nombres entiers et des nombres à virgule sont mélangés : écris 1.0 au lieu de 1
+`{name}` is {kind}, it can't become {kind2}
+    `{name}` est {kind}, ça ne peut pas devenir {kind2}
+use another name for the new value
+    prends un autre nom pour la nouvelle valeur
+the length can't be changed directly
+    la longueur ne se change pas directement
+a letter of a text can't be changed
+    on ne peut pas changer une lettre d'un texte
+make a new text, for example with replace
+    fais un nouveau texte, par exemple avec replace
+[ ] doesn't work on {kind}
+    [ ] ne marche pas ici : c'est {kind}
+whole and decimal numbers are mixed here
+    des nombres entiers et des nombres à virgule sont mélangés ici
+write 1.0 instead of 1
+    écris 1.0 au lieu de 1
+everything inside must be the same kind: here it's something unknown, but this is {kind}
+    tout ce qu'il y a dedans doit être du même genre, et ça ne va pas avec {kind}
+everything inside must be the same kind: here it's {kind}, but this is {kind2}
+    tout ce qu'il y a dedans doit être du même genre : ailleurs c'est {kind}, mais ici c'est {kind2}
+the keys of this map are {kind}, but this is {kind2}
+    dans ce dictionnaire, une clé est {kind}, mais ici c'est {kind2}
+this must be true or false, but it is {kind}
+    il faut `true` ou `false` ici, mais c'est {kind}
+compare it with something, like `x > 0`
+    compare-le avec quelque chose, comme `x > 0`
+`return` only works inside a function
+    `return` ne marche que dans une fonction
+to stop the program, use quit()
+    pour arrêter le programme, utilise quit()
+this function returns {kind} elsewhere, but here it is {kind2}
+    ailleurs, cette fonction rend {kind}, mais ici c'est {kind2}
+this function returns a value elsewhere, so this `return` needs one too
+    ailleurs, cette fonction rend une valeur : il en faut une à ce `return` aussi
+`break` and `continue` only work inside a loop
+    `break` et `continue` ne marchent que dans une boucle
+`global` is only for functions
+    `global` ne sert que dans les fonctions
+you can remove this line
+    tu peux enlever cette ligne
+`for` can only have one name with `to`
+    avec `to`, `for` ne peut avoir qu'un seul nom
+I can't go through a number
+    je ne peux pas parcourir un nombre
+write `1 to n`, or use `repeat n`
+    écris `1 to n`, ou utilise `repeat n`
+`for` can't go through {kind}
+    `for` ne peut pas parcourir ça : c'est {kind}
+a number is needed here, but this is {kind}
+    il faut un nombre ici, mais c'est {kind}
+number(...) turns a text into a number
+    number(...) transforme un texte en nombre
+this must be {kind}, but it is {kind2}
+    il faut {kind} ici, mais c'est {kind2}
+text(...) turns anything into a text
+    text(...) transforme n'importe quoi en texte
+can't join {kind} and {kind2}
+    impossible de coller {kind} et {kind2}
+can't add this to a list with +
+    impossible d'ajouter ça à une liste avec +
+can't add {kind} and {kind2}
+    impossible d'additionner {kind} et {kind2}
+can't subtract {kind} and {kind2}
+    impossible de faire {kind} moins {kind2}
+can't multiply {kind} and {kind2}
+    impossible de multiplier {kind} par {kind2}
+can't divide {kind} and {kind2}
+    impossible de diviser {kind} par {kind2}
+can't {do} {kind} and {kind2}
+    impossible de faire ce calcul : {do} {kind} et {kind2}
+`{function}` gives no value back, so it can't be used here
+    `{function}` ne rend pas de valeur, donc on ne peut pas s'en servir ici
+`self` only works in a func inside a thing
+    `self` ne marche que dans une func, à l'intérieur d'une thing
+cut it first: text.lines() or text.split(",")
+    coupe-le d'abord : text.lines() ou text.split(",")
+`{function}` needs a list, but this is {kind}
+    `{function}` a besoin d'une liste, mais c'est {kind}
+both sides must be the same kind: here {kind}, there {kind2}
+    les deux côtés doivent être du même genre : ici {kind}, là {kind2}
+`step` can't be used here
+    `step` ne peut pas s'utiliser ici
+`in` doesn't work with {kind}
+    `in` ne marche pas ici : c'est {kind}
+check both sides
+    vérifie les deux côtés
+can't compare {kind} with {kind2}
+    impossible de comparer {kind} avec {kind2}
+can't say which is bigger between {kind} and {kind2}
+    impossible de dire lequel est le plus grand entre {kind} et {kind2}
+a decimal `step` only works in a `for`
+    un `step` à virgule ne marche que dans un `for`
+can't take a part of {kind}
+    impossible d'en prendre un morceau : c'est {kind}
+a {thing} has no `{name}`
+    il n'y a pas de `{name}` dans la thing {thing}
+{kind} has no `{name}`
+    il n'y a pas de `{name}` ici : c'est {kind}
+`{name}` is not a function
+    `{name}` n'est pas une fonction
+remove the ( )
+    enlève les ( )
+add `{code}` inside `thing {thing}`
+    ajoute `{code}` dans `thing {thing}`
+a {thing} has no function `{name}`
+    il n'y a pas de fonction `{name}` dans la thing {thing}
+{kind} has no function `{name}`
+    il n'y a pas de fonction `{name}` ici : c'est {kind}
+`{name}=` can't be used here
+    `{name}=` ne peut pas s'utiliser ici
+this must be a list of whole numbers
+    il faut ici une liste de nombres entiers
+floor(...) turns a decimal number into a whole one
+    floor(...) transforme un nombre à virgule en nombre entier
+the function `{name}` doesn't exist
+    la fonction `{name}` n'existe pas
+make it with `{code}`
+    crée-la avec `{code}`
+`{name}=` can't be used with `{function}`
+    `{name}=` ne peut pas s'utiliser avec `{function}`
+`{function}` can't be used in a `parallel`
+    `{function}` ne peut pas s'utiliser dans un `parallel`
+do it before or after the loop
+    fais-le avant ou après la boucle
+can't turn {kind} into a number
+    impossible d'en faire un nombre : c'est {kind}
+`{function}` doesn't work with {kind}
+    `{function}` ne marche pas ici : c'est {kind}
+`random` takes 0 or 2 values
+    `random` attend 0 ou 2 valeurs
+random(1, 6) gives a whole number from 1 to 6
+    random(1, 6) donne un nombre entier de 1 à 6
+{kind} has no length
+    ça n'a pas de longueur : c'est {kind}
+I don't know how to sort these
+    je ne sais pas comment trier ça
+choose what to look at: {code}
+    choisis ce qu'il faut regarder : {code}
+can't sort {kind}
+    impossible de trier ça : c'est {kind}
+sort_by needs the name of a field
+    sort_by veut le nom d'une valeur de la thing
+can't sort by `{name}`, it is {kind}
+    impossible de trier avec `{name}` : c'est {kind}
+sort_by only works on a list of things
+    sort_by ne marche que sur une liste de things
+use `in`: if x in list
+    utilise `in` : if x in list
+write `for key, value in map`
+    écris `for key, value in map`
+there is nothing to call on this kind of value
+    ce genre de valeur n'a pas de fonctions
+
+`{name}` is also the name of something else here
+    `{name}` est aussi le nom d'autre chose ici
+give it another name: import {name} as other
+    donne-lui un autre nom : import {name} as other
+`{name}` can only be changed inside `{module}`
+    `{name}` ne peut être changé que dans `{module}`
+make a function in {module} that changes it
+    crée dans {module} une fonction qui le change
+for your own file {name}.coli, write: import "./{name2}"
+    pour ton propre fichier {name}.coli, écris : import "./{name2}"
+`{module}` comes with Colibri, and it has no `{name}`
+    `{module}` vient avec Colibri, et il n'y a pas de `{name}` dedans
+it is empty
+    il n'y a rien dedans
+`{name}` is a file of functions, not a value
+    `{name}` est un fichier de fonctions, pas une valeur
+use something inside it, like {name}.name(...)
+    utilise quelque chose qui est dedans, comme {name}.nom(...)
+
+// ------------------------------------------------------------ the command line
+
+Colibri, the tiny fast language
+    Colibri, le petit langage rapide
+coli new hello            start a new program
+    coli new hello            commencer un nouveau programme
+coli run game.coli        run a program
+    coli run game.coli        lancer un programme
+coli check game.coli      look for mistakes without running
+    coli check game.coli      chercher les erreurs sans lancer
+coli tidy game.coli       put its spaces and empty lines in order (or a whole folder)
+    coli tidy game.coli       ranger ses espaces et ses lignes vides (ou tout un dossier)
+coli build game.coli      make the programs for Windows, Linux and Mac
+    coli build game.coli      créer les programmes pour Windows, Linux et Mac
+coli add table            get a package, then write `import table`
+    coli add table            prendre un paquet, puis écrire `import table`
+coli add user/project     the same, from github.com/user/project
+    coli add user/project     pareil, depuis github.com/user/project
+coli add                  get again all those of packages.txt
+    coli add                  reprendre tous ceux de packages.txt
+Options:
+    Options :
+coli build --windows --linux --mac    only these systems
+    coli build --windows --linux --mac    seulement ces systèmes
+coli build -o name                    name of the program
+    coli build -o name                    choisir le nom du programme
+coli tidy --check                     only say which files are not tidy
+    coli tidy --check                     dire seulement quels fichiers ne sont pas rangés
+Other:
+    Autres :
+The guide: https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md
+    Le guide : https://github.com/sh4rk0000/colibri/blob/main/GUIDE.fr.md
+
+which file?
+    quel fichier ?
+coli {command} game.coli   (no program yet? coli new game)
+    coli {command} game.coli   (pas encore de programme ? coli new game)
+{file} is a folder, not a program
+    {file} est un dossier, pas un programme
+give the name of a file that ends with .coli
+    donne le nom d'un fichier qui finit par .coli
+{file} ends with .txt
+    {file} finit par .txt
+rename it {file}
+    renomme-le {file}
+{file} doesn't end with .coli
+    {file} ne finit pas par .coli
+{file} is not a Colibri program
+    {file} n'est pas un programme Colibri
+the name of a program ends with .coli
+    le nom d'un programme finit par .coli
+its name is {name}.txt: remove the .txt at the end
+    il s'appelle {name}.txt : enlève le .txt à la fin
+did you mean {name}?
+    tu voulais dire {name} ?
+did you mean coli {command}?
+    tu voulais dire coli {command} ?
+go to the folder of your program first: cd folder
+    va d'abord dans le dossier de ton programme : cd dossier
+there is {files}
+    il y a {files}
+I don't know the command {word}
+    je ne connais pas la commande {word}
+coli help shows them all
+    coli help les montre toutes
+I don't know the option {option}
+    je ne connais pas l'option {option}
+-o needs a name after it
+    il faut un nom après -o
+which name?
+    quel nom ?
+`{name}` can't be the name of a program
+    `{name}` ne peut pas être le nom d'un programme
+use letters, digits, - and _, for example: coli new hello
+    utilise des lettres, des chiffres, - et _, par exemple : coli new hello
+{file} already exists here
+    {file} existe déjà ici
+can't make {file} ({reason})
+    impossible de créer {file} ({reason})
+made {file}
+    {file} est prêt
+made {file} ({size} KB)
+    {file} est prêt ({size} Ko)
+To start it:
+    Pour le lancer :
+this coli ({file}) was not put there by the installer
+    ce coli ({file}) n'a pas été mis là par l'installeur
+to install Colibri: {code}
+    pour installer Colibri : {code}
+Windows can't change a program that is running. Copy this line in PowerShell:
+    Windows ne peut pas changer un programme en marche. Copie cette ligne dans PowerShell :
+No mistakes found.
+    Aucune erreur trouvée.
+Not checked, because nothing uses them yet: {names}
+    Pas vérifié, parce que rien ne les utilise encore : {names}
+write it like this: coli check --json game.coli --text game.coli
+    écris-le comme ça : coli check --json game.coli --text game.coli
+can't read the text of {file} ({reason})
+    impossible de lire le texte de {file} ({reason})
+can't create the folder {file} ({reason})
+    impossible de créer le dossier {file} ({reason})
+can't write {file} ({reason})
+    impossible d'écrire {file} ({reason})
+Getting ready, only the first time (it can take a minute)...
+    Préparation, seulement la première fois (cela peut prendre une minute)...
+can't write in the folder {file} ({reason})
+    impossible d'écrire dans le dossier {file} ({reason})
+zig is missing. Put it in a folder named `zig` next to coli (https://ziglang.org/download)
+    il manque zig. Mets-le dans un dossier nommé `zig` à côté de coli (https://ziglang.org/download)
+can't start the C compiler ({reason})
+    impossible de lancer le compilateur C ({reason})
+this is a bug in Colibri, not in your program. The C file is {file}
+    c'est un bug de Colibri, pas de ton programme. Le fichier C est {file}
+can't start the program ({reason})
+    impossible de lancer le programme ({reason})
+I can't tidy {file} without changing what it does, so I left it. This is a bug in Colibri
+    je ne peux pas ranger {file} sans changer ce qu'il fait, alors je n'y ai pas touché. C'est un bug de Colibri
+can't read the folder {file} ({reason})
+    impossible de lire le dossier {file} ({reason})
+not tidy: {file}
+    pas rangé : {file}
+tidied {file}
+    {file} est rangé
+There is no .coli file here.
+    Il n'y a pas de fichier .coli ici.
+Everything is already tidy.
+    Tout est déjà rangé.
+
+// the program of `coli new`
+# Your first program. To start it: {code}
+    # Ton premier programme. Pour le lancer : {code}
+name = ask("What is your name? ")
+    name = ask("Comment tu t'appelles ? ")
+print("Hello {name}!")
+    print("Salut {name} !")
+# A list, and a loop
+    # Une liste, et une boucle
+# Now change something, and run it again
+    # Maintenant, change quelque chose et relance-le
+
+// packages
+I don't understand `{text}`
+    je ne comprends pas `{text}`
+coli add user/project  (from github.com/user/project)
+    coli add user/project  (depuis github.com/user/project)
+`{text}` can't be a package: its name must start with a letter
+    `{text}` ne peut pas être un paquet : son nom doit commencer par une lettre
+I don't understand this line of {file}: {text}
+    je ne comprends pas cette ligne de {file} : {text}
+I need the program `{name}` to get packages, please install it
+    il me faut le programme `{name}` pour prendre des paquets : installe-le
+can't start sh ({reason})
+    impossible de lancer sh ({reason})
+can't start {name} ({reason})
+    impossible de lancer {name} ({reason})
+{name} doesn't exist on GitHub, or it is private
+    {name} n'existe pas sur GitHub, ou il est privé
+can't reach GitHub: is this computer online?
+    impossible de joindre GitHub : est-ce que cet ordinateur a Internet ?
+can't get {name} ({text})
+    impossible de récupérer {name} ({text})
+{name} is empty
+    {name} est vide
+{name} has no version `{version}`
+    {name} n'a pas de version `{version}`
+can't write the package `{name}` ({reason})
+    impossible d'écrire le paquet `{name}` ({reason})
+can't open the package `{name}` ({text})
+    impossible d'ouvrir le paquet `{name}` ({text})
+a package needs a file {name}.coli
+    un paquet a besoin d'un fichier {name}.coli
+there is no official package `{name}`
+    il n'y a pas de paquet officiel `{name}`
+for one made by somebody else, write coli add user/project
+    pour celui de quelqu'un d'autre, écris coli add user/project
+{name} is not a Colibri package
+    {name} n'est pas un paquet Colibri
+there is already a package `{name}`, from {place}
+    il y a déjà un paquet `{name}`, qui vient de {place}
+packages/{name} already exists, and it doesn't come from `coli add`
+    packages/{name} existe déjà, et ça ne vient pas de `coli add`
+{name} is already the newest
+    {name} est déjà le plus récent
+added {name}   (write `{code}` in your program)
+    {name} est ajouté   (écris `{code}` dans ton programme)
+added {name}
+    {name} est ajouté
+which package?
+    quel paquet ?
+all the packages are already there
+    tous les paquets sont déjà là
+the package `{name}` is not in {file}
+    le paquet `{name}` n'est pas dans {file}
+can't delete packages/{name} ({reason})
+    impossible d'effacer packages/{name} ({reason})
+removed {name}
+    {name} est enlevé
+
+// ------------------------------------------------------------ while a program runs
+
+// "this list", "this text"
+== {this} ==
+list
+    cette liste
+text
+    ce texte
+
+// "there is no item", "there is no letter"
+== {no} ==
+item
+    pas d'élément
+letter
+    pas de lettre
+
+== {act} ==
+read
+    lire
+write
+    écrire dans
+delete
+    effacer
+
+== program ==
+the computer has no more memory for this program
+    l'ordinateur n'a plus de mémoire pour ce programme
+a function calls itself too many times without stopping
+    une fonction s'appelle elle-même trop de fois sans s'arrêter
+a `parallel` can't change something that was made outside of it
+    un `parallel` ne peut pas changer quelque chose qui a été créé en dehors de lui
+the computer has no room for a `parallel`
+    l'ordinateur n'a pas la place pour un `parallel`
+this whole number is too big (the limit is about 9 billion billion)
+    ce nombre entier est trop grand (la limite est d'environ 9 milliards de milliards)
+can't divide by zero
+    impossible de diviser par zéro
+a whole number can't have a negative power; write it with a decimal, like 2.0 ** -1
+    un nombre entier ne peut pas avoir une puissance négative ; écris-le avec une virgule, comme 2.0 ** -1
+can't take the square root of a negative number
+    un nombre négatif n'a pas de racine carrée
+log needs a number above zero
+    log a besoin d'un nombre plus grand que zéro
+a whole number is needed here, but this is {number} (you can use round)
+    il faut un nombre entier ici, mais c'est {number} (tu peux utiliser round)
+this {this} is empty, so there is no {no} number {number}
+    {this} est vide : il n'y a {no} numéro {number}
+there is no {no} number {number}: this {this} has {size} (numbers go from 0 to {last})
+    il n'y a {no} numéro {number} : {this} en a {size} (les numéros vont de 0 à {last})
+"{text}" is not a number (check first with is_number)
+    "{text}" n'est pas un nombre (vérifie d'abord avec is_number)
+this list is empty, there is nothing to pop
+    cette liste est vide, il n'y a rien à enlever avec pop
+can't pick from an empty list
+    impossible de choisir dans une liste vide
+this list is empty, so it has no smallest or biggest item
+    cette liste est vide, donc elle n'a pas de plus petit ni de plus grand élément
+step can't be zero
+    step ne peut pas être zéro
+split needs a separator, like split(",")
+    split a besoin d'un séparateur, comme split(",")
+"{key}" is not in this map (check with `in`, or use get)
+    "{key}" n'est pas dans ce dictionnaire (vérifie avec `in`, ou utilise get)
+{number} is not in this map (check with `in`, or use get)
+    {number} n'est pas dans ce dictionnaire (vérifie avec `in`, ou utilise get)
+there is nobody to answer: the input is closed
+    il n'y a personne pour répondre : l'entrée est fermée
+can't write the file "{file}" (No such file or directory)
+    impossible d'écrire dans le fichier "{file}" (son dossier n'existe pas)
+can't write the file "{file}" ({reason})
+    impossible d'écrire dans le fichier "{file}" ({reason})
+can't delete the file "{file}" ({reason})
+    impossible d'effacer le fichier "{file}" ({reason})
+can't {act} the file "{file}" ({reason})
+    impossible de {act} le fichier "{file}" ({reason})
+can't make the folder "{file}"
+    impossible de créer le dossier "{file}"
+the folder "{file}" doesn't exist
+    le dossier "{file}" n'existe pas
+the color "{color}" doesn't exist (try red, green, yellow, blue, pink, cyan, white, gray or bold)
+    la couleur "{color}" n'existe pas (essaie red, green, yellow, blue, pink, cyan, white, gray ou bold)
+
+== {json} ==
+\u needs 4 digits after it
+    \u doit être suivi de 4 chiffres
+a text is never closed
+    un texte n'est jamais refermé
+a text goes on after the end of its line
+    un texte continue après la fin de sa ligne
+\ must be followed by one of " \ / b f n r t u
+    après \ il faut un de ces signes : " \ / b f n r t u
+it stops too early
+    il s'arrête trop tôt
+too many levels
+    il y a trop de niveaux
+a name between " " is missing
+    il manque un nom entre " "
+a `:` is missing after a name
+    il manque un `:` après un nom
+a `,` or a `}` is missing
+    il manque un `,` ou un `}`
+a `,` or a `]` is missing
+    il manque un `,` ou un `]`
+a value is missing, or a text without " "
+    il manque une valeur, ou c'est un texte sans " "
+there is something after the end
+    il y a quelque chose après la fin
+
+== {part} ==
+object
+    un objet
+list
+    une liste
+text
+    un texte
+number
+    un nombre
+bool
+    `true` ou `false`
+null
+    `null`
+
+== json ==
+this JSON is broken: {json} (line {line} of the JSON)
+    ce JSON est cassé : {json} (ligne {line} du JSON)
+this value contains itself, it can't become JSON
+    cette valeur se contient elle-même, elle ne peut pas devenir du JSON
+there is no "{path}" in this JSON
+    il n'y a pas de "{path}" dans ce JSON
+"{path}" is not a number in this JSON, it is: {part}
+    "{path}" n'est pas un nombre dans ce JSON, c'est {part}
+
+== net ==
+this connection was closed
+    cette connexion est fermée
+a port is a number from 1 to 65535, not {number}
+    un port est un nombre de 1 à 65535, pas {number}
+this name of computer is too long
+    ce nom d'ordinateur est trop long
+can't find the computer "{name}"
+    impossible de trouver l'ordinateur "{name}"
+nobody answers at "{name}", port {port}
+    personne ne répond à l'adresse "{name}", port {port}
+can't use the address "{name}"
+    impossible d'utiliser l'adresse "{name}"
+can't use the port {port} ({reason})
+    impossible d'utiliser le port {port} ({reason})
+a packet can hold 65507 bytes, this one has {size}
+    un paquet peut contenir 65507 octets, celui-ci en a {size}
+this server lost a client
+    ce serveur a perdu un client
+
+== web ==
+"{address}" is not the address of a page (it must start with https://)
+    "{address}" n'est pas l'adresse d'une page (elle doit commencer par https://)
+this data has a letter number 0, it can't be sent
+    il y a une lettre numéro 0 dans ces données, on ne peut pas les envoyer
+this needs the program `curl`, please install it
+    il faut le programme `curl` pour ça : installe-le
+"{address}" answered {status}
+    "{address}" a répondu {status}
+"{address}" answered {status} (this page doesn't exist)
+    "{address}" a répondu {status} (cette page n'existe pas)
+can't reach "{address}": wrong address, or no Internet
+    impossible de joindre "{address}" : l'adresse est fausse, ou il n'y a pas Internet
+can't get "{address}" ({text})
+    impossible de récupérer "{address}" ({text})
+"{name}" can't be the name of a header (use letters, digits and -)
+    "{name}" ne peut pas être le nom d'un en-tête (utilise des lettres, des chiffres et -)
+the header "{name}" is written by `answer` itself
+    l'en-tête "{name}" est écrit par `answer`
+the header "{name}" is written by `answer` itself: give it a type
+    l'en-tête "{name}" est écrit par `answer` : donne-lui un type
+this site was closed
+    ce site est fermé
+nobody asked for this page
+    personne n'a demandé cette page
+this page already has its answer
+    cette page a déjà sa réponse
+the status of an answer goes from 200 to 599, not {number}
+    le statut d'une réponse va de 200 à 599, pas {number}
+this type has a letter that can't be in it
+    ce type contient une lettre interdite
+the folder "{file}" doesn't exist
+    le dossier "{file}" n'existe pas
+
+== {is} ==
+a text
+    un texte
+a list
+    une liste
+a thing or a map
+    une thing ou un dictionnaire
+true or false
+    `true` ou `false`
+a number
+    un nombre
+nothing
+    rien
+a whole number
+    un nombre entier
+a map
+    un dictionnaire
+a thing
+    une thing
+something simpler
+    quelque chose de plus simple
+
+== store ==
+this store is not open: use store.open("scores.db")
+    ce store n'est pas ouvert : utilise store.open("scores.db")
+this store was closed
+    ce store est fermé
+can't save in the file "{file}" ({reason})
+    impossible d'enregistrer dans le fichier "{file}" ({reason})
+"{name}" is not a list in "{file}", so nothing can be added to it
+    "{name}" n'est pas une liste dans "{file}", donc on ne peut rien y ajouter
+this can't be saved: a number in it is infinite, or not a number
+    ça ne peut pas s'enregistrer : il y a dedans un nombre infini, ou qui n'en est pas un
+"{file}" can't be the name of a file
+    "{file}" ne peut pas être le nom d'un fichier
+there is no file "{file}"
+    il n'y a pas de fichier "{file}"
+can't open the file "{file}" ({reason})
+    impossible d'ouvrir le fichier "{file}" ({reason})
+"{file}" is already open in this program
+    "{file}" est déjà ouvert dans ce programme
+another program is using "{file}": close it first
+    un autre programme utilise "{file}" : ferme-le d'abord
+"{file}" is not a file made by `store`: choose another name
+    "{file}" n'est pas un fichier créé par `store` : choisis un autre nom
+the file "{file}" is damaged: {bad} of its {all} lines can't be read. To keep the rest: {code}
+    le fichier "{file}" est abîmé : {bad} de ses {all} lignes ne se lisent plus. Pour garder le reste : {code}
+what "{name}" holds in "{file}" is of another kind: there is {is} where the program wants {is2}
+    ce que contient "{name}" dans "{file}" est d'un autre genre : il y a {is} là où le programme veut {is2}
+what "{name}" holds in "{file}" is of another kind: there is {is} where the program wants {is2} (a start like [] says nothing about what is inside: use list(name, "") for texts, list(name, 0) for numbers...)
+    ce que contient "{name}" dans "{file}" est d'un autre genre : il y a {is} là où le programme veut {is2} (un départ comme [] ne dit pas ce qu'il y a dedans : utilise list(nom, "") pour des textes, list(nom, 0) pour des nombres...)
+what "{name}" holds in "{file}" is not a whole number but {number}: give a decimal number as the start, like 0.0
+    ce que contient "{name}" dans "{file}" n'est pas un nombre entier mais {number} : donne un nombre à virgule comme départ, par exemple 0.0
+
+// "it" is a picture
+== {picture} ==
+save it as PNG or JPEG
+    enregistre-la en PNG ou en JPEG
+save it without "interlace"
+    enregistre-la sans « interlace »
+this kind of PNG is not known
+    je ne connais pas ce genre de PNG
+this kind of JPEG is not known
+    je ne connais pas ce genre de JPEG
+it is damaged
+    elle est abîmée
+it has colors for a printer (CMYK): save it with normal colors (RGB)
+    ses couleurs sont faites pour une imprimante (CMYK) : enregistre-la avec des couleurs normales (RGB)
+it is too big
+    elle est trop grande
+
+// "it" is a sound
+== {sound} ==
+save it as WAV
+    enregistre-le en WAV
+save it as a normal WAV (PCM, 16 bits)
+    enregistre-le en WAV normal (PCM, 16 bits)
+it is damaged
+    il est abîmé
+it is empty
+    il est vide
+
+== game ==
+COLIBRI_NO_WINDOW is a number of images, or a file: "{file}" can't be read
+    COLIBRI_NO_WINDOW est un nombre d'images, ou un fichier : "{file}" ne se lit pas
+open the window first: game.open("My game")
+    ouvre d'abord la fenêtre : game.open("Mon jeu")
+the window is already open
+    la fenêtre est déjà ouverte
+a window can't have the size {width} x {height}
+    une fenêtre ne peut pas faire {width} x {height}
+"{color}" is not a color (try red, or "#ff8800")
+    "{color}" n'est pas une couleur (essaie red, ou "#ff8800")
+a picture can't have the size {width} x {height}
+    une image ne peut pas faire {width} x {height}
+a picture of {width} x {height} needs {number} colors, but this list has {number2}
+    une image de {width} x {height} a besoin de {number} couleurs, mais cette liste en a {number2}
+the key "{name}" doesn't exist (try left, right, up, down, space, enter, escape, or a letter)
+    la touche "{name}" n'existe pas (essaie left, right, up, down, space, enter, escape, ou une lettre)
+the mouse has no button "{name}" (there are left, right and middle)
+    la souris n'a pas de bouton "{name}" (il y a left, right et middle)
+the players of the gamepads are 1 to {number}
+    les joueurs des manettes vont de 1 à {number}
+a gamepad has no button "{name}" (try left, right, up, down, a, b, x, y, l, r, start)
+    une manette n'a pas de bouton "{name}" (essaie left, right, up, down, a, b, x, y, l, r, start)
+a stick has no "{name}" (there are x and y, and x2 and y2 for the right stick)
+    un stick n'a pas de "{name}" (il y a x et y, et x2 et y2 pour le stick droit)
+can't use the picture "{file}": {picture}
+    impossible d'utiliser l'image "{file}" : {picture}
+this picture can't be cut in {columns} columns and {rows} rows
+    cette image ne peut pas être découpée en {columns} colonnes et {rows} lignes
+the sound "{file}" doesn't exist
+    le son "{file}" n'existe pas
+can't use the sound "{file}": {sound}
+    impossible d'utiliser le son "{file}" : {sound}
+a note is between 20 and 20000
+    une note va de 20 à 20000
+can't open a window
+    impossible d'ouvrir une fenêtre
+can't open a window ({text})
+    impossible d'ouvrir une fenêtre ({text})
+there is no screen here to open a window (DISPLAY is not set)
+    il n'y a pas d'écran ici pour ouvrir une fenêtre (DISPLAY est vide)
+can't reach the screen "{name}"
+    impossible de joindre l'écran "{name}"
+the screen doesn't answer
+    l'écran ne répond pas
+the screen says no ({text})
+    l'écran refuse ({text})
+this screen has too few colors
+    cet écran n'a pas assez de couleurs
+the screen doesn't know the keyboard
+    l'écran ne connaît pas le clavier
+
+== ui ==
+the look "{name}" doesn't exist (there are light and dark)
+    le style "{name}" n'existe pas (il y a light et dark)
+open the window first: ui.open("My program")
+    ouvre d'abord la fenêtre : ui.open("Mon programme")
+columns are a number, like 3, or the width of each one, like "2 1 1"
+    les colonnes, c'est un nombre, comme 3, ou la largeur de chacune, comme "2 1 1"
+a slider goes from a small number to a bigger one, with a step above 0
+    un slider va d'un petit nombre à un plus grand, avec un pas plus grand que 0
+
+// ------------------------------------------------------------ VS Code
+
+== editor ==
+Install Colibri
+    Installer Colibri
+There is no coli at {file}: look at the setting colibri.path. It is needed to run programs and to show mistakes.
+    Il n'y a pas de coli ici : {file}. Regarde le réglage colibri.path. Il en faut un pour lancer les programmes et montrer les erreurs.
+Colibri is not on this computer yet, or I can't find it. It is needed to run programs and to show mistakes.
+    Colibri n'est pas encore sur cet ordinateur, ou je ne le trouve pas. Il le faut pour lancer les programmes et montrer les erreurs.
+Show
+    Montrer
+This folder is in restricted mode. To run its programs, tell VS Code that you trust it.
+    Ce dossier est en mode restreint. Pour lancer ses programmes, dis à VS Code que tu lui fais confiance.
+Update Colibri
+    Mettre à jour Colibri
+This version of Colibri is too old to show mistakes while you type.
+    Cette version de Colibri est trop ancienne pour montrer les erreurs pendant que tu tapes.
+There is a mistake in {file}, line {line}: {message}
+    Il y a une erreur dans {file}, ligne {line} : {message}
+There is a mistake in a module of Colibri: {message}
+    Il y a une erreur dans un module de Colibri : {message}
+Nothing uses `{name}` yet, so it is not fully checked.
+    Rien n'utilise encore `{name}`, donc ce n'est pas vérifié en entier.
+Open a .coli file first.
+    Ouvre d'abord un fichier .coli.
+{file} can't be saved, so nothing was started.
+    Impossible d'enregistrer {file}, donc rien n'a été lancé.
+Run
+    Lancer
+Build
+    Créer les programmes
+Run Colibri programs (.coli), see mistakes while typing, suggestions, colors and snippets
+    Lance les programmes Colibri (.coli), montre les erreurs pendant que tu tapes, avec suggestions, couleurs et modèles
+Colors, snippets and suggestions work. Programs are not started and mistakes are not shown until you trust the folder.
+    Les couleurs, les modèles et les suggestions marchent. Pour lancer les programmes et voir les erreurs, il faut faire confiance au dossier.
+Only colors and snippets.
+    Seulement les couleurs et les modèles.
+Build for Windows, Linux and Mac
+    Créer les programmes pour Windows, Linux et Mac
+What to do with the program
+    Quoi faire du programme
+The .coli file
+    Le fichier .coli
+Where the program coli is, for example /Users/me/colibri/coli or C:\colibri\coli.exe. When it is empty, it is looked for in the PATH, then where the installer puts it.
+    Où est le programme coli, par exemple /Users/me/colibri/coli ou C:\colibri\coli.exe. Si c'est vide, il est cherché dans le PATH, puis là où l'installeur le met.
+
+// ------------------------------------------------------------ the page to try Colibri
+
+== page ==
+`{module}` doesn't work in a web page: get Colibri for your computer
+    `{module}` ne marche pas dans une page web : prends Colibri pour ton ordinateur
+can't read "{address}" from a web page (many sites only answer to real programs: use Colibri on your computer)
+    impossible de lire "{address}" depuis une page web (beaucoup de sites ne répondent qu'aux vrais programmes : utilise Colibri sur ton ordinateur)
+a function calls itself too many times without stopping (a web page has little room for this, Colibri on your computer goes much further)
+    une fonction s'appelle elle-même trop de fois sans s'arrêter (une page web a peu de place pour ça, Colibri sur ton ordinateur va beaucoup plus loin)
+this program shows too much text for a web page
+    ce programme affiche trop de texte pour une page web
+this program needs more memory than a web page has
+    ce programme a besoin de plus de mémoire qu'une page web n'en a
+Try Colibri
+    Essaie Colibri
+Guide
+    Guide
+https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md
+    https://github.com/sh4rk0000/colibri/blob/main/GUIDE.fr.md
+Get it for your computer
+    Installer Colibri
+https://github.com/sh4rk0000/colibri#start
+    https://github.com/sh4rk0000/colibri/blob/main/README.fr.md#commencer
+Language
+    Langue
+Program
+    Programme
+Examples
+    Exemples
+Copy link
+    Copier le lien
+Copied
+    Copié
+It's in the address bar
+    Il est dans la barre d'adresse
+Stop
+    Arrêter
+Ctrl + Enter
+    Ctrl + Entrée
+Result
+    Résultat
+What the program shows
+    Ce que le programme affiche
+Your answer
+    Ta réponse
+Answer
+    Répondre
+waiting for you
+    à toi de répondre
+The program is finished. It showed nothing: use print(...)
+    Le programme est fini. Il n'a rien affiché : utilise print(...)
+stopped by an error
+    arrêté par une erreur
+finished
+    fini
+running
+    en marche
+Stopped.
+    Arrêté.
+stopped
+    arrêté
+This browser can't run Colibri.
+    Ce navigateur ne peut pas lancer Colibri.
+First steps
+    Premiers pas
+Guess the number
+    Devine le nombre
+Things
+    Les things
+Tables and charts
+    Tableaux et graphiques
+Prime numbers
+    Nombres premiers
+The weather
+    La météo
+
+// the examples of the page, line by line
+== examples ==
+print("Hello {name}, 2 + 2 = {2 + 2}")
+    print("Salut {name}, 2 + 2 = {2 + 2}")
+print("number {i}")
+    print("numéro {i}")
+fruits = ["kiwi", "apple", "banana"]
+    fruits = ["kiwi", "pomme", "banane"]
+print(fruits, "the first one is", fruits[0])
+    print(fruits, "le premier est", fruits[0])
+func double(x)                 # works with numbers, texts, lists...
+    func double(x)                 # marche avec des nombres, des textes, des listes...
+catch error                    # nothing crashes
+    catch error                    # rien ne plante
+print("Oops: {error}")
+    print("Oups : {error}")
+print("I am thinking of a number from 1 to 100.")
+    print("Je pense à un nombre de 1 à 100.")
+t = ask("Your guess? ")
+    t = ask("À ton avis ? ")
+print("A number, please.")
+    print("Il me faut un nombre.")
+print("Higher!")
+    print("Plus grand !")
+print("Lower!")
+    print("Plus petit !")
+print("Yes! In {tries} tries.")
+    print("Oui ! Nombre d'essais : {tries}")
+print("{name} takes the {item}")
+    print("{name} prend ça : {item}")
+zoe.take("sword")
+    zoe.take("une épée")
+state = "ok" if p.life > 30 else "in danger"
+    state = "ça va" if p.life > 30 else "en danger"
+print("{p.name}: {p.life} HP, {state}")
+    print("{p.name} : {p.life} points de vie, {state}")
+print("mean:", round(stats.mean(points.values()), 1))
+    print("moyenne :", round(stats.mean(points.values()), 1))
+# all the prime numbers up to a million
+    # tous les nombres premiers jusqu'à un million
+print("{len(found)} primes, the last one is {found[-1]}")
+    print("{len(found)} nombres premiers, le dernier est {found[-1]}")
+print("in {round(time() - start, 2)} seconds here. The real Colibri is about 100 times faster!")
+    print("en {round(time() - start, 2)} secondes ici. Le vrai Colibri va environ 100 fois plus vite !")
+city = ask("Which city? ")
+    city = ask("Quelle ville ? ")
+print("I don't know {city}.")
+    print("Je ne connais pas {city}.")

@@ -10,6 +10,7 @@ coli = os.path.join(here, "..", "target", "release", "coli")
 rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(10**9)
 print("seed", seed)
+os.environ["COLIBRI_LANG"] = "en"
 tmp = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, tmp, ignore_errors=True)
 # a cache of its own, whose programs are forgotten at the end

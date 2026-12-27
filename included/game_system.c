@@ -90,7 +90,11 @@ static LRESULT CALLBACK win_event(HWND w, UINT m, WPARAM a, LPARAM b) {
     }
     return DefWindowProcW(w, m, a, b);
 }
-static void win_message(const char *text) { MessageBoxA(NULL, text, "Error", MB_ICONERROR); }
+static void win_message(const char *text) {
+    wchar_t w[2200] = {0};
+    MultiByteToWideChar(CP_UTF8, 0, text, -1, w, 2199);
+    MessageBoxW(NULL, w, L"Colibri", MB_ICONERROR);
+}
 static void sys_open(const char *title, int line) {
     DWORD list[2];
     if (GetConsoleProcessList(list, 2) == 1) { // started with a double click: only the game must be seen

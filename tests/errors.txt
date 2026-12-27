@@ -442,7 +442,8 @@ import store
 s = store.Store()
 print(s.values2, s.qqqq)
 ---
-line 3: a store.Store has no `values2`*
+line 3: a store.Store has no `values2`
+Hint: it has: set(), get(), list(), add(), has(), remove(), names(), close()
 ===
 import net
 print(net.Client().zzz)

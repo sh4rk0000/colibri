@@ -7,6 +7,7 @@ sys.stdout.reconfigure(encoding="utf-8")  # Windows would show the accents as qu
 here = os.path.dirname(os.path.abspath(__file__))
 coli = os.path.join(here, "..", "target", "release", "coli")
 exe = os.path.join(tempfile.mkdtemp(), "window")
+os.environ["COLIBRI_LANG"] = "en"
 os.environ.setdefault("COLIBRI_CACHE", os.path.abspath(os.path.join(here, "..", "target", "tmp", "cache")))
 system = {"Windows": "--windows", "Linux": "--linux", "Darwin": "--mac"}[platform.system()]
 arm = platform.machine().lower() in ("arm64", "aarch64")

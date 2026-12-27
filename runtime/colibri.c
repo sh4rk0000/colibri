@@ -157,50 +157,13 @@ INLINE void out_end(void) {
 // The messages of this file and of the modules are in English. `languages` has their translations,
 // and nothing is looked up before the first error. The same search is explained in src/language.rs.
 
-static void copy_name(char *to, int room, const char *from) {
-    int n = 0;
-    while (n < room - 1 && from[n]) to[n] = from[n], n++;
-    to[n] = 0;
-}
-// The first language of the settings of the computer, like "fr-FR".
-static void system_language(char *name, int room) {
-    name[0] = 0;
-#ifdef _WIN32
-    wchar_t w[85];
-    if (LCIDToLocaleName(GetUserDefaultUILanguage(), w, 85, 0)) WideCharToMultiByte(CP_UTF8, 0, w, -1, name, room, NULL, NULL);
-#else
-    const char *const where[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
-#ifdef __APPLE__ // LANG often says only the country
-    int n = 2;
-#else
-    int n = 3;
-#endif
-    for (int i = 0; i < n; i++) {
-        const char *e = getenv(where[i]);
-        if (!e || !e[0]) continue;
-        copy_name(name, room, e);
-        return;
-    }
-#ifdef __APPLE__
-    void *lib = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY);
-    if (!lib) return;
-    const void *(*all)(void) = (const void *(*)(void))dlsym(lib, "CFLocaleCopyPreferredLanguages");
-    long (*count)(const void *) = (long (*)(const void *))dlsym(lib, "CFArrayGetCount");
-    const void *(*item)(const void *, long) = (const void *(*)(const void *, long))dlsym(lib, "CFArrayGetValueAtIndex");
-    uint8_t (*text)(const void *, char *, long, uint32_t) = (uint8_t (*)(const void *, char *, long, uint32_t))dlsym(lib, "CFStringGetCString");
-    const void *list = all && count && item && text ? all() : NULL;
-    if (!list || count(list) < 1 || !text(item(list, 0), name, room, 0x08000100)) name[0] = 0;
-#endif
-#endif
-}
-static const char *words; // the table of the language of the user, "" for English
+static const char *words; // the table of the chosen language, "" for English
 static const char *find_words(void) {
     const char *w = __atomic_load_n(&words, __ATOMIC_RELAXED);
     if (w) return w;
     char name[64];
-    const char *asked = getenv("COLIBRI_LANG");
-    if (asked && asked[0]) copy_name(name, sizeof name, asked);
-    else system_language(name, sizeof name);
+    const char *asked = getenv("COLIBRI_LANG"); // never the language of the computer
+    snprintf(name, sizeof name, "%s", asked ? asked : "");
     size_t n = 0;
     while ((name[n] | 32) >= 'a' && (name[n] | 32) <= 'z') name[n] |= 32, n++;
     name[n] = 0;

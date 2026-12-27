@@ -8,8 +8,6 @@ const vscode = require("vscode");
 const coli = require("./coli");
 const { NAME, outline, lineUp, usedFile, importedFiles } = require("./outline");
 const { suggest, explain } = require("./suggest");
-// the translations are in languages/ of the project, pack.py puts them in the package
-const { t } = vscode.l10n;
 
 const INSTALL = "https://github.com/sh4rk0000/colibri#start";
 const PAUSE = 400; // milliseconds without typing before looking for mistakes
@@ -21,6 +19,19 @@ let tooOld = false;
 let mistakes; // what is underlined
 const answers = new Map(); // address of a document -> [{ uri, diagnostic }]
 const waiting = new Map(); // address of a document -> its timer, or the check that is running
+
+/** In English, or in the language of the setting. pack.py puts the translations in languages.json. */
+let words = {};
+const t = (text, ...values) => (words[text] || text).replace(/\{(\d)\}/g, (_, n) => values[n]);
+function speak() {
+  const name = vscode.workspace.getConfiguration("colibri").get("language");
+  coli.speak(name);
+  try {
+    words = require("./languages.json")[name] || {};
+  } catch {
+    words = {}; // started from the sources
+  }
+}
 
 const isColibri = (doc) => doc.languageId === "colibri" && ["file", "untitled"].includes(doc.uri.scheme);
 const key = (uri) => uri.toString();
@@ -380,7 +391,7 @@ const tidying = {
 // ------------------------------------------------------------------ start and stop
 
 function activate(context) {
-  coli.speak(vscode.env.language);
+  speak();
   mistakes = vscode.languages.createDiagnosticCollection("colibri");
   const files = [
     { language: "colibri", scheme: "file" },
@@ -407,6 +418,7 @@ function activate(context) {
     vscode.workspace.onDidGrantWorkspaceTrust(checkAll),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("colibri")) return;
+      speak();
       found = null;
       told = tooOld = false;
       checkAll();

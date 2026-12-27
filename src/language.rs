@@ -1,11 +1,11 @@
-//! The messages in the language of the user. In the code they are all in English, and nothing
+//! The messages: in English, or in the language that COLIBRI_LANG asks for. In the code they are all in English, and nothing
 //! has to be done to add one: at the very last moment, `say` looks for the English sentence in
 //! the table of the language (languages/fr.txt), with its holes, and gives the translation.
 //! What is not in the table stays in English.
 
 use std::sync::OnceLock;
 
-/// To add a language: put its file here. The name is the one of LANG and COLIBRI_LANG.
+/// To add a language: put its file here. The name is the one of COLIBRI_LANG.
 pub const ALL: &[(&str, &str)] = &[("es", include_str!("../languages/es.txt")), ("fr", include_str!("../languages/fr.txt"))];
 
 #[derive(PartialEq)]
@@ -142,19 +142,19 @@ fn known(name: &str) -> Option<&'static (&'static str, &'static str)> {
     let short = name.split(|c: char| !c.is_ascii_alphabetic()).next()?.to_ascii_lowercase();
     ALL.iter().find(|l| l.0 == short)
 }
-/// The short name of the language of the user, for the page of `coli blocks`.
+/// The short name of the chosen language, for the page of `coli blocks`.
 #[allow(dead_code)]
 pub fn current() -> &'static str {
-    system().and_then(|n| known(&n)).map_or("en", |l| l.0)
+    asked().and_then(|n| known(&n)).map_or("en", |l| l.0)
 }
 /// For the web page, before the first message: there is no system there.
 #[allow(dead_code)]
 pub fn choose(name: &str) {
     let _ = CHOSEN.set(named(name));
 }
-/// A message in the language of the user.
+/// A message in the chosen language.
 pub fn say(t: &str) -> String {
-    match CHOSEN.get_or_init(|| system().and_then(|n| named(&n))) {
+    match CHOSEN.get_or_init(|| asked().and_then(|n| named(&n))) {
         Some(l) => l.say(t),
         None => t.to_string(),
     }
@@ -169,52 +169,9 @@ pub fn lines(t: &str) -> String {
     t.split_inclusive('\n').map(one).collect()
 }
 
-/// The language of the user: COLIBRI_LANG, else that of the system. The same as in runtime/colibri.c.
-fn system() -> Option<String> {
-    let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
-    let first = var("COLIBRI_LANG");
-    #[cfg(target_os = "windows")]
-    return first.or_else(windows);
-    // on a Mac, LANG often says only the country
-    #[cfg(target_os = "macos")]
-    return first.or_else(|| var("LC_ALL")).or_else(|| var("LC_MESSAGES")).or_else(mac);
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    return first.or_else(|| var("LC_ALL")).or_else(|| var("LC_MESSAGES")).or_else(|| var("LANG"));
-}
-
-/// The first language of the settings.
-#[cfg(target_os = "macos")]
-fn mac() -> Option<String> {
-    use std::ffi::{c_char, c_int, c_long, c_void, CStr};
-    extern "C" {
-        fn dlopen(name: *const c_char, how: c_int) -> *mut c_void;
-        fn dlsym(lib: *mut c_void, name: *const c_char) -> *mut c_void;
-    }
-    const UTF8: u32 = 0x0800_0100;
-    // loaded only when there is something to say, because it takes a few milliseconds
-    unsafe {
-        let lib = dlopen(c"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation".as_ptr(), 1);
-        let find = |name: &CStr| Some(dlsym(lib, name.as_ptr())).filter(|f| !lib.is_null() && !f.is_null());
-        let languages: extern "C" fn() -> *const c_void = std::mem::transmute(find(c"CFLocaleCopyPreferredLanguages")?);
-        let count: extern "C" fn(*const c_void) -> c_long = std::mem::transmute(find(c"CFArrayGetCount")?);
-        let item: extern "C" fn(*const c_void, c_long) -> *const c_void = std::mem::transmute(find(c"CFArrayGetValueAtIndex")?);
-        let text: extern "C" fn(*const c_void, *mut c_char, c_long, u32) -> u8 = std::mem::transmute(find(c"CFStringGetCString")?);
-        let all = languages();
-        let mut name = [0 as c_char; 64];
-        let there = !all.is_null() && count(all) > 0 && text(item(all, 0), name.as_mut_ptr(), 64, UTF8) != 0;
-        there.then(|| CStr::from_ptr(name.as_ptr()).to_string_lossy().into_owned())
-    }
-}
-#[cfg(target_os = "windows")]
-fn windows() -> Option<String> {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetUserDefaultUILanguage() -> u16;
-        fn LCIDToLocaleName(id: u32, name: *mut u16, room: i32, how: u32) -> i32;
-    }
-    let mut name = [0u16; 85];
-    let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, name.as_mut_ptr(), 85, 0) };
-    (n > 1).then(|| String::from_utf16_lossy(&name[..n as usize - 1]))
+/// The language that the person chose, never the one of the computer. The same as in runtime/colibri.c.
+fn asked() -> Option<String> {
+    std::env::var("COLIBRI_LANG").ok()
 }
 
 // ------------------------------------------------------------------ compiled programs
@@ -280,13 +237,12 @@ pub fn for_programs(modules: &[&str]) -> String {
     out + "};\n"
 }
 
-/// The words of runtime/page.js, for the pages of `coli build --web`: {"fr": {"English": "French"}}
+/// For runtime/page.js, when somebody makes a page of `coli build --web` in another language than
+/// English: {"name": "fr", "words": {"English": "French"}}
 #[allow(dead_code)]
 pub fn for_pages() -> String {
+    let Some((name, all)) = asked().and_then(|n| known(&n)) else { return "{}".into() };
     let text = |t: &str| format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\""));
-    let one = |(name, all): &(&str, &str)| {
-        let words: Vec<_> = read(all).filter(|e| e.0 == "a page").map(|e| format!("{}: {}", text(e.2), text(e.3))).collect();
-        format!("{}: {{{}}}", text(name), words.join(", "))
-    };
-    format!("{{{}}}", ALL.iter().map(one).collect::<Vec<_>>().join(", "))
+    let words: Vec<_> = read(all).filter(|e| e.0 == "a page").map(|e| format!("{}: {}", text(e.2), text(e.3))).collect();
+    format!("{{\"name\": {}, \"words\": {{{}}}}}", text(name), words.join(", "))
 }

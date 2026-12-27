@@ -239,7 +239,7 @@ class App {
     }
   }
   async changeLanguage(name) {
-    keep(CHOSEN, name);
+    choice.set(name);
     await this.setLanguage(name);
     this.engine.speak(name);
     this.kit = await makeKit(this.engine, this.words);
@@ -364,14 +364,15 @@ function free(name, all) {
   const base = name.replace(/\d+$/, "");
   for (let i = 2; ; i++) if (!all.functions.has(base + i) && !all.things.has(base + i)) return base + i;
 }
-/** On the web, the same choice as on the page to try Colibri, or the language of the browser. On the
- *  computer, the one that `coli` speaks: a browser can be in English on a French computer. That choice
- *  has its own name, because all that was ever shown at this address shares what the browser keeps. */
-const CHOSEN = onComputer ? "blockibri language" : "language";
-function wantedLanguage() {
-  const list = [kept(CHOSEN) ?? "", document.documentElement.dataset.language ?? "", ...navigator.languages ?? []];
-  return list.map(l => l.slice(0, 2)).find(l => LANGUAGES.includes(l)) ?? "en";
-}
+/** English, or what the person chose: in the menu, or with COLIBRI_LANG on the computer. Never the
+ *  language of the browser. On the web, the browser keeps the choice for all our pages; on the computer,
+ *  only as long as COLIBRI_LANG stays the same. */
+const ASKED = document.documentElement.dataset.language ?? "en";
+const choice = {
+  get: () => onComputer ? (kept("blockibri language") ?? "").match(`^(\\w+) after ${ASKED}$`)?.[1] : kept("language"),
+  set: name => onComputer ? keep("blockibri language", `${name} after ${ASKED}`) : keep("language", name),
+};
+const wantedLanguage = () => [choice.get(), ASKED].find(l => LANGUAGES.includes(l)) ?? "en";
 
 const app = new App();
 app.start();

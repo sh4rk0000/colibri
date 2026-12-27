@@ -1,6 +1,6 @@
 # Make it harder: change the 20
 secret = random(1, 20)
-print("I think of a number from 1 to 20.")
+print("I am thinking of a number from 1 to 20.")
 tries = 0
 found = false
 

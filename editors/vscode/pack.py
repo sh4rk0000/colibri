@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes colibri-<version>.vsix, the file that VS Code installs: python3 pack.py [file.vsix]
-It is a zip with the extension, two small descriptions, and the translations of languages/ in the
-files that VS Code wants. Nothing is published."""
+It is a zip with the extension, two small descriptions, and the translations of languages/.
+Nothing is published."""
 
 import json
 import re
@@ -11,7 +11,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
 HERE = Path(__file__).resolve().parent
-FILES = ["README.md", "icon.png", "icon.svg", "language.json", "snippets.json", "syntaxes/colibri.json",
+FILES = ["package.json", "README.md", "icon.png", "icon.svg", "language.json", "snippets.json", "syntaxes/colibri.json",
          "words.json", "extension.js", "coli.js", "outline.js", "suggest.js"]
 LICENSE = HERE.parent.parent / "LICENSE"
 LANGUAGES = HERE.parent.parent / "languages"
@@ -85,29 +85,6 @@ def translations():
     return {name: words for name, words in out.items() if words}
 
 
-def translated(package, languages):
-    """package.json with "%1%" instead of its texts, and the files that have these texts."""
-    texts = []
-
-    def walk(x):
-        if isinstance(x, list):
-            return [walk(y) for y in x]
-        if isinstance(x, dict):
-            return {k: walk(v) for k, v in x.items()}
-        if any(x in words for words in languages.values() if isinstance(x, str)):
-            texts.append(x)
-            return f"%{len(texts)}%"
-        return x
-
-    show = lambda x: json.dumps(x, ensure_ascii=False, indent=2).encode()
-    parts = [("package.json", show(walk({**package, "l10n": "./l10n"})))]
-    parts.append(("package.nls.json", show({f"{i}": t for i, t in enumerate(texts, 1)})))
-    for name, words in languages.items():
-        parts.append((f"package.nls.{name}.json", show({f"{i}": words.get(t, t) for i, t in enumerate(texts, 1)})))
-        parts.append((f"l10n/bundle.l10n.{name}.json", show(words)))
-    return parts
-
-
 def content_types():
     lines = "".join(f'<Default Extension=".{end}" ContentType="{kind}" />' for end, kind in TYPES.items())
     return f'<?xml version="1.0" encoding="utf-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">{lines}</Types>\n'
@@ -117,7 +94,7 @@ def main():
     package = json.loads((HERE / "package.json").read_text(encoding="utf-8"))
     out = Path(sys.argv[1] if len(sys.argv) > 1 else f"colibri-{package['version']}.vsix")
     parts = [("extension.vsixmanifest", manifest(package).encode()), ("[Content_Types].xml", content_types().encode())]
-    parts += [(f"extension/{name}", data) for name, data in translated(package, translations())]
+    parts.append(("extension/languages.json", json.dumps(translations(), ensure_ascii=False, indent=2).encode()))
     parts += [(f"extension/{f}", (HERE / f).read_bytes()) for f in FILES]
     parts.append(("extension/LICENSE.txt", LICENSE.read_bytes()))
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:

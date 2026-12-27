@@ -50,7 +50,7 @@ impl Blocks {
         std::fs::write(dir.join("secret.coli"), "print(1)\n").unwrap();
         std::fs::write(dir.join("in/first.coli"), "print(\"first\")\n").unwrap();
         let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
-        c.args(["blocks", "in/first.coli", "--no-browser"]).env("COLIBRI_LANG", language).env("COLIBRI_NO_WINDOW", "3").current_dir(&dir);
+        c.args(["blocks", "in/first.coli", "--no-browser"]).env("COLIBRI_LANG", language).env("LC_ALL", "fr_FR.UTF-8").env("COLIBRI_NO_WINDOW", "3").current_dir(&dir);
         let mut child = c.stdout(Stdio::piped()).stdin(Stdio::null()).spawn().unwrap();
         let mut line = String::new();
         BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut line).unwrap();
@@ -372,10 +372,13 @@ fn the_examples_are_translated() {
     }
 }
 
-/// The page starts in the language that `coli` speaks, not in the one of the browser.
+/// The page starts in English, or in the language of COLIBRI_LANG: never in the one of the computer.
 #[test]
 fn the_page_speaks_like_coli() {
-    for (language, want) in [("fr_FR.UTF-8", "fr"), ("en", "en"), ("xx", "en")] {
+    for f in ["blocks/js/main.js", "playground/site/language.js", "playground/site/index.html", "runtime/page.js"] {
+        assert!(!text(f).contains("navigator.language"), "{f}");
+    }
+    for (language, want) in [("fr_FR.UTF-8", "fr"), ("en", "en"), ("", "en"), ("xxx", "en")] {
         let b = Blocks::start_in(&format!("speaks-{want}-{}", language.len()), language);
         let page = String::from_utf8(b.get("blocks/")).unwrap();
         assert!(page.contains(&format!("data-place=\"computer\" data-language=\"{want}\"")), "{language}");

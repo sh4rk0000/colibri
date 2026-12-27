@@ -1173,7 +1173,7 @@ static void sort_P(Ptr *a, int64_t n) {
 
 // sort things by one of their fields
 typedef struct {
-    uint64_t key; // in the order of the field; for a text, its first 8 bytes
+    uint64_t key; // in the order of the field
     void *p;
 } SortItem;
 #define LESS_KEY(a, b) ((a).key < (b).key)

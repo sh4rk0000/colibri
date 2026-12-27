@@ -1,0 +1,14 @@
+V(x=50, y=1.5) V(x=50, y=1.5) true
+V(x=1, y=1.5) V(x=60, y=1.5)
+V(x=3, y=3) V(x=70, y=1.5)
+true false V(x=6, y=8)
+V(x=1, y=3) false V(x=0, y=2)
+V(x=10, y=9) V(x=10, y=9)
+V(x=12, y=9) V(x=10, y=9)
+V(x=12, y=9) V(x=10, y=9)
+V(x=2, y=2) V(x=5, y=5) V(x=1, y=1) V(x=5, y=5)
+V(x=10, y=9) V(x=3, y=9) [V(x=1, y=2), V(x=2, y=2), V(x=3, y=1), V(x=0, y=9)]
+[V(x=4, y=1), V(x=2, y=2), V(x=3, y=2), V(x=1, y=9)] true -1
+false false false false false Holder(a=A(a=0, b=1.5, c=true, d=10, e=0, f=0, g=0, h=0, i=0, j=0, k=0, l=0, m=0, n=0, o=20, p=10), b=B(a=1.5, b=0, c=false, d=5, e=0, f=0, g=0, h=0, i=0, j=0, k=0, l=0, m=0, n=0, o=0, p=10, q=5), n=Nothing())
+false true true false
+9223372036854775807 0

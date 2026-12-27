@@ -165,7 +165,7 @@ class Gen:
     def vec(self, d):
         """A small thing: often a new one that nobody else knows"""
         r = self.r
-        c = r.randrange(9) if d else 8
+        c = r.randrange(12) if d else 8
         if c == 0: return f"V({self.dec(d - 1)}, {self.dec(0)})"
         if c == 1: return f"{self.vec(d - 1)}.plus({self.vec(d - 1)})"
         if c == 2: return f"{self.vec(d - 1)}.times({self.dec(0)})"
@@ -174,6 +174,9 @@ class Gen:
         if c == 5: return f"away({self.int(0)} % 5, {self.vec(d - 1)})"
         if c == 6 and self.calls: return f"{self.vec(d - 1)}.turn()"
         if c == 7: return f"vl[{self.int(0)} % len(vl)]"
+        if c == 9: return r.choice(['vm["a"]', f'vm.get("c", {self.vec(d - 1)})'])
+        if c == 10: return f"[mid, first][{self.int(0)} % 2]({self.vec(d - 1)}, {self.vec(d - 1)})"
+        if c == 11: return f"[{self.vec(d - 1)}.plus, {self.vec(d - 1)}.plus][{self.int(0)} % 2]({self.vec(d - 1)})"
         return r.choice(self.vars["vec"] * 2 + [f"{r.choice(self.vars['thing'])}.{'way' if self.wild and r.random() < .3 else 'at'}"])
     def seen(self):
         """A thing of which only a number is read"""
@@ -192,7 +195,7 @@ class Gen:
     def small(self, both):
         """A line about small things"""
         r = self.r
-        c = r.randrange(12)
+        c = r.randrange(18)
         p = r.choice(self.vars["thing"]); v = r.choice([x for x in self.vars["vec"] if not x.startswith("it")])
         if c < 2: both(f"{v} = {self.vec(2)}")
         elif c == 2:
@@ -207,6 +210,11 @@ class Gen:
             w = r.choice(self.vars["vec"]); both(f"{v}, {w} = {self.vec(1)}, {self.vec(1)}")
         elif c == 9: both(f"vl[{self.int(0)} % len(vl)] = {self.vec(1)}")
         elif c == 10: return f"vl.{r.choice(['add', 'sort_by', 'only', 'pop'])}"
+        elif c == 12: both(r.choice([f"{p}.way = V({p}.way.y, {p}.way.x)", f"{p}.way.x, {p}.way.y = {p}.way.y, {p}.way.x"]))
+        elif c == 13:
+            q = r.choice(self.vars["thing"]); both(f"{p}.at, {q}.{'way' if self.wild else 'at'} = {q}.{'way' if self.wild else 'at'}, {p}.at")
+        elif c == 14: both(f'vm["{r.choice("ab")}"] = {self.vec(1)}')
+        elif c in (15, 16, 17): return ["parallel", "try", "tall"][c - 15]
         else: both(f"{p}.at, {p}.way = {self.new()}, {self.new()}")
     def bool(self, d):
         r = self.r
@@ -371,6 +379,14 @@ class Gen:
                 self.n += 1; n = f"it{self.n}"
                 if w == "vl.add": e = self.vec(1); out.append((pad + f"vl = vl[0 to 20] + [{e}]", pad + f"vl = vl[0:21] + [{e}]"))
                 elif w == "vl.sort_by": out.append((pad + 'vl.sort_by("x")', pad + "vl.sort(key=lambda v: v.x)"))
+                elif w == "tall": out.append((pad + "vl.sort_by(tall)", pad + "vl.sort(key=tall)"))
+                elif w == "parallel":
+                    e = f"[made({n}, {self.vec(0)}.plus({self.vec(0)})) for {n} in "  # `mid` can change what it gets
+                    out.append((pad + f"vl = parallel {e}1 to 4]", pad + f"vl = {e}range(1, 5)]"))
+                elif w == "try":
+                    p = r.choice(self.vars["thing"]); x = r.choice([f"{p}.way", f"{p}.at", "v0"])
+                    out.append((pad + "try", pad + "try:")); both(f"    {x} = {self.new()}"); both(f"    {x} = risky({self.int(0)}, {p}, {self.vec(1)})")
+                    out.append((pad + "catch", pad + "except Exception:")); both(f"    {x} = {x}.plus({p}.way)")
                 elif w == "vl.pop":
                     out.append((pad + f"for {n} in vl", pad + f"for {n} in vl:"))
                     both(f"    {n}.y = ({n}.x + 1.5) % 100.0")
@@ -417,6 +433,21 @@ func new(n)
     m = V(n, 2)
     m.y += n
     return m
+func first(a, b)
+    return a
+func tall(v)
+    return v.times(-1).y
+func made(n, v)
+    p = P()
+    p.at = v.plus(V(n, 1))
+    p.move(p.at)
+    p.way = V(p.way.y, p.jump(p.way))
+    return p.way.plus(p.at)
+func risky(n, p, v)
+    m = v.plus(V(1, n))
+    p.way = m.times(2)
+    p.at = V(10 // (n % 3), 1)
+    return LAST
 func keep(v)
     global gw
     KEEP
@@ -443,6 +474,19 @@ def new(n):
     m = V(n, 2)
     m.y += n
     return m
+def first(a, b): return a
+def tall(v): return v.times(-1).y
+def made(n, v):
+    p = P()
+    p.at = v.plus(V(n, 1))
+    p.move(p.at)
+    p.way = V(p.way.y, p.jump(p.way))
+    return p.way.plus(p.at)
+def risky(n, p, v):
+    m = v.plus(V(1, n))
+    p.way = m.times(2)
+    p.at = V(10 // (n % 3), 1)
+    return LAST
 def keep(v):
     global gw
     KEEP
@@ -568,7 +612,7 @@ class Like(ast.NodeTransformer):
 exec(compile(ast.fix_missing_locations(Like().visit(ast.parse(PROGRAM))), "program", "exec"))
 """
 START = "i0 = 3\nd0 = 1.5\nt0 = \"héllo\"\nl0 = [4, 8, 15, 16]\nl1 = [23, 42]\ng0 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]\np0 = P()\np1 = P()\nfv = neg\nv0 = V(1, 2)\nv1 = V()\nvl = [V(1, 1), v0]\n"
-MAIN = "gi = 5\ngd = 0.5\ngl = [3, 1, 2]\ngg = [[60, 70, 80, 90], [1, 2, 3, 4]]\ngp = P()\ngw = V(3, 4)\ngv = small\nfs = [neg, bump, small]\n"
+MAIN = "gi = 5\ngd = 0.5\ngl = [3, 1, 2]\ngg = [[60, 70, 80, 90], [1, 2, 3, 4]]\ngp = P()\ngw = V(3, 4)\nvm = {\"a\": V(5, 6), \"b\": V()}\ngv = small\nfs = [neg, bump, small]\n"
 JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
 engine = None if "web" not in sys.argv else [JSC, here + "/page.js", "--"] if os.path.exists(JSC) else ["node", here + "/page.js"]
 def in_page(f, src, r, want):
@@ -590,7 +634,7 @@ def in_page(f, src, r, want):
     if want.strip() != re.sub(rb"^ERROR .*\n+", b"", got).strip(): return ("different in a web page", src, got.decode()[-600:])
 def compare(i):
     r = random.Random(seed * 7919 + i)
-    body = Gen(r).block(3, 0) + [("print(i0, gi, t0, l0, l1, gl, len(l0), g0, gg, p0.a, gp.a, p1.items, v0, v1, gw, vl, p0.at, p0.way, p1.way, gp.at)",) * 2]
+    body = Gen(r).block(3, 0) + [("print(i0, gi, t0, l0, l1, gl, len(l0), g0, gg, p0.a, gp.a, p1.items, v0, v1, gw, vm[\"a\"], vm[\"b\"], vl, p0.at, p0.way, p1.way, gp.at)",) * 2]
     head = functions(r)
     a, b = (START + "\n".join(x[k] for x in body) + "\n" for k in (0, 1))
     if r.random() < .5:  # the variables of a function are not kept like those of the main program

@@ -1,0 +1,136 @@
+# More programs that would print something else if two names shared a small thing in secret:
+# default values, functions as values, sorting, 16 and 17 fields, or none.
+thing V
+    x = 0
+    y = 1.5
+    func plus(o, k = 1)
+        return V(x + o.x * k, y + o.y * k)
+    func id(k = 0)
+        if k == 0
+            return self
+        return V(k, k)
+    func size()
+        return x * x + y * y
+func same(v)
+    return v
+func other(v)
+    return V(v.x + 1, v.y)
+thing P
+    a = V(1)
+    b = V(y = 2)
+    f = same
+    turns = 0
+    func key(o)                         # sorting changes the field, that somebody shows
+        b = V(o.x + turns, o.y)
+        turns += 1
+        return o.size()
+func use(p, v, n = 3)
+    p.a = V(n, n)
+    return v
+
+p = P()
+q = P(f = other)
+r = p.f(p.a)
+r.x = 50
+print(p.a, r, p.a == r)
+r = q.f(q.a)
+r.x = 60
+print(q.a, r)
+r = use(p, p.a)
+r.x = 70
+print(p.a, r)
+print(p.b.id() == p.b, p.b.id(4) == p.b, p.b.id(0).plus(p.b.id(3), k = 2))
+add = p.b.plus
+me = p.b.id
+p.b = V(9, 9)
+print(add(V(1, 1)), me(0) == p.b, me(0))
+for g in [p.f, q.f, other]
+    z = g(p.b)
+    z.x += 1
+    print(z, p.b)
+
+func one_of(yes)
+    v = V(1, 1)
+    w = V(2, 2) if yes else v
+    v = V(5, 5)
+    return "{w} {v}"
+print(one_of(true), one_of(false))
+
+l = [V(3, 1), V(1, 2), V(2, 2), V(0, 9)]
+func sorted_while(v)
+    l.sort_by(p.key)
+    return "{v} {p.b}"
+print(sorted_while(p.b), l)
+kept = []
+func keep(v)
+    kept.add(v)
+    v.x += 1
+    return v.y
+l.sort_by(keep)
+print(l, kept[0] in l, l.find(V()))
+
+# ---- 16 fields, 17, and none
+thing A
+    a = 0
+    b = 1.5
+    c = true
+    d = 0
+    e = 0
+    f = 0
+    g = 0
+    h = 0
+    i = 0
+    j = 0
+    k = 0
+    l = 0
+    m = 0
+    n = 0
+    o = 0
+    p = 0
+    func next()
+        return A(b, a, not c, d + 1, e, f, g, h, i, j, k, l, m, n, o + 2, p + 1)
+thing B
+    a = 0
+    b = 1.5
+    c = true
+    d = 0
+    e = 0
+    f = 0
+    g = 0
+    h = 0
+    i = 0
+    j = 0
+    k = 0
+    l = 0
+    m = 0
+    n = 0
+    o = 0
+    p = 0
+    q = 0
+    func next()
+        return B(b, a, not c, d + 1, e, f, g, h, i, j, k, l, m, n, o, p + 2, q + 1)
+thing Nothing
+    func me()
+        return self
+    func new()
+        return Nothing()
+thing Holder
+    a = A()
+    b = B()
+    n = Nothing()
+    func go()
+        a = a.next().next()
+        b = b.next()
+        old = n
+        n = Nothing()
+        return old == n
+h = Holder()
+for i in 1 to 5
+    write(h.go(), "")
+print(h)
+print(Nothing() == Nothing(), h.n == h.n, h.n.me() == h.n, h.n.new() == h.n)
+big = A(d = 9223372036854775807)
+try
+    print(big.next())
+catch
+    print(big.d, big.o)

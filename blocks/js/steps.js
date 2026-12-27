@@ -15,23 +15,24 @@ export class Steps {
     this.speed = Math.min(+(kept("blockibri speed") ?? 1), PAUSES.length - 1);
   }
   async start(text, name) {
-    Object.assign(this, { text, name, all: [], raw: 0, late: "", at: -1, end: null, answers: [], typed: new Map(), seed: Math.random(), time: Date.now() / 1000, alive: true });
+    Object.assign(this, { text, name, all: [], raw: 0, late: "", at: -1, end: null, answers: [], typed: new Map(), asking: null, run: {}, last: null, seed: Math.random(), time: Date.now() / 1000, alive: true });
     const d = new Date(), two = n => String(n).padStart(2, "0");
     this.date = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
     this.panel();
     $("steps").hidden = false;
     this.window = /^\s*import\b.*\b(game|ui)\b/m.test(text);
-    await this.more();
-    this.move(1);
-    this.play(true);
+    this.play(true); // at once: the user can press Pause before the first step is there
+    await this.move(1);
+    if (this.playing && this.alive) this.play(true); // the first step stays as long as the others
   }
   /** The next steps, from the interpreter. */
   async more() {
     if (this.end?.end !== "more" && this.end) return;
-    const news = await (this.asking ??= this.app.engine.steps([[this.seed, this.time, this.raw, COUNT, this.date].join(" "), this.text, ...this.answers].join("\0"), this.name));
-    if (!this.asking || !this.alive) return;
+    const asked = this.asking ??= this.app.engine.steps([[this.seed, this.time, this.raw, COUNT, this.date].join(" "), this.text, ...this.answers].join("\0"), this.name);
+    const news = await asked;
+    if (this.asking !== asked || !this.alive) return; // somebody else took it, or it is of the program before
     this.asking = null;
-    if (!news.steps) { this.result.mistake(news.crashed ? { message: t("noSteps") } : news.mistake ?? { message: news.error || t("lost") }); return this.stop(); }
+    if (!news.steps) { this.result.mistake(news.crashed ? { message: t("noSteps") } : news.mistake ?? { message: news.error || t("lost") }); this.play(false); this.stop(); return this.result.end(); }
     this.raw += news.steps.length;
     for (const s of news.steps) {
       s.out = this.late + s.out;
@@ -53,13 +54,17 @@ export class Steps {
     $("play").title = $("play").ariaLabel = t(on ? "pause" : "goOn");
     if (on) this.timer = setTimeout(async () => { await this.move(1); if (this.playing && this.alive) this.play(true); }, PAUSES[this.speed]);
   }
-  async move(by) {
-    if (!this.alive || this.busy) return;
-    if (this.app.text.value !== this.text) return this.result.stop(); // the program is not the same any more
-    this.busy = true;
-    if (by > 0 && this.at + 1 >= this.all.length) await this.more();
-    this.busy = false;
+  /** One after the other: a button pressed while we wait for the interpreter is not lost. */
+  move(by) {
+    const { run } = this;
+    return this.last = Promise.resolve(this.last).then(() => run === this.run && this.go(by));
+  }
+  async go(by) {
+    const { run } = this;
     if (!this.alive) return;
+    if (this.app.text.value !== this.text) return this.result.stop(); // the program is not the same any more
+    if (by > 0 && this.at + 1 >= this.all.length) await this.more();
+    if (run !== this.run || !this.alive) return;
     const next = this.at + by;
     if (next < 0) return;
     if (next < this.all.length) this.at = next;

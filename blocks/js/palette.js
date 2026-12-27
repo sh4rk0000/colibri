@@ -6,7 +6,7 @@ import { single } from "./draw.js";
 import { newVariable } from "./edit.js";
 import { isValueBlock } from "./actions.js";
 import * as M from "./model.js";
-import { $, el, icon, keep, kept, t } from "./ui.js";
+import { $, el, icon, phone, t } from "./ui.js";
 
 const LOOPS = { game: ["game.open(\"My game\", 800, 600)\nwhile game.running()\n    game.clear(\"black\")"], ui: ["ui.open(\"My window\", 360, 420)\nwhile ui.running()"] };
 
@@ -50,7 +50,6 @@ export class Palette {
     this.app = app;
     this.family = "show";
     this.more = new Set();
-    this.all = kept("blockibri families") === "all";
     takeFrom($("shelf"), app, target => {
       const box = target.closest(".example");
       return box && { nodes: this.take(box), element: box.firstElementChild, moved: false };
@@ -59,15 +58,17 @@ export class Palette {
       const box = e.target.closest(".example");
       if (box && !app.justDragged()) app.add(this.take(box));
     });
-    $("shelf").addEventListener("keydown", e => {
-      const box = e.target.closest(".example");
-      if (!box) return;
-      const list = [...$("shelf").querySelectorAll(".example")], i = list.indexOf(box), to = { ArrowDown: i + 1, ArrowUp: i - 1 }[e.key];
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); app.add(this.take(box)); }
+    // the families and the blocks are one list for the arrows
+    $("tree").addEventListener("keydown", e => {
+      const box = e.target.closest(".example"), family = e.target.closest(".family"), list = [...$("tree").querySelectorAll(".family,.example,.make,.quiet")].filter(x => x.offsetParent);
+      const at = list.indexOf(e.target), to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
+      if (box && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); app.add(this.take(box)); }
+      if (family && (e.key === "ArrowRight" || e.key === "ArrowLeft") && (e.key === "ArrowRight") !== (this.family === family.dataset.family)) family.click();
       if (to === -1) $("search").focus();
-      else if (to !== undefined) { e.preventDefault(); list[to]?.focus(); }
+      else if (to !== undefined && at >= 0) { e.preventDefault(); list[to]?.focus(); }
       if (e.key === "Escape") $("canvas").focus();
     });
+    phone.addEventListener("change", () => this.draw());
     $("search").addEventListener("input", () => this.draw());
     $("search").addEventListener("keydown", e => {
       e.stopPropagation();
@@ -79,7 +80,15 @@ export class Palette {
   }
   clear() { $("search").value = ""; this.draw(); }
   take(box) { return this.examples[+box.dataset.example].map(M.fresh); }
-  show(family) { this.family = family; $("search").value = ""; this.draw(); $("shelf").scrollTop = 0; }
+  /** Opens a family, or closes all of them. */
+  show(family) {
+    this.family = family;
+    $("search").value = "";
+    this.draw();
+    const box = $("tree"), head = $("families").querySelector("[aria-expanded=true]");
+    if (phone.matches) { box.scrollTop = 0; if (head) $("families").scrollLeft = head.offsetLeft - (box.clientWidth - head.offsetWidth) / 2; }
+    else if (head && $("shelf").getBoundingClientRect().bottom > box.getBoundingClientRect().bottom) box.scrollTop += head.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  }
 
   /** What the program has: its variables, its functions, its things, ready to be used. */
   own(family) {
@@ -97,9 +106,7 @@ export class Palette {
   /** Draws the families and the blocks of the chosen one, or those that were searched. */
   draw() {
     const { app } = this, { words, kit } = app, wanted = plain($("search").value.trim());
-    const shown = this.all ? FAMILIES : FAMILIES.filter((f, i) => i < FIRST_FAMILIES || f[0] === this.family);
-    $("families").replaceChildren(...shown.map(([f]) => el("button.family.f-" + f, { type: "button", role: "tab", "aria-selected": String(f === this.family && !wanted), onclick: () => this.show(f) }, el("i", {}, icon(f)), el("span", {}, words.families[f]))),
-      el("button.family.rest", { type: "button", "aria-expanded": String(this.all), onclick: () => { this.all = !this.all; keep("blockibri families", this.all ? "all" : "few"); this.draw(); } }, el("i", {}, icon(this.all ? "less" : "more")), el("span", {}, t(this.all ? "fewFamilies" : "families"))));
+    this.families(words, wanted);
     this.examples = [];
     const root = app.store.root, box = $("shelf"), out = [];
     const add = nodes => {
@@ -118,7 +125,7 @@ export class Palette {
         if (!wanted.split(/\s+/).every(w => says.includes(w)) || seen.has(e.textContent)) { out.length = before; this.examples.length = before; } else seen.add(e.textContent);
       }
       if (!out.length) out.push(el("p.soft", {}, t("nothing", $("search").value.trim())));
-    } else {
+    } else if (this.family) {
       const [f, a, b] = FAMILIES.find(x => x[0] === this.family), own = this.own(f), open = this.more.has(f);
       box.setAttribute("aria-label", words.families[f]);
       if (f === "variables") out.push(el("button.make", { type: "button", onclick: e => newVariable(e.currentTarget) }, icon("plus"), t("newVariable")));
@@ -128,11 +135,31 @@ export class Palette {
       if (b.length) out.push(el("button.quiet", { type: "button", "aria-expanded": String(open), onclick: () => { open ? this.more.delete(f) : this.more.add(f); this.draw(); } }, icon(open ? "less" : "more"), t(open ? "less" : "more")));
       if (open) b.forEach(x => add(kit.lines(x)));
     }
-    const top = box.scrollTop;
+    const top = $("tree").scrollTop;
     box.replaceChildren(...out);
-    box.scrollTop = top;
+    box.hidden = !out.length;
+    $("tree").scrollTop = top;
     const first = box.querySelector(".example");
     if (first) first.tabIndex = 0;
+  }
+  /** One line for each family. The blocks of the open one are under it; on a phone, under all of them. */
+  families(words, wanted) {
+    const box = $("families"), shelf = $("shelf");
+    if (this.spoken !== words) {
+      this.spoken = words;
+      $("tree").append(shelf);
+      box.replaceChildren(...FAMILIES.map(([f], i) => el(`button.family.f-${f}${i === FIRST_FAMILIES ? ".rest" : ""}`, { type: "button", data: { family: f }, onclick: () => this.show(f === this.family && !phone.matches ? "" : f) }, icon(f), el("span", {}, words.families[f]), icon("chevron"))));
+    }
+    box.hidden = !!wanted;
+    let open = null;
+    for (const b of box.querySelectorAll(".family")) {
+      const on = b.dataset.family === this.family;
+      if (on) open = b;
+      b.setAttribute("aria-expanded", String(on));
+      b.tabIndex = on || !this.family && b === box.firstElementChild ? 0 : -1;
+    }
+    if (wanted || phone.matches || !open) { if (shelf.parentElement !== $("tree")) $("tree").append(shelf); }
+    else if (open.nextElementSibling !== shelf) open.after(shelf);
   }
 }
 /** Without accents and capitals: "repeter" finds "répéter". */

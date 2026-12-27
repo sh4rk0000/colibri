@@ -88,6 +88,7 @@ jobs:
       - run: bash .github/show.sh cargo build --release
       - run: bash ../.github/show.sh cargo test --release # the web page gives the same results
         working-directory: playground
+      - run: bash .github/show.sh python3 assets/ideas.py --check # the pictures of the ideas of Blockibri
       - run: bash .github/show.sh python3 tests/cross.py build
       - run: bash .github/show.sh python3 tests/fuzz.py 200
       - run: bash .github/show.sh python3 tests/fuzz.py 100 $RANDOM step # line by line too, forwards and backwards

@@ -2,7 +2,7 @@
 // from the page (../worker.js), and ../window.js shows its window here, above what it writes. With
 // `coli blocks` none of this is used: programs open real windows.
 
-import { $, el, t } from "./ui.js";
+import { $, el, phone, t } from "./ui.js";
 
 /** The program must stop at each image to hear the keys: only new browsers can stop WebAssembly. */
 export const canPlay = !!WebAssembly.Suspending;
@@ -21,7 +21,7 @@ async function make() {
   await new Promise((go, no) => document.head.append(el("script", { src: "../window.js", onload: go, onerror: no })));
   view = makeWindow({
     screen: $("screen"), typist: $("typist"), keys: $("keys"),
-    room: () => [$("result").clientWidth, Math.max($("result").clientHeight - 42 - 64, 120)], // the title above, some text below
+    room: () => [$("result").clientWidth, Math.max($("result").clientHeight - $("enlarge").parentElement.offsetHeight - (beside() ? 0 : 110), 120)], // the title above, on a phone some text below
     mine: () => [$("screen"), $("typist")].includes(document.activeElement),
     call: new Proxy({}, { get: (_, call) => (...args) => send(call, args) }),
     state: () => last,
@@ -38,6 +38,22 @@ function enlarge(on = !document.body.classList.contains("big")) {
   if (on) $("screen").focus({ preventScroll: true });
 }
 
+/** Next to a window, what the program writes goes in the messages; else it is the result itself. */
+const beside = () => $("log").parentElement === $("messages");
+function place() {
+  const to = $($("stage").hidden || phone.matches ? "result" : "messages");
+  if ($("log").parentElement !== to) to.append($("log"));
+  $("messages").firstElementChild.hidden = beside();
+}
+/** The result has the shape of the window, when nobody chose another height. */
+let shape = 0;
+const fit = () => shape && $("side").style.setProperty("--fit", Math.round($("side").clientWidth * shape) + $("enlarge").parentElement.offsetHeight + "px");
+addEventListener("resize", fit);
+phone.addEventListener("change", place);
+
+/** On a tablet a window takes the page while it runs: the buttons for the keys need the room. */
+const fingers = () => matchMedia("(pointer:coarse)").matches && !phone.matches;
+
 /** Before a program. */
 export async function ready() {
   if (!view) await make();
@@ -49,7 +65,10 @@ export function happened(m) {
   if (m.open) {
     $("side").classList.add("playing");
     $("stage").hidden = $("enlarge").hidden = false;
-    enlarge(document.body.classList.contains("big"));
+    shape = m.open[1] / m.open[0];
+    fit();
+    place();
+    enlarge(document.body.classList.contains("big") || fingers());
     view.open(...m.open);
   }
   if (m.show) view.show(...m.show);
@@ -63,9 +82,11 @@ export function happened(m) {
 export function stop() {
   send = () => {};
   view?.stop();
+  if (fingers()) enlarge(false);
 }
 export function hide() {
   $("stage").hidden = $("enlarge").hidden = true;
   $("side").classList.remove("playing");
   document.body.classList.remove("big");
+  place();
 }

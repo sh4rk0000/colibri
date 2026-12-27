@@ -12,7 +12,7 @@ import { Projects } from "./projects.js";
 import { Result } from "./run.js";
 import { Text } from "./text.js";
 import * as tour from "./tour.js";
-import { $, close, el, icon, keep, kept, keyName, menu, sound, soundsOn, speak, t, toast } from "./ui.js";
+import { $, close, el, grip, icon, keep, kept, keyName, menu, phone, sound, soundsOn, speak, t, toast } from "./ui.js";
 
 const LANGUAGES = ["en", "fr"]; // each one has its file in words/ and its ready projects in start/
 const body = document.body;
@@ -23,6 +23,7 @@ class App {
   size = +(kept("blockibri zoom") ?? 0);
 
   async start() {
+    this.setLook(kept("blockibri look"));
     this.store = new M.Store(() => this.show());
     await this.setLanguage(wantedLanguage());
     try { this.engine = await startEngine(); } catch { return toast(t("noBrowser")); }
@@ -175,17 +176,22 @@ class App {
 
   // ---- running
 
-  run(slowly) {
+  /** Runs the program, again if it was running. */
+  async run(slowly) {
     edit.stopTyping();
     this.text.send();
-    if (matchMedia("(max-width:700px)").matches) this.view("result");
+    if (phone.matches) this.view("result");
+    await this.stop();
     setTimeout(() => this.result.start(this.text.value, this.projects.file, slowly), 30); // after the last change
     tour.tell("ran");
   }
-  stop() { this.result?.stop(); }
+  stop() { return this.result?.stop(); }
   running(on) {
     body.classList.toggle("running", on);
-    for (const id of ["run", "go"]) $(id).replaceChildren(icon(on ? "stop" : "run"), el("span", {}, t(on ? "stop" : "run")));
+    if (!on && document.activeElement === $("halt")) $("run").focus();
+    $("halt").disabled = !on;
+    $("slow").setAttribute("aria-pressed", String(on && this.result.going === this.result.steps));
+    $("go").replaceChildren(icon(on ? "stop" : "run"), el("span", {}, t(on ? "stop" : "run")));
   }
   async build() {
     if (!await this.projects.saveFile()) return;
@@ -210,7 +216,36 @@ class App {
     const now = body.dataset.view === name ? "" : name;
     body.dataset.view = name === "result" ? "result" : now;
     body.classList.remove("sheet");
+    if (name === "text") this.dock("text");
     this.tabs();
+  }
+  /** Under the result: the text of the program, or the messages. */
+  dock(name) {
+    for (const x of ["text", "messages"]) {
+      const tab = $("tab-" + x);
+      $(x).hidden = x !== name;
+      tab.setAttribute("aria-selected", String(x === name));
+      tab.tabIndex = x === name ? 0 : -1;
+    }
+    if (name === "messages") $("tab-messages").lastElementChild.hidden = true;
+  }
+  /** The sizes of the panels: this browser remembers them. */
+  panels() {
+    let sizes = {};
+    try { sizes = JSON.parse(kept("blockibri panels")) ?? {}; } catch {}
+    const main = document.querySelector("main"), look = (name, v) => v ? main.style.setProperty("--" + name, v) : main.style.removeProperty("--" + name);
+    for (const [name, v] of Object.entries(sizes)) look(name, v);
+    const put = (name, write) => v => {
+      sizes[name] = v === null ? undefined : write(v);
+      look(name, sizes[name]);
+      keep("blockibri panels", JSON.stringify(sizes));
+      dispatchEvent(new Event("resize")); // for the window of a program
+    };
+    const wide = v => Math.round(v) + "px", side = $("side");
+    // the program always keeps some room: style.css has the same limits
+    grip($("grip-palette"), { size: () => $("palette").offsetWidth, limits: () => [220, innerWidth * .34], put: put("palette", wide) });
+    grip($("grip-side"), { sign: -1, size: () => side.offsetWidth, limits: () => [280, innerWidth * .5], put: put("side", wide) });
+    grip($("grip-result"), { upright: false, size: () => $("result").offsetHeight, limits: () => [120, side.offsetHeight - 120], put: put("result", v => (v / side.offsetHeight * 100).toFixed(1) + "%") });
   }
   sheet(on = !body.classList.contains("sheet")) {
     body.dataset.view = "";
@@ -222,11 +257,12 @@ class App {
     $("showtext").setAttribute("aria-pressed", String(body.dataset.view === "text"));
     $("showresult").setAttribute("aria-pressed", String(body.dataset.view === "result"));
   }
-  search() { if (matchMedia("(max-width:700px)").matches) this.sheet(true); $("search").focus(); $("search").select(); }
+  search() { if (phone.matches) this.sheet(true); $("search").focus(); $("search").select(); }
   zoom(by) {
     this.size = by === 0 ? 0 : Math.max(-4, Math.min(6, this.size + (by ?? 0)));
     keep("blockibri zoom", this.size);
-    $("program").style.fontSize = 15 * 1.12 ** this.size + "px";
+    $("sheet").style.fontSize = (matchMedia("(pointer:coarse)").matches ? 15 : 14) * 1.12 ** this.size + "px";
+    $("percent").textContent = (1.12 ** this.size).toLocaleString(this.language, { style: "percent" });
   }
   async setLanguage(name) {
     this.words = (await import(`../words/${name}.js`)).default;
@@ -245,17 +281,27 @@ class App {
     this.kit = await makeKit(this.engine, this.words);
     this.palette.draw();
     this.redraw();
+    this.zoom();
+    this.projects.look();
     this.running(!!this.result.going);
     if (!this.result.going) this.result.clear();
     if (tour.step() >= 0) tour.start(this);
   }
   setLook(name) {
-    name ? document.documentElement.dataset.look = name : delete document.documentElement.dataset.look;
-    keep("blockibri look", name || undefined);
+    document.documentElement.dataset.look = name = name === "light" ? "light" : "dark";
+    keep("blockibri look", name);
+    document.querySelector("[name=theme-color]").content = name === "light" ? "#e6e6e6" : "#242424";
   }
   dropped(moved) {
     this.lastDrop = performance.now();
     if (!moved) { this.sheet(false); tour.tell("dropped"); }
+  }
+  /** What a click is for: all the height of a block belongs to the values that are in it. */
+  aimed({ target, clientX: x, clientY: y }) {
+    if (target.closest("[data-act]")) return target;
+    const near = [...target.closest(".bar")?.querySelectorAll("[data-act]") ?? []].map(e => [e, e.getBoundingClientRect()]).filter(([, r]) => x > r.left - 3 && x < r.right + 3);
+    const far = r => Math.max(r.top - y, y - r.bottom);
+    return near.filter(([, r]) => far(r) < 16).sort((a, b) => far(a[1]) - far(b[1]))[0]?.[0] ?? target;
   }
   justDragged() { return performance.now() - (this.lastDrop ?? -1e9) < 80; }
   typed() { tour.tell("typed"); }
@@ -292,7 +338,7 @@ class App {
       if (!block) { this.select(0); return; }
       this.select(+block.dataset.id);
       canvas.focus({ preventScroll: true });
-      if (!edit.click(e.target)) this.tools(block);
+      if (!edit.click(this.aimed(e))) this.tools(block);
     });
     canvas.addEventListener("contextmenu", e => {
       const block = e.target.closest("[data-id]");
@@ -313,32 +359,42 @@ class App {
     on("undo", () => store.undo());
     on("redo", () => store.redo());
     on("run", () => this.run());
-    on("go", () => this.run());
-    on("slow", () => { this.stop(); this.run(true); });
+    on("go", () => this.result.going ? this.stop() : this.run());
+    for (const x of ["text", "messages"]) {
+      on("tab-" + x, () => this.dock(x));
+      $("tab-" + x).onkeydown = e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { const to = x === "text" ? "messages" : "text"; this.dock(to); $("tab-" + to).focus(); } };
+    }
+    on("halt", () => this.stop());
+    on("slow", () => this.run(true));
     on("open", () => this.sheet());
     on("showtext", () => this.view("text"));
     on("showresult", () => body.dataset.view === "result" ? (body.dataset.view = "", this.tabs()) : this.view("result"));
     on("examples", () => this.projects.gallery());
     on("bigger", () => this.zoom(1));
     on("smaller", () => this.zoom(-1));
+    on("percent", () => this.zoom(0));
     on("more", () => this.options());
     $("language").onchange = e => this.changeLanguage(e.target.value);
     addEventListener("beforeunload", () => { edit.stopTyping(); this.text.send(); });
     this.running(false);
-    this.setLook(kept("blockibri look"));
+    this.dock("text");
+    this.panels();
   }
   options() {
-    const dark = getComputedStyle(document.documentElement).colorScheme === "dark";
+    const dark = document.documentElement.dataset.look !== "light";
     menu($("more"), [
       [t("help"), () => tour.start(this), { icon: "help" }],
       [t("look"), () => this.setLook(dark ? "light" : "dark"), { icon: "look" }],
       [t("sounds"), () => { keep("blockibri sounds", soundsOn() ? "off" : "on"); sound(520); }, { icon: "sounds", on: soundsOn() }],
       [t("keyboard"), () => this.shortcuts(), { icon: "keyboard" }],
+      // on a small screen the languages are only here
+      ...$("language").offsetParent ? [] : [null, ...[...$("language").options].map(o => [o.text, () => this.changeLanguage(o.value), { on: o.selected }])],
       ...onComputer ? [] : [null, ...[["tryText", "../"], ["games", "../games.html"], ["packages", "../packages/"]].map(([k, to]) => [t(k), () => { location.href = to; }, { icon: "link" }])],
     ]);
   }
   shortcuts() {
     const box = $("gallery"), shut = () => box.close();
+    box.className = "small";
     box.replaceChildren(el("header", {}, el("h2", {}, t("keyboard")), el("button.round", { type: "button", "aria-label": t("close"), onclick: shut }, icon("close"))),
       el("dl.shortcuts", {}, ...this.words.shortcuts.flatMap(([k, what]) => [el("dt", {}, el("kbd", {}, keyName(k))), el("dd", {}, what)])));
     box.showModal();

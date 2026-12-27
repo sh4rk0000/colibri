@@ -264,7 +264,7 @@ fn decode(t: &str) -> String {
     let (b, mut out, mut i) = (t.as_bytes(), vec![], 0);
     while i < b.len() {
         let code = (b[i] == b'%').then(|| b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())).flatten();
-        out.push(code.unwrap_or(b[i]));
+        out.push(code.unwrap_or(if b[i] == b'+' { b' ' } else { b[i] })); // a browser writes a space as a +
         i += if code.is_some() { 3 } else { 1 };
     }
     String::from_utf8_lossy(&out).into_owned()

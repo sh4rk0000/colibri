@@ -97,6 +97,38 @@ export function askName(anchor, title, start, wrong, done) {
   });
 }
 
+/** A line between two panels: the mouse, a finger or the arrows move it, and two clicks put it back.
+ *  `size()` is the size of the panel now, `limits()` its smallest and its biggest, `put(size)` changes it. */
+export function grip(line, { upright = true, sign = 1, size, limits, put }) {
+  const at = e => upright ? e.clientX : e.clientY;
+  const tell = () => ["min", "max", "now"].forEach((k, i) => line.setAttribute("aria-value" + k, Math.round([...limits(), size()][i])));
+  const go = v => { const [low, high] = limits(); put(Math.max(low, Math.min(high, v))); tell(); };
+  const back = () => { put(null); tell(); };
+  line.setAttribute("role", "separator");
+  line.setAttribute("aria-orientation", upright ? "vertical" : "horizontal");
+  line.tabIndex = 0;
+  line.onpointerdown = e => {
+    if (e.button) return;
+    e.preventDefault();
+    const from = at(e), was = size();
+    try { line.setPointerCapture(e.pointerId); } catch {}
+    line.classList.add("moves");
+    line.onpointermove = m => go(was + sign * (at(m) - from));
+    line.onpointerup = line.onpointercancel = () => { line.onpointermove = null; line.classList.remove("moves"); };
+  };
+  line.ondblclick = back;
+  line.onkeydown = e => {
+    const by = { ArrowLeft: -16, ArrowUp: -16, ArrowRight: 16, ArrowDown: 16 }[e.key], [low, high] = limits();
+    if (by) go(size() + sign * by);
+    else if (e.key === "Home" || e.key === "End") go(e.key === "Home" ? low : high);
+    else if (e.key === "Enter") back();
+    else return;
+    e.preventDefault();
+  };
+  line.onfocus = tell;
+  tell();
+}
+
 /** A short message at the bottom, with something to do if needed. */
 let timer;
 export function toast(text, action, act) {
@@ -128,4 +160,6 @@ export function sound(note, long = .05) {
 const mac = /Mac|iP/.test(navigator.platform);
 /** The keys of this computer: "Ctrl D" is ⌘D on a Mac. */
 export const keyName = k => mac ? k.replace("Ctrl ", "⌘").replace("Alt ", "⌥ ").replace(/^(Delete|Suppr)$/, "⌫") : k;
+/** One thing at a time on the screen: see the end of style.css. */
+export const phone = matchMedia("(max-width:700px)");
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");

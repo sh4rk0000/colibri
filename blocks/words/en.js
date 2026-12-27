@@ -341,7 +341,7 @@ export default {
     title: "Blockibri",
     motto: "Move blocks, make real programs",
     blocks: "Blocks", program: "Program", text: "Colibri", result: "Result",
-    search: "Find a block", nothing: "No block for “{0}”", more: "More blocks", less: "Fewer blocks", families: "All families", fewFamilies: "Fewer families",
+    search: "Find a block", nothing: "No block for “{0}”", more: "More blocks", less: "Fewer blocks", families: "All families",
     run: "Run", runKeys: "Ctrl Enter", stop: "Stop", undo: "Undo", redo: "Redo", language: "Language", look: "Light or dark", help: "Show me how", menu: "Menu",
     start: "When I press Run", empty: "Drag a block here", emptyTap: "or tap one to add it",
     bin: "Let go to throw away", thrown: "Thrown away", bring: "Get it back",
@@ -363,6 +363,9 @@ export default {
     lost: "Colibri stopped on your computer. Type “coli blocks” again: your program is safe here.",
     sounds: "Little sounds", zoom: "Size of the blocks", close: "Close", showText: "Show the text", skip: "Skip", next: "Next",
     lineOf: "{0}, line {1}", moved: "Moved", added: "Added", keyboard: "Keyboard", tryText: "Try Colibri as text", games: "Games made with Colibri", packages: "Packages",
+    // the page: its panels, its tabs, the window of the ideas
+    slow: "Step", messages: "Messages", news: "something new", noMessages: "The result is above. When a program has a window, what it writes comes here.", keptHere: "Saved in this browser",
+    sizeBlocks: "Width of the blocks", sizeSide: "Width of the result", sizeResult: "Height of the result", emptyIdea: "A blank page", openIt: "Open this project",
   },
   shortcuts: [
     ["↑ ↓", "go to another block"], ["← →", "go to its values"], ["Enter", "change the value"], ["/", "find a block and add it"],

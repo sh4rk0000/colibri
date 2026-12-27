@@ -45,13 +45,14 @@ function lift(x, y) {
   const from = element.getBoundingClientRect();
   const old = moved ? nodes.map(n => document.getElementById("b" + n.id)).filter(Boolean) : [];
   const size = getComputedStyle($("program")).fontSize;
-  const ghost = el("div.ghost" + (value ? ".single" : ""), { style: `font-size:${size}` }, ...(moved ? old.map(o => o.cloneNode(true)) : nodes.map(n => single({ ...n, value }).cloneNode(true))));
+  const wide = moved ? Math.ceil(from.width) + 1 : $("canvas").clientWidth - 40; // on as many lines as in the program
+  const ghost = el("div.ghost" + (value ? ".single" : ""), { style: `font-size:${size};max-width:${wide}px` }, ...(moved ? old.map(o => o.cloneNode(true)) : nodes.map(n => single({ ...n, value }).cloneNode(true))));
   ghost.querySelectorAll("[id]").forEach(g => g.removeAttribute("id"));
   $("over").append(ghost);
   const box = ghost.getBoundingClientRect(), scale = box.width / from.width;
   // a block taken in the list is bigger in the program: keep the pointer at the same place in it
   const gx = Math.min((x - from.left) * scale, box.width - 8), gy = Math.min((y - from.top) * (moved ? 1 : box.height / from.height), 40);
-  drag = { app, nodes, first, value, moved, ghost, pointer, touch, old, gx, gy, w: box.width, h: Math.min(box.height, 96), back: from, over: null, x, y };
+  drag = { app, nodes, first, value, moved, ghost, pointer, touch, old, gx, gy, w: box.width, h: Math.min((ghost.querySelector(".bar") ?? ghost).offsetHeight, 96), back: from, over: null, x, y };
   try { $("over").setPointerCapture(pointer); } catch {}
   old.forEach(o => o.classList.add(value ? "hole" : "gone"));
   document.body.classList.add("dragging", moved ? "taken" : "new");
@@ -133,7 +134,7 @@ function show(over) {
   if (over?.line === old?.line && !!over === !!old && !over?.place) return;
   if (!over?.line) { landing.remove(); return; }
   landing.className = `landing${drag.value ? " thin" : ""} ${[...drag.ghost.firstElementChild.classList].find(c => c.startsWith("f-")) ?? ""}`;
-  landing.style.height = drag.value ? "" : drag.h - 4 + "px";
+  landing.style.height = drag.value ? "" : drag.h + "px";
   landing.style.width = Math.min(drag.w, 420) + "px";
   over.line.list.insertBefore(landing, over.line.before ?? over.line.list.querySelector(":scope > .hint"));
 }

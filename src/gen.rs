@@ -2,6 +2,7 @@
 //! evaluation is always the order of the source; the C optimizer removes them.
 
 use crate::check::*;
+use crate::ranges::{self, hull, meet, Range, Ranges, ALL};
 use crate::syntax::*;
 use crate::web;
 use std::collections::{HashMap, HashSet};
@@ -15,9 +16,11 @@ struct Gen<'a> {
     descs: HashMap<String, usize>,
     desc_defs: String,
     inst: usize,
+    /// The copy of this function that it calls instead of itself, or 0.
+    copy: u32,
     tmp: usize,
-    /// Places like `list[i]` already known to be inside the list, by expression.
-    fast: HashMap<u32, String>,
+    /// Places like `list[i]` already known to be inside the list, by expression, and the list.
+    fast: HashMap<u32, (String, String)>,
     /// The loops and the `try` around the current line. A try has the name of its C variable.
     around: Vec<Option<String>>,
     /// This function has a `try`: its variables must survive a jump.
@@ -28,6 +31,9 @@ struct Gen<'a> {
     /// The functions that such a loop can call, and whether we are writing one of them.
     shared_work: HashSet<usize>,
     in_parallel: bool,
+    /// The functions that can change the size of a list, or what a name of the main program or a
+    /// field means.
+    movers: HashSet<usize>,
     /// The list, map or thing that the last target is in.
     owner: Option<String>,
     /// For a web page (see web.rs): the functions that can wait, and what this one keeps in its frame.
@@ -41,6 +47,22 @@ struct Gen<'a> {
     /// Where to go back to: the number of the place, and its label. One list for each `try` around.
     places: Vec<Vec<(usize, String)>>,
     place_count: usize,
+    /// The main variables that the current loop keeps in variables of its own, much faster than
+    /// the memory, and whether it changes them.
+    near: HashMap<usize, bool>,
+    /// The main variables that each function uses, itself or by calling others.
+    uses: Vec<HashSet<usize>>,
+    /// In `for c in text`: the C variable with the first byte of `c`.
+    letters: HashMap<VarRef, String>,
+    /// The program has a `try`: after an error, somebody may still look at the main variables.
+    tries: bool,
+    /// The limits of the whole numbers: always, for the variables at this line, and for the
+    /// values already written (by expression).
+    ranges: Ranges,
+    now: HashMap<VarRef, Range>,
+    seen: HashMap<u32, Range>,
+    /// This line is never reached.
+    dead: bool,
 }
 
 /// What is done at each turn of a loop.
@@ -97,6 +119,29 @@ fn slot_place(v: &str, t: &Ty) -> String {
     };
     format!("{v}.{f}")
 }
+fn sign(op: Op) -> &'static str {
+    match op {
+        Op::Eq => "==",
+        Op::Ne => "!=",
+        Op::Lt => "<",
+        Op::Le => "<=",
+        Op::Gt => ">",
+        Op::Ge => ">=",
+        _ => unreachable!(),
+    }
+}
+fn c_text(s: &str) -> String {
+    let mut lit = String::from("\"");
+    for b in s.bytes() {
+        match b {
+            b' '..=b'~' if !matches!(b, b'"' | b'\\' | b'?') => lit.push(b as char),
+            _ => {
+                let _ = write!(lit, "\\{b:03o}");
+            }
+        }
+    }
+    lit + "\""
+}
 fn is_text(t: &Ty) -> u8 {
     (*t == Ty::Text) as u8
 }
@@ -111,6 +156,7 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> Stri
         descs: HashMap::new(),
         desc_defs: String::new(),
         inst: 0,
+        copy: 0,
         tmp: 0,
         fast: HashMap::new(),
         around: vec![],
@@ -119,6 +165,11 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> Stri
         loops: 0,
         shared_work: c.parallel.iter().flat_map(|(f, _)| c.reach(*f).into_iter().chain([*f])).collect(),
         in_parallel: false,
+        movers: movers(c),
+        near: HashMap::new(),
+        uses: uses(c),
+        letters: HashMap::new(),
+        tries: false,
         owner: None,
         web,
         pausing: if web { web::pausing(c) } else { HashSet::new() },
@@ -127,7 +178,12 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> Stri
         can_wait: false,
         places: vec![],
         place_count: 0,
+        ranges: Ranges::new(c),
+        now: HashMap::new(),
+        seen: HashMap::new(),
+        dead: false,
     };
+    walk_all(c, &c.program(), &mut |_, n| g.tries |= matches!(n, Node::Stmt(Stmt { kind: Do::Try(..), .. })));
     let mut head = String::new();
     for i in 0..c.things.len() {
         let _ = writeln!(head, "struct Thing{i} {{");
@@ -147,7 +203,12 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> Stri
         let _ = writeln!(head, "{};", g.signature(i));
     }
     for i in 0..c.insts.len() {
-        g.function(i);
+        // copies that go inside the function in place of the calls to itself
+        for n in (1..=g.copies(i)).rev() {
+            let _ = writeln!(head, "{};", g.signature(i).replacen("static ", "INLINE ", 1).replacen(&format!("fn{i}("), &format!("fn{i}_{n}("), 1));
+            g.function(i, n);
+        }
+        g.function(i, 0);
     }
     let included = c.program().included.clone();
     let name = |(f, inside): (&String, bool)| if inside { "NULL".into() } else { format!("{:?}", f.replace('\\', "/")) };
@@ -163,6 +224,43 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> Stri
         "{threads}{runtime}{head}{}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
         g.text_defs, g.desc_defs, g.workers, g.out
     )
+}
+
+fn uses(c: &Checker) -> Vec<HashSet<usize>> {
+    let own = |i: usize| c.insts[i].vars.values().filter_map(|v| if let VarRef::Global(v) = v { Some(*v) } else { None });
+    (0..c.insts.len()).map(|i| own(i).chain(c.reach(i).into_iter().flat_map(own)).collect()).collect()
+}
+/// Visits all the functions, and says in which one it is.
+pub fn walk_all<'a>(c: &'a Checker, prog: &'a Program, look: &mut dyn FnMut(usize, Node<'a>)) {
+    for (n, inst) in c.insts.iter().enumerate() {
+        match &inst.code {
+            Code::Main => walk(&prog.main, &mut |x| look(n, x)),
+            Code::Func(f) => walk(&f.body, &mut |x| look(n, x)),
+            Code::Init => c.things[inst.thing.unwrap()].ast.fields.iter().for_each(|f| walk_expr(&f.2, &mut |x| look(n, x))),
+        }
+    }
+}
+fn movers(c: &Checker) -> HashSet<usize> {
+    let alone = |i: &usize| {
+        let inst = &c.insts[*i];
+        let Code::Func(f) = &inst.code else { return false };
+        let mut yes = c.makers.contains(i); // it puts what it reads in the list that it gets
+        // a new decimal, bool or text somewhere changes nothing for the lists
+        let moves = |t: &Expr| {
+            let ty = inst.types.get(&t.id).map_or(Ty::Int, |t| c.ty(t));
+            let place = matches!(t.kind, Kind::Index(..));
+            !matches!(inst.vars.get(&t.id), Some(VarRef::Local(_))) && !matches!(ty, Ty::Dec | Ty::Bool | Ty::Text) && !(place && ty == Ty::Int)
+        };
+        walk(&f.body, &mut |n| match n {
+            Node::Stmt(Stmt { kind: Do::Assign(l, _), .. }) => yes |= l.iter().any(moves),
+            Node::Stmt(Stmt { kind: Do::Change(t, ..), .. }) => yes |= moves(t),
+            Node::Expr(Expr { kind: Kind::Method(_, m, _), .. }) => yes |= RESIZE.contains(&m.as_str()) || MOVE.contains(&m.as_str()),
+            _ => {}
+        });
+        yes
+    };
+    let first: HashSet<usize> = (0..c.insts.len()).filter(alone).collect();
+    (0..c.insts.len()).filter(|i| first.contains(i) || c.reach(*i).iter().any(|j| first.contains(j))).collect()
 }
 
 impl Gen<'_> {
@@ -254,19 +352,45 @@ impl Gen<'_> {
         format!("static {ret}fn{i}({})", if params.is_empty() { "void".into() } else { params.join(", ") })
     }
 
-    fn function(&mut self, i: usize) {
+    /// How many times a small function that calls itself is unrolled: a call costs more than its work.
+    fn copies(&self, i: usize) -> u32 {
+        let inst = &self.c.insts[i];
+        let Code::Func(f) = &inst.code else { return 0 };
+        if self.can_wait(i) {
+            return 0;
+        }
+        let (mut size, mut calls, mut simple) = (0, 0, true);
+        walk(&f.body, &mut |n| {
+            size += 1;
+            match n {
+                Node::Stmt(s) => simple &= !matches!(s.kind, Do::Try(..) | Do::For(..) | Do::While(..) | Do::Repeat(..)),
+                Node::Expr(e) => {
+                    simple &= !matches!(e.kind, Kind::Parallel(_) | Kind::Each(..));
+                    calls += (inst.calls.get(&e.id) == Some(&i)) as usize;
+                }
+            }
+        });
+        if !simple || calls == 0 {
+            return 0;
+        }
+        let whole = |n| (0..=n).map(|n| calls.saturating_pow(n)).sum::<usize>().saturating_mul(size);
+        (1..=2).rev().find(|n| whole(*n) <= 300).unwrap_or(0)
+    }
+
+    /// `copy`: see `copies`.
+    fn function(&mut self, i: usize, copy: u32) {
         if !self.web {
-            return self.function_lines(i);
+            return self.function_lines(i, copy);
         }
         let before = std::mem::take(&mut self.out);
         self.frame.clear();
         self.framed.clear();
         self.places = vec![vec![]];
         self.can_wait = self.can_wait(i);
-        self.function_lines(i);
-        let all = std::mem::replace(&mut self.out, before);
-        // a deep function needs more of the stack of the browser when it has many variables
-        let mut all = all.replace("DEEP", &(64 + self.tmp * 8).to_string());
+        self.function_lines(i, copy);
+        let mut all = std::mem::replace(&mut self.out, before);
+        // it needs more of the stack of the browser when it has many variables
+        all = all.replace("DEEP", &(64 + self.tmp * 8 * 3usize.pow(self.copies(i))).to_string());
         if self.can_wait {
             let fields: String = self.frame.iter().map(|(c, n)| format!("{c}{n};\n")).collect();
             self.line(&format!("struct Frame{i} {{\nint at;\n{fields}}};"));
@@ -276,15 +400,21 @@ impl Gen<'_> {
         }
         self.out.push_str(&all);
     }
-    fn function_lines(&mut self, i: usize) {
+    fn function_lines(&mut self, i: usize, copy: u32) {
         self.inst = i;
+        self.copy = if copy == self.copies(i) { 0 } else { copy + 1 };
         self.tmp = 0;
         self.around.clear();
         self.jumps = false;
+        self.now.clear();
+        self.dead = false;
         self.in_parallel = self.shared_work.contains(&i);
         let c = self.c;
         let inst = &c.insts[i];
-        let sig = if i == 0 { "static __attribute__((noinline)) void program(void)".into() } else { self.signature(i) };
+        let mut sig = if i == 0 { "static __attribute__((noinline)) void program(void)".into() } else { self.signature(i) };
+        if copy > 0 {
+            sig = sig.replacen("static ", "INLINE ", 1).replacen(&format!("fn{i}("), &format!("fn{i}_{copy}("), 1);
+        }
         self.line(&format!("\n{sig} {{"));
         if self.web {
             self.line("@function");
@@ -343,7 +473,7 @@ impl Gen<'_> {
                 self.leave_frame();
             }
             Code::Func(f) => {
-                if c.reach(i).contains(&i) {
+                if copy == 0 && c.reach(i).contains(&i) {
                     let room = if self.web { ", DEEP" } else { "" };
                     self.line(&format!("STACK_CHECK({}{room});", f.at.code()));
                     if self.web {
@@ -370,16 +500,7 @@ impl Gen<'_> {
         }
         let n = self.texts.len();
         self.texts.insert(s.to_string(), n);
-        let mut lit = String::new();
-        for b in s.bytes() {
-            match b {
-                b' '..=b'~' if !matches!(b, b'"' | b'\\' | b'?') => lit.push(b as char),
-                _ => {
-                    let _ = write!(lit, "\\{b:03o}");
-                }
-            }
-        }
-        let _ = writeln!(self.text_defs, "static Text S{n} = {{{}, {}, \"{lit}\", NULL}};", s.len(), s.chars().count());
+        let _ = writeln!(self.text_defs, "static Text S{n} = {{{}, {}, {}, NULL}};", s.len(), s.chars().count(), c_text(s));
         format!("(&S{n})")
     }
     /// The run-time description of a type, for print and ==.
@@ -475,12 +596,8 @@ impl Gen<'_> {
     fn var_ref(&self, id: u32, name: &str) -> (String, Ty) {
         let c = self.c;
         match c.insts[self.inst].vars[&id] {
-            VarRef::Local(i) => {
-                let ty = c.ty(&c.insts[self.inst].locals[i].ty);
-                let place = if self.inst == 0 && c.shared.contains(&i) { "G." } else if self.framed.contains(&i) { "F->" } else { "" };
-                (format!("{place}v{i}"), ty)
-            }
-            VarRef::Global(i) => (format!("G.v{i}"), c.ty(&c.insts[0].locals[i].ty)),
+            v @ VarRef::Local(i) => (self.var_place(v), c.ty(&c.insts[self.inst].locals[i].ty)),
+            v @ VarRef::Global(i) => (self.var_place(v), c.ty(&c.insts[0].locals[i].ty)),
             VarRef::Field => {
                 let t = c.insts[self.inst].thing.unwrap();
                 (format!("self->f_{name}"), c.ty(&c.things[t].fields.iter().find(|f| f.0 == name).unwrap().1))
@@ -509,12 +626,9 @@ impl Gen<'_> {
             }
             Kind::Index(o, i) => {
                 let ot = self.ty_of(o);
-                if let (Some(p), Ty::List(t)) = (self.fast.get(&e.id), &ot) {
-                    let place = Target::Place(p.clone(), (**t).clone());
-                    if let (true, Kind::Name(n)) = (self.in_parallel, &o.kind) {
-                        self.owner = Some(self.var_ref(o.id, n).0);
-                    }
-                    return place;
+                if let (Some((p, l)), Ty::List(t)) = (self.fast.get(&e.id), &ot) {
+                    self.owner = Some(l.clone());
+                    return Target::Place(p.clone(), (**t).clone());
                 }
                 let v = self.expr(o);
                 let t = match ot {
@@ -568,6 +682,7 @@ impl Gen<'_> {
     }
     fn store(&mut self, t: &Target, v: &str, line: u32) {
         let s = match t {
+            Target::Place(p, _) if self.tries && self.near.keys().any(|i| *p == format!("s{i}")) => format!("G.v{} = {p} = {v};", &p[1..]),
             Target::Place(p, _) => format!("{p} = {v};"),
             Target::Item(l, i, t) => format!("*l{}_at({l}, {i}, {line}) = {v};", kind_letter(t)),
             Target::Entry(m, k, kt, t) => {
@@ -576,7 +691,7 @@ impl Gen<'_> {
         };
         self.line(&s);
         if let Target::Place(p, t) = t {
-            if p.starts_with('v') {
+            if p.starts_with(['v', 's']) && !p.starts_with("self") {
                 self.def(p, t);
             }
         }
@@ -591,10 +706,66 @@ impl Gen<'_> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        let mine = if matches!(s.kind, Do::For(..) | Do::While(..) | Do::Repeat(..)) { self.bring_near(s) } else { vec![] };
+        self.any_stmt(s);
+        for i in mine {
+            if let (Some(true), false) = (self.near.remove(&i), self.tries) {
+                self.line(&format!("G.v{i} = s{i};"));
+            }
+            self.now.remove(&if self.inst == 0 { VarRef::Local(i) } else { VarRef::Global(i) });
+        }
+    }
+    fn put_back(&mut self) {
+        let mut all: Vec<usize> = self.near.iter().filter(|x| *x.1 && !self.tries).map(|x| *x.0).collect();
+        all.sort();
+        for i in all {
+            self.line(&format!("G.v{i} = s{i};"));
+        }
+    }
+    /// See `near`. A loop can do it for the variables that the functions it calls don't use.
+    fn bring_near(&mut self, s: &Stmt) -> Vec<usize> {
+        let mut found: HashMap<usize, bool> = HashMap::new();
+        let mut far: HashSet<usize> = self.near.keys().copied().collect();
+        let mut simple = !self.jumps && !self.in_parallel && !self.can_wait;
+        let c = self.c;
+        let inst = &c.insts[self.inst];
+        walk(std::slice::from_ref(s), &mut |n| {
+            let mut see = |id: u32, change: bool| {
+                if let Some(i) = inst.vars.get(&id).and_then(|v| self.main_var(*v)) {
+                    *found.entry(i).or_default() |= change;
+                }
+            };
+            match n {
+                Node::Stmt(Stmt { kind: Do::Assign(l, _), .. }) => l.iter().for_each(|t| see(t.id, true)),
+                Node::Stmt(Stmt { kind: Do::Change(t, ..), .. }) => see(t.id, true),
+                Node::Expr(e) => {
+                    see(e.id, false);
+                    simple &= !matches!(e.kind, Kind::Parallel(_));
+                    if let Some(i) = inst.calls.get(&e.id) {
+                        far.extend(&self.uses[*i]);
+                    }
+                }
+                _ => {}
+            }
+        });
+        found.retain(|i, _| simple && !far.contains(i));
+        let mut all: Vec<usize> = found.keys().copied().collect();
+        all.sort();
+        for i in &all {
+            let ty = c.ty(&c.insts[0].locals[*i].ty);
+            self.line(&format!("{}s{i} = G.v{i};", ctype(&ty)));
+            self.def(&format!("s{i}"), &ty);
+            self.near.insert(*i, found[i]);
+        }
+        all
+    }
+    fn any_stmt(&mut self, s: &Stmt) {
         let line = s.at.code();
         match &s.kind {
             Do::Expr(e) => {
                 self.any(e);
+                let stops = matches!(&e.kind, Kind::Call(n, _) if n == "fail" || n == "quit");
+                self.dead |= stops && !self.c.insts[self.inst].calls.contains_key(&e.id);
             }
             Do::Assign(l, r) if l.len() == 1 => {
                 // the value first, then the place
@@ -604,63 +775,89 @@ impl Gen<'_> {
                 self.own_target(line);
                 let v = self.convert(&v, &vt, &Self::target_type(&t), line);
                 self.store(&t, &v, line);
+                self.set_range(l[0].id, self.range(&r[0]));
             }
             Do::Assign(l, r) => {
                 let vals: Vec<(String, Ty)> = r.iter().map(|e| (self.expr(e), self.ty_of(e))).collect();
-                for (t, (v, vt)) in l.iter().zip(vals) {
-                    let t = self.target(t);
+                for ((x, (v, vt)), e) in l.iter().zip(vals).zip(r) {
+                    let t = self.target(x);
                     self.own_target(line);
                     let v = self.convert(&v, &vt, &Self::target_type(&t), line);
                     self.store(&t, &v, line);
+                    self.set_range(x.id, self.range(e));
                 }
             }
-            Do::Change(t, op, e) => {
-                let t = self.target(t);
+            Do::Change(x, op, e) => {
+                let t = self.target(x);
                 self.own_target(line);
                 let vt = self.ty_of(e);
                 let v = self.expr(e);
                 let ty = Self::target_type(&t);
                 let t = self.pin(t, line);
                 let old = self.load(&t, line);
-                let (new, nt) = self.math(*op, &old, &ty, &v, &vt, line);
+                let was = match &x.kind {
+                    Kind::Name(_) => self.var_range(self.c.insts[self.inst].vars[&x.id]),
+                    _ => ALL,
+                };
+                let limits = [was, self.range(e)];
+                let (new, nt) = self.math(*op, &old, &ty, &v, &vt, limits, line);
                 let new = self.convert(&new, &nt, &ty, line);
                 self.store(&t, &new, line);
+                let whole = ty == Ty::Int && vt == Ty::Int;
+                self.set_range(x.id, if whole { ranges::cut(ranges::math(*op, was, limits[1])) } else { ALL });
             }
             Do::If(c, a, b) => {
-                let c = self.expr(c);
-                self.line(&format!("if ({c}) {{"));
+                let test = self.expr(c);
+                self.line(&format!("if ({test}) {{"));
+                let before = self.now.clone();
+                self.learn(c, true);
                 self.block(a);
+                let (after, dead) = (std::mem::replace(&mut self.now, before), std::mem::replace(&mut self.dead, false));
+                self.learn(c, false);
                 if !b.is_empty() {
                     self.line("} else {");
                     self.block(b);
                 }
                 self.line("}");
+                self.join(after, dead);
             }
             Do::While(c, b) => {
+                self.enter_loop(b, None);
                 self.open_loop("for (;;) {");
-                let c = self.expr(c);
-                self.line(&format!("if (!{c}) break;"));
+                let test = self.expr(c);
+                self.line(&format!("if (!{test}) break;"));
+                let start = self.now.clone();
+                self.learn(c, true);
                 self.turn(Body::Lines(b));
                 self.close_loop();
+                self.after_loop(start);
             }
             Do::Repeat(None, b) => {
+                self.enter_loop(b, None);
                 self.open_loop("for (;;) {");
+                let start = self.now.clone();
                 self.turn(Body::Lines(b));
                 self.close_loop();
+                self.after_loop(start);
             }
             Do::Repeat(Some(n), b) => {
-                let n = self.coerced(n, &Ty::Int);
+                let turns = self.coerced(n, &Ty::Int);
                 let k = self.new_tmp();
+                self.enter_loop(b, Some(self.range(n).1.max(0) as i128));
                 let (new, k) = self.var("int64_t ", &k);
-                self.open_loop(&format!("for ({new}{k} = 0; {k} < {n}; {k}++) {{"));
+                self.open_loop(&format!("for ({new}{k} = 0; {k} < {turns}; {k}++) {{"));
+                let start = self.now.clone();
                 self.turn(Body::Lines(b));
                 self.close_loop();
+                self.after_loop(start);
             }
             Do::For(names, e, b) => self.for_loop(names, e, Body::Lines(b)),
             Do::Return(None) => {
                 self.leave_try(true);
+                self.put_back();
                 self.leave_frame();
                 self.line("return;");
+                self.dead = true;
             }
             Do::Try(a, name, b) => {
                 let y = format!("y{}", self.new_tmp());
@@ -671,39 +868,54 @@ impl Gen<'_> {
                 };
                 self.line(&format!("{label}Try {y};\n{y}.prev = try_top;\n{set}try_top = &{y};\nif (!TRY({y}.jump)) {{"));
                 self.around.push(Some(y.clone()));
-                let before = std::mem::take(&mut self.out);
+                // the catch can start after any line of the try
+                let mut before = self.now.clone();
+                let mut changed = HashMap::new();
+                self.growth(a, Some(1), &mut changed);
+                before.retain(|i, _| !changed.contains_key(i));
+                let above = std::mem::take(&mut self.out);
                 self.places.push(vec![]);
                 self.block(a);
                 let inside = self.places.pop().unwrap();
-                let body = std::mem::replace(&mut self.out, before);
+                let body = std::mem::replace(&mut self.out, above);
                 self.out += &Self::go_back(&inside);
                 self.out += &body;
                 if let Some(p) = self.places.last_mut() {
                     p.extend(inside.into_iter().map(|(n, _)| (n, format!("b{y}"))));
                 }
                 self.around.pop();
+                let (after, dead) = (std::mem::replace(&mut self.now, before), std::mem::replace(&mut self.dead, false));
                 self.line(&format!("try_top = {y}.prev;\n}} else {{\ntry_top = {y}.prev;{back}"));
                 if let Some((_, id)) = name {
                     self.loop_var(*id, "t_new(try_text, strlen(try_text))", &Ty::Text, line);
                 }
                 self.block(b);
                 self.line("}");
+                self.join(after, dead);
             }
             Do::Return(Some(e)) => {
                 let ret = self.c.ty(self.c.insts[self.inst].ret.as_ref().unwrap());
                 let v = self.coerced(e, &ret);
                 self.leave_try(true);
+                self.put_back();
                 self.leave_frame();
                 self.line(&format!("return {v};"));
+                self.dead = true;
             }
             Do::Break | Do::Continue => {
                 self.leave_try(false);
                 self.line(if matches!(s.kind, Do::Break) { "break;" } else { "continue;" });
+                self.dead = true;
             }
             Do::Global(_) => {}
         }
     }
 
+    /// What was true at the start of every turn is true after the loop.
+    fn after_loop(&mut self, start: HashMap<VarRef, Range>) {
+        self.now = start;
+        self.dead = false;
+    }
     /// See `jumps`.
     fn keep(&self) -> &'static str {
         if self.jumps {
@@ -725,12 +937,14 @@ impl Gen<'_> {
             self.line("@poll");
         }
         self.around.push(None);
+        self.dead = false;
         match b {
             Body::Lines(b) => self.block(b),
             Body::Each(list, t, v, test) => {
                 if let Some(test) = test {
                     let c = self.expr(test);
                     self.line(&format!("if (!{c}) continue;"));
+                    self.learn(test, true);
                 }
                 let v = self.coerced(v, t);
                 self.line(&format!("l{}_add({list}, {v});", kind_letter(t)));
@@ -750,11 +964,13 @@ impl Gen<'_> {
         let (new, name) = self.var(&format!("{}{}", ctype(&ty), self.keep()), &format!("v{i}"));
         self.line(&format!("{new}{name} = {v};"));
         self.def(&name, &ty);
+        self.set_range(id, ALL);
     }
 
     fn for_loop(&mut self, names: &[(String, u32)], e: &Expr, b: Body) {
         let line = e.at.code();
         let raw = self.new_tmp();
+        let (new, k) = self.var("int64_t ", &raw);
         if let Kind::Range(from, to, step) = &e.kind {
             let step_ty = step.as_ref().map(|s| self.ty_of(s));
             if step_ty == Some(Ty::Dec) {
@@ -762,53 +978,69 @@ impl Gen<'_> {
                 let z = self.coerced(to, &Ty::Dec);
                 let s = self.coerced(step.as_ref().unwrap(), &Ty::Dec);
                 self.line(&format!("if ({s} == 0) fail({line}, \"step can't be zero\");"));
-                let (new, most) = self.var("double ", &format!("n{raw}"));
-                self.line(&format!("{new}{most} = floor(({z} - {a}) / {s} + 1e-9);"));
-                let (new, k) = self.var("int64_t ", &raw);
+                let (one, most) = self.var("double ", &format!("n{raw}"));
+                self.line(&format!("{one}{most} = floor(({z} - {a}) / {s} + 1e-9);"));
                 self.open_loop(&format!("for ({new}{k} = 0; (double){k} <= {most}; {k}++) {{"));
+                self.enter_loop(lines(b), None);
+                let inside = self.now.clone();
                 self.loop_var(names[0].1, &format!("({a} + (double){k} * {s})"), &Ty::Dec, line);
                 self.turn(b);
                 self.close_loop();
+                self.after_loop(inside);
                 return;
             }
             let a = self.coerced(from, &Ty::Int);
             let z = self.coerced(to, &Ty::Int);
-            let step = step.as_ref().map(|s| self.coerced(s, &Ty::Int));
-            // When every list[i] of the loop is surely inside its list, one check
-            // before the loop replaces all the checks inside.
-            let (new, k) = self.var("int64_t ", &raw);
+            let by = step.as_ref().map(|s| (self.coerced(s, &Ty::Int), self.range(s)));
+            let (ra, rz) = (self.range(from), self.range(to));
+            let start = self.now.clone();
+            let mut turns = self.turns(e, &|e| self.range(e));
+            // Often one check before the loop replaces all the checks inside.
             let lists = self.safe_lists(names[0].1, b);
-            if !lists.is_empty() {
-                let mut test = vec![];
+            let sums = self.safe_sums(names, b, turns.min(FEW));
+            let twice = !lists.is_empty() || !sums.is_empty();
+            if twice {
+                let mut tests = vec![];
                 let mut places = vec![];
                 for l in &lists {
-                    let (v, t) = self.var_ref(l.id, &l.name);
-                    let Ty::List(x) = &t else { unreachable!() };
-                    let v = self.hold(&t, &v);
-                    test.push(format!("{a} >= {} && {z} < {v}->len - {}", -l.low, l.high));
-                    places.push((v, (**x).clone()));
+                    let (v, x) = self.settle(l.list);
+                    tests.push(format!("{v} && {a} >= {} && {z} < {v}->len - {}", -l.low, l.high));
+                    places.push((v, x));
                 }
-                if let Some(s) = &step {
-                    test.push(format!("{s} > 0 && {s} < (1ll << 60)"));
+                if let Some((s, _)) = &by {
+                    tests.push(format!("{s} > 0 && {s} < (1ll << 60) && {z} < (1ll << 60)"));
                 }
-                self.line(&format!("if ({}) {{", test.join(" && ")));
+                if !sums.is_empty() && turns > FEW {
+                    tests.push(format!("{a} <= {z} && (uint64_t){z} - (uint64_t){a} < {FEW}"));
+                    turns = FEW;
+                }
+                if lists.is_empty() && by.is_none() && rz.1 == i64::MAX {
+                    tests.push(format!("{z} < INT64_MAX"));
+                }
+                self.sum_tests(&sums, &mut tests);
+                self.line(&format!("if ({}) {{", tests.join(" && ")));
                 for ((v, x), l) in places.iter().zip(&lists) {
                     let c = if is_ptr(x) { "Ptr ".to_string() } else { ctype(x) };
                     let data = self.new_tmp();
-                    let (new, data) = self.var(&format!("{c}*"), &data);
-                    self.line(&format!("{new}{data} = {v}->data;"));
+                    let (one, data) = self.var(&format!("{c}*"), &data);
+                    self.line(&format!("{one}{data} = {v}->data;"));
                     for (id, add) in &l.uses {
-                        let cast = if is_ptr(x) { format!("({})", ctype(x)) } else { String::new() };
                         // a cast can't be written to, so pointers go through *(T *)&
                         let place = format!("{data}[{k} + {add}]");
-                        let place = if cast.is_empty() { place } else { format!("(*({}*)&{place})", ctype(x)) };
-                        self.fast.insert(*id, place);
+                        let place = if is_ptr(x) { format!("(*({}*)&{place})", ctype(x)) } else { place };
+                        self.fast.insert(*id, (place, v.clone()));
                     }
                 }
-                self.open_loop(&format!("for ({new}{k} = {a}; {k} <= {z}; {k} += {}) {{", step.as_deref().unwrap_or("1")));
+                self.enter_loop(lines(b), Some(turns));
+                let inside = self.now.clone();
+                self.open_loop(&format!("for ({new}{k} = {a}; {k} <= {z}; {k} += {}) {{", by.as_ref().map_or("1", |s| &s.0)));
                 self.loop_var(names[0].1, &k, &Ty::Int, line);
+                let low = lists.iter().map(|l| -l.low).max().unwrap_or(ALL.0);
+                let high = if lists.is_empty() { ALL.1 - 1 } else { ranges::SIZE.1 + (1 << 30) };
+                self.set_range(names[0].1, meet(hull(ra, rz), (low, high)));
                 self.turn(b);
                 self.close_loop();
+                self.after_loop(inside);
                 for ((v, _), l) in places.iter().zip(&lists) {
                     self.line(&format!("KEEP({v});"));
                     for (id, _) in &l.uses {
@@ -817,47 +1049,70 @@ impl Gen<'_> {
                 }
                 self.line("} else {");
             }
-            match step {
+            let after = std::mem::replace(&mut self.now, start);
+            self.enter_loop(lines(b), Some(self.turns(e, &|e| self.range(e))));
+            let inside = self.now.clone();
+            match &by {
                 None => {
-                    self.line(&format!("if ({z} == INT64_MAX) fail_big({line});"));
+                    if rz.1 == i64::MAX {
+                        self.line(&format!("if ({z} == INT64_MAX) fail_big({line});"));
+                    }
                     self.open_loop(&format!("for ({new}{k} = {a}; {k} <= {z}; {k}++) {{"));
                 }
-                Some(s) => {
+                Some((s, r)) if r.0 > 0 && rz.1.checked_add(r.1).is_some() => {
+                    self.open_loop(&format!("for ({new}{k} = {a}; {k} <= {z}; {k} += {s}) {{"));
+                }
+                Some((s, r)) if r.1 < 0 && rz.0.checked_add(r.0).is_some() => {
+                    self.open_loop(&format!("for ({new}{k} = {a}; {k} >= {z}; {k} += {s}) {{"));
+                }
+                Some((s, _)) => {
                     self.line(&format!("if ({s} == 0) fail({line}, \"step can't be zero\");"));
-                    let (new, over) = self.var("int64_t ", &format!("o{raw}"));
+                    let over = self.var("int64_t ", &format!("o{raw}")).1;
                     self.open_loop(&format!(
                         "for ({new}{k} = {a}, {over} = 0; !{over} && ({s} > 0 ? {k} <= {z} : {k} >= {z}); {over} = __builtin_add_overflow({k}, {s}, &{k})) {{"
                     ));
                 }
             }
             self.loop_var(names[0].1, &k, &Ty::Int, line);
+            self.set_range(names[0].1, if by.is_none() { meet(hull(ra, rz), (ALL.0, ALL.1 - 1)) } else { hull(ra, rz) });
             self.turn(b);
             self.close_loop();
-            if !lists.is_empty() {
+            self.after_loop(inside);
+            if twice {
                 self.line("}");
+                self.join(after, false);
             }
             return;
         }
         let t = self.ty_of(e);
         let v = self.expr(e);
         let last = names[names.len() - 1].1;
-        let (new, k) = self.var("int64_t ", &raw);
-        let (_, n) = self.var("int64_t ", &format!("n{raw}"));
-        match &t {
-            Ty::List(x) if !self.can_resize(b) => {
-                let c = if is_ptr(x) { "Ptr ".to_string() } else { ctype(x) };
-                let (to, data) = self.var(&format!("{c}*"), &format!("d{raw}"));
-                self.line(&format!("{to}{data} = {v}->data;"));
-                self.open_loop(&format!("for ({new}{k} = 0, {n} = {v}->len; {k} < {n}; {k}++) {{"));
-                if names.len() == 2 {
-                    self.loop_var(names[0].1, &k, &Ty::Int, line);
-                }
-                self.loop_var(last, &format!("({}){data}[{k}]", ctype(x)), x, line);
-                self.turn(b);
-                self.close_loop();
-                self.line(&format!("KEEP({v});"));
-                return;
+        if let (Ty::List(x), false) = (&t, self.can_resize(b)) {
+            let c = if is_ptr(x) { "Ptr ".to_string() } else { ctype(x) };
+            let (one, data) = self.var(&format!("{c}*"), &format!("d{raw}"));
+            self.line(&format!("{one}{data} = {v}->data;"));
+            let sums = self.safe_sums(names, b, ranges::SIZE.1 as i128);
+            let start = self.now.clone();
+            if !sums.is_empty() {
+                let mut tests = vec![];
+                self.sum_tests(&sums, &mut tests);
+                self.line(&format!("if ({}) {{", tests.join(" && ")));
+                self.over_list(names, x, &raw, &data, &v, b, line);
+                self.line("} else {");
             }
+            let after = std::mem::replace(&mut self.now, start);
+            self.over_list(names, x, &raw, &data, &v, b, line);
+            if !sums.is_empty() {
+                self.line("}");
+                self.join(after, false);
+            }
+            self.line(&format!("KEEP({v});"));
+            return;
+        }
+        self.enter_loop(lines(b), Some(ranges::SIZE.1 as i128));
+        let inside = self.now.clone();
+        let n = self.var("int64_t ", &format!("n{raw}")).1;
+        match &t {
             Ty::List(x) => {
                 self.open_loop(&format!("for ({new}{k} = 0, {n} = {v}->len; {k} < {n} && {k} < {v}->len; {k}++) {{"));
                 if names.len() == 2 {
@@ -870,7 +1125,19 @@ impl Gen<'_> {
                 if names.len() == 2 {
                     self.loop_var(names[0].1, &k, &Ty::Int, line);
                 }
+                let (one, byte) = self.var("uint8_t ", &format!("b{raw}"));
+                self.line(&format!("{one}{byte} = (uint8_t){v}->data[{n}];"));
                 self.loop_var(last, &format!("t_next({v}, &{n})"), &Ty::Text, line);
+                let mut same = true;
+                let vars = &self.c.insts[self.inst].vars;
+                walk(lines(b), &mut |n| match n {
+                    Node::Stmt(Stmt { kind: Do::Assign(l, _), .. }) => same &= l.iter().all(|t| vars.get(&t.id) != vars.get(&last)),
+                    Node::Stmt(Stmt { kind: Do::Change(t, ..), .. }) => same &= vars.get(&t.id) != vars.get(&last),
+                    _ => {}
+                });
+                if same {
+                    self.letters.insert(vars[&last], byte);
+                }
             }
             Ty::Map(kt, vt) => {
                 self.open_loop(&format!("for ({new}{k} = 0, {n} = {v}->used; {k} < {n} && {k} < {v}->used; {k}++) {{"));
@@ -884,18 +1151,226 @@ impl Gen<'_> {
         }
         self.turn(b);
         self.close_loop();
+        self.letters.remove(&self.c.insts[self.inst].vars[&last]);
+        self.after_loop(inside);
+    }
+    /// A loop over a list that keeps its size.
+    fn over_list(&mut self, names: &[(String, u32)], x: &Ty, raw: &str, data: &str, v: &str, b: Body, line: u32) {
+        let (new, k) = self.var("int64_t ", raw);
+        let n = self.var("int64_t ", &format!("n{raw}")).1;
+        self.enter_loop(lines(b), Some(ranges::SIZE.1 as i128));
+        let inside = self.now.clone();
+        self.open_loop(&format!("for ({new}{k} = 0, {n} = {v}->len; {k} < {n}; {k}++) {{"));
+        if names.len() == 2 {
+            self.loop_var(names[0].1, &k, &Ty::Int, line);
+        }
+        self.loop_var(names[names.len() - 1].1, &format!("({}){data}[{k}]", ctype(x)), x, line);
+        self.turn(b);
+        self.close_loop();
+        self.after_loop(inside);
+    }
+
+    // -------------------------------------------------------------- limits of the whole numbers
+
+    /// Of a value that was just written.
+    fn range(&self, e: &Expr) -> Range {
+        self.seen.get(&e.id).copied().unwrap_or(ALL)
+    }
+    /// The variable, if only the lines of this function can change it.
+    fn own_var(&self, v: VarRef) -> Option<VarRef> {
+        let mine = match self.main_var(v) {
+            Some(i) => self.near.contains_key(&i),
+            None => matches!(v, VarRef::Local(_)),
+        };
+        Some(v).filter(|_| mine)
+    }
+    /// The number of a main variable that functions use, so that lives in memory, in `G`.
+    fn main_var(&self, v: VarRef) -> Option<usize> {
+        match v {
+            VarRef::Global(i) => Some(i),
+            VarRef::Local(i) if self.inst == 0 && self.c.shared.contains(&i) => Some(i),
+            _ => None,
+        }
+    }
+    fn var_place(&self, v: VarRef) -> String {
+        match (self.main_var(v), v) {
+            (Some(i), _) if self.near.contains_key(&i) => format!("s{i}"),
+            (Some(i), _) => format!("G.v{i}"),
+            (None, VarRef::Local(i)) if self.framed.contains(&i) => format!("F->v{i}"),
+            (None, VarRef::Local(i)) => format!("v{i}"),
+            _ => unreachable!(),
+        }
+    }
+    fn var_range(&self, v: VarRef) -> Range {
+        let always = self.ranges.var(self.inst, v);
+        self.own_var(v).and_then(|i| self.now.get(&i)).map_or(always, |r| meet(always, *r))
+    }
+    fn set_range(&mut self, id: u32, r: Range) {
+        if let Some(i) = self.c.insts[self.inst].vars.get(&id).and_then(|v| self.own_var(*v)) {
+            self.now.insert(i, r);
+        }
+    }
+    /// What the test says about the variables, when it is true or when it is false.
+    fn learn(&mut self, test: &Expr, yes: bool) {
+        match &test.kind {
+            Kind::Not(a) => self.learn(a, !yes),
+            Kind::And(a, b) if yes => {
+                self.learn(a, true);
+                self.learn(b, true);
+            }
+            Kind::Or(a, b) if !yes => {
+                self.learn(a, false);
+                self.learn(b, false);
+            }
+            Kind::Bin(op, a, b) if self.ty_of(a) == Ty::Int && self.ty_of(b) == Ty::Int => {
+                let op = match (op, yes) {
+                    (Op::Lt, false) => Op::Ge,
+                    (Op::Le, false) => Op::Gt,
+                    (Op::Gt, false) => Op::Le,
+                    (Op::Ge, false) => Op::Lt,
+                    (Op::Eq, false) => Op::Ne,
+                    (Op::Ne, false) => Op::Eq,
+                    (op, _) => *op,
+                };
+                let turned = match op {
+                    Op::Lt => Op::Gt,
+                    Op::Le => Op::Ge,
+                    Op::Gt => Op::Lt,
+                    Op::Ge => Op::Le,
+                    op => op,
+                };
+                self.compare(a, op, self.range(b));
+                self.compare(b, turned, self.range(a));
+            }
+            _ => {}
+        }
+    }
+    fn compare(&mut self, x: &Expr, op: Op, (low, high): Range) {
+        let Some(v) = self.c.insts[self.inst].vars.get(&x.id).filter(|_| matches!(x.kind, Kind::Name(_))) else { return };
+        let old = self.var_range(*v);
+        let new = match op {
+            Op::Lt => (ALL.0, high.saturating_sub(1)),
+            Op::Le => (ALL.0, high),
+            Op::Gt => (low.saturating_add(1), ALL.1),
+            Op::Ge => (low, ALL.1),
+            Op::Eq => (low, high),
+            Op::Ne if low == high && low == old.0 && low < old.1 => (low + 1, ALL.1),
+            Op::Ne if low == high && low == old.1 && low > old.0 => (ALL.0, low - 1),
+            _ => return,
+        };
+        self.set_range(x.id, meet(old, new));
+    }
+    /// After two ways that meet again.
+    fn join(&mut self, other: HashMap<VarRef, Range>, other_dead: bool) {
+        if other_dead {
+            return;
+        }
+        if self.dead {
+            self.now = other;
+            self.dead = false;
+            return;
+        }
+        self.now = std::mem::take(&mut self.now).into_iter().filter_map(|(i, r)| Some((i, hull(r, *other.get(&i)?)))).collect();
+    }
+    /// How many turns a loop can make, if there is a limit.
+    fn turns(&self, list: &Expr, limits: &dyn Fn(&Expr) -> Range) -> i128 {
+        let Kind::Range(a, z, step) = &list.kind else { return ranges::SIZE.1 as i128 };
+        if step.as_ref().is_some_and(|s| !self.whole(s)) {
+            return FAR; // `0 to 1 step 0.001`
+        }
+        let (ra, rz) = (limits(a), limits(z));
+        let most = ra.1.max(rz.1) as i128 - ra.0.min(rz.0) as i128 + 1;
+        // `max(x - 1, 0) to min(x + 1, n)` makes 3 turns at most, whatever x is
+        let vars = &self.c.insts[self.inst].vars;
+        let own = |x: Option<u32>| x.and_then(|x| vars.get(&x)).and_then(|v| self.own_var(*v));
+        let near = |a: &Expr, z: &Expr| match (around(a), around(z)) {
+            (Some((x, i)), Some((y, j))) if own(x).is_some() && own(x) == own(y) => Some((j as i128 - i as i128 + 1).max(0)),
+            _ => None,
+        };
+        let (starts, ends) = (self.parts(a, "max"), self.parts(z, "min"));
+        let close = starts.iter().flat_map(|a| ends.iter().filter_map(move |z| near(a, z))).min();
+        close.filter(|_| step.is_none() && self.whole(a) && self.whole(z)).map_or(most, |c| c.min(most))
+    }
+    /// What is inside `max(...)` or `min(...)`, or the value itself.
+    fn parts<'b>(&self, e: &'b Expr, name: &str) -> Vec<&'b Expr> {
+        match &e.kind {
+            Kind::Call(n, a) if n == name && a.list.len() > 1 && !self.c.insts[self.inst].calls.contains_key(&e.id) => a.list.iter().collect(),
+            _ => vec![e],
+        }
+    }
+    fn whole(&self, e: &Expr) -> bool {
+        self.c.insts[self.inst].types.get(&e.id).is_some_and(|t| self.c.ty(t) == Ty::Int)
+    }
+    /// The variables that a loop changes, with what is true for them during the whole loop.
+    /// `x += 1` in a loop of 1000 turns adds 1000 at most.
+    fn enter_loop(&mut self, body: &[Stmt], turns: Option<i128>) {
+        let mut grows = HashMap::new();
+        self.growth(body, turns, &mut grows);
+        for (i, g) in grows {
+            let old = self.var_range(i);
+            let always = self.ranges.var(self.inst, i);
+            let low = g.map_or(always.0 as i128, |g| old.0 as i128 + g.0);
+            let high = g.map_or(always.1 as i128, |g| old.1 as i128 + g.1);
+            let ok = |x: i128, other: i64| i64::try_from(x).unwrap_or(other);
+            self.now.insert(i, meet(always, (ok(low, ALL.0), ok(high, ALL.1))));
+        }
+        self.dead = false;
+    }
+    /// For each variable changed by these lines: how far it goes down and up in `turns` turns.
+    /// None when it gets any other value.
+    fn growth(&self, body: &[Stmt], turns: Option<i128>, grows: &mut HashMap<VarRef, Option<(i128, i128)>>) {
+        let vars = &self.c.insts[self.inst].vars;
+        let times = |n: i128| n.saturating_mul(turns.unwrap_or(FAR)).clamp(-FAR, FAR);
+        let own = |id: u32| vars.get(&id).and_then(|v| self.own_var(*v));
+        let mut add = |i: VarRef, g: Option<(i128, i128)>| {
+            let old = grows.entry(i).or_insert(Some((0, 0)));
+            *old = old.zip(g).map(|(a, b)| (a.0 + b.0, a.1 + b.1));
+        };
+        for s in body {
+            let mut change = |t: &Expr, op, e: &Expr| {
+                let Some(i) = own(t.id) else { return };
+                let step = ranges::step(t, op, e, vars).filter(|s| self.ty_of(s.0) == Ty::Int);
+                add(
+                    i,
+                    step.map(|(e, minus)| {
+                        let (a, z) = self.ranges.of(self.c, self.inst, e);
+                        let (a, z) = if minus { (-(z as i128), -(a as i128)) } else { (a as i128, z as i128) };
+                        (times(a.min(0)), times(z.max(0)))
+                    }),
+                );
+            };
+            let mut inner = HashMap::new();
+            match &s.kind {
+                Do::Assign(l, r) => l.iter().zip(r).for_each(|(t, e)| change(t, None, e)),
+                Do::Change(t, op, e) => change(t, Some(*op), e),
+                Do::If(_, a, b) | Do::Try(a, _, b) => {
+                    self.growth(a, Some(1), &mut inner);
+                    self.growth(b, Some(1), &mut inner);
+                }
+                Do::While(_, b) | Do::Repeat(None, b) => self.growth(b, None, &mut inner),
+                Do::Repeat(Some(n), b) => self.growth(b, Some(self.ranges.of(self.c, self.inst, n).1.max(0) as i128), &mut inner),
+                Do::For(names, list, b) => {
+                    let n = self.turns(list, &|e| self.ranges.of(self.c, self.inst, e));
+                    self.growth(b, Some(n), &mut inner);
+                    names.iter().filter_map(|n| own(n.1)).for_each(|i| add(i, None));
+                }
+                _ => {}
+            }
+            for (i, g) in inner {
+                add(i, g.map(|g| (times(g.0), times(g.1))));
+            }
+        }
     }
 
     // -------------------------------------------------------------- list[i] without checks
 
-    /// Could these lines change the size of a list? (calling a function: maybe)
+    /// Could these lines change the size of a list, or put another one in its place?
     fn can_resize(&self, b: Body) -> bool {
         let mut yes = false;
         let mut look = |n: Node| match n {
-            Node::Expr(e) => match &e.kind {
-                Kind::Method(_, m, _) if matches!(m.as_str(), "add" | "insert" | "remove" | "remove_at" | "pop" | "clear") => yes = true,
-                Kind::Call(..) | Kind::Method(..) if self.c.insts[self.inst].calls.contains_key(&e.id) => yes = true,
-                _ => {}
+            Node::Expr(e) => match self.c.insts[self.inst].calls.get(&e.id) {
+                Some(i) => yes |= self.movers.contains(i),
+                None => yes |= matches!(&e.kind, Kind::Method(_, m, _) if RESIZE.contains(&m.as_str())),
             },
             Node::Stmt(_) => {}
         };
@@ -911,28 +1386,61 @@ impl Gen<'_> {
         yes
     }
 
+    /// The numbers that only grow by small steps in a loop without another loop inside. If they
+    /// are not huge before it, they need no check inside.
+    fn safe_sums(&self, names: &[(String, u32)], body: Body, turns: i128) -> Vec<VarRef> {
+        let b = lines(body);
+        let mut simple = !self.can_resize(body);
+        walk(b, &mut |n| match n {
+            Node::Stmt(s) => simple &= !matches!(s.kind, Do::For(..) | Do::While(..) | Do::Repeat(..) | Do::Try(..)),
+            Node::Expr(e) => simple &= !matches!(e.kind, Kind::Each(..)) && !self.c.insts[self.inst].calls.contains_key(&e.id),
+        });
+        if !simple {
+            return vec![];
+        }
+        let mut grows = HashMap::new();
+        self.growth(b, Some(turns), &mut grows);
+        grows.retain(|v, _| names.iter().all(|n| self.c.insts[self.inst].vars[&n.1] != *v)); // set again at each turn
+        let unsure = |i: VarRef, g: (i128, i128)| {
+            let old = self.var_range(i);
+            let far = g.1 - g.0;
+            far > 0 && far <= HUGE as i128 / 2 && !ranges::fits((old.0 as i128 + g.0, old.1 as i128 + g.1))
+        };
+        let mut v: Vec<VarRef> = grows.into_iter().filter(|(i, g)| g.is_some_and(|g| unsure(*i, g))).map(|x| x.0).collect();
+        v.sort_by_key(|v| self.var_place(*v));
+        v
+    }
+    /// The tests to write before the loop. After them, the numbers are known not to be huge.
+    fn sum_tests(&mut self, sums: &[VarRef], tests: &mut Vec<String>) {
+        for i in sums {
+            let v = self.var_place(*i);
+            tests.push(format!("{v} > -{HUGE} && {v} < {HUGE}"));
+            let r = self.var_range(*i);
+            self.now.insert(*i, meet(r, (-HUGE, HUGE)));
+        }
+    }
+
     /// The lists used as `list[i]`, `list[i + 1]`... in a loop over `i`, if nothing in it
-    /// can change these lists, their size, or `i`.
-    fn safe_lists(&self, loop_id: u32, body: Body) -> Vec<SafeList> {
+    /// can change these lists, their size, or `i`. Also `lines[y][i]` and `thing.list[i]`.
+    fn safe_lists<'b>(&self, loop_id: u32, body: Body<'b>) -> Vec<SafeList<'b>> {
         let Body::Lines(b) = body else { return vec![] };
         let vars = &self.c.insts[self.inst].vars;
         let i = vars[&loop_id];
         if self.can_resize(body) {
             return vec![];
         }
-        let mut written = vec![]; // variables that change
-        let mut fields = vec![];
+        let mut still = Still { vars, written: vec![], fields: vec![], lists: true };
         let mut found: Vec<SafeList> = vec![];
         let mut loops = false;
         walk(b, &mut |n| match n {
             Node::Stmt(s) => {
                 let mut change = |t: &Expr| match &t.kind {
                     Kind::Name(n) => {
-                        written.push((vars[&t.id], n.clone()));
-                        fields.push(n.clone());
+                        still.written.push(vars[&t.id]);
+                        still.fields.push(n.clone());
                     }
-                    Kind::Field(_, n) => fields.push(n.clone()),
-                    _ => {}
+                    Kind::Field(_, n) => still.fields.push(n.clone()),
+                    _ => still.lists &= !matches!(self.ty_of(t), Ty::List(_) | Ty::Thing(_)),
                 };
                 match &s.kind {
                     Do::Assign(l, _) => l.iter().for_each(change),
@@ -943,44 +1451,69 @@ impl Gen<'_> {
             }
             Node::Expr(e) => {
                 loops |= matches!(e.kind, Kind::Each(..));
+                still.lists &= !matches!(&e.kind, Kind::Method(_, m, _) if MOVE.contains(&m.as_str()));
                 let Kind::Index(l, x) = &e.kind else { return };
-                let Kind::Name(name) = &l.kind else { return };
-                let is_i = |e: &Expr| matches!(e.kind, Kind::Name(_)) && vars.get(&e.id) == Some(&i);
-                let add = match &x.kind {
-                    Kind::Name(_) if is_i(x) => 0,
-                    Kind::Bin(Op::Add, a, b) => match (&a.kind, &b.kind) {
-                        (_, Kind::Int(c)) if is_i(a) => *c,
-                        (Kind::Int(c), _) if is_i(b) => *c,
-                        _ => return,
-                    },
-                    Kind::Bin(Op::Sub, a, b) => match &b.kind {
-                        Kind::Int(c) if is_i(a) => -*c,
-                        _ => return,
-                    },
-                    _ => return,
-                };
-                if add.abs() > 1 << 30 || !matches!(self.ty_of(l), Ty::List(_)) {
+                let Some((Some(id), add)) = around(x) else { return };
+                if vars.get(&id) != Some(&i) || add.unsigned_abs() > 1 << 30 || !matches!(self.ty_of(l), Ty::List(_)) {
                     return;
                 }
-                let var = vars[&l.id];
-                match found.iter_mut().find(|f| f.var == var && f.name == *name) {
+                match found.iter_mut().find(|f| still.same(f.list, l)) {
                     Some(f) => {
                         f.low = f.low.min(add);
                         f.high = f.high.max(add);
                         f.uses.push((e.id, add));
                     }
-                    None => found.push(SafeList { var, name: name.clone(), id: l.id, low: add, high: add, uses: vec![(e.id, add)] }),
+                    None => found.push(SafeList { list: l, low: add, high: add, uses: vec![(e.id, add)] }),
                 }
             }
         });
-        if loops || written.iter().any(|w| w.0 == i) {
+        if loops || still.written.contains(&i) {
             return vec![];
         }
-        found.retain(|f| match f.var {
-            VarRef::Field => !fields.contains(&f.name),
-            v => !written.iter().any(|w| w.0 == v),
-        });
+        still.written.push(i);
+        found.retain(|f| self.is_still(f.list, &still));
         found
+    }
+    /// Is this list the same during the whole loop?
+    fn is_still(&self, e: &Expr, s: &Still) -> bool {
+        match &e.kind {
+            Kind::Name(n) if s.vars.get(&e.id) == Some(&VarRef::Field) => !s.fields.contains(n),
+            Kind::Name(_) => s.keeps(e.id),
+            Kind::SelfRef => true,
+            Kind::Field(o, n) => matches!(self.ty_of(o), Ty::Thing(_)) && !s.fields.contains(n) && self.is_still(o, s),
+            Kind::Index(l, i) => {
+                let simple = around(i).is_some_and(|(x, add)| add.unsigned_abs() < 1 << 30 && x.is_none_or(|x| s.keeps(x)));
+                s.lists && simple && self.whole(i) && matches!(self.ty_of(l), Ty::List(_)) && self.is_still(l, s)
+            }
+            _ => false,
+        }
+    }
+    /// Finds such a list before the loop: a C variable that is NULL if it isn't there.
+    fn settle(&mut self, e: &Expr) -> (String, Ty) {
+        let t = self.ty_of(e);
+        let v = match &e.kind {
+            Kind::Field(o, n) => {
+                let o = self.settle(o).0;
+                format!("{o} ? {o}->f_{n} : NULL")
+            }
+            Kind::Index(l, i) => {
+                let l = self.settle(l).0;
+                // no error here: the loop may never use it
+                let (i, add) = match &i.kind {
+                    Kind::Bin(op, a, b) => match (&a.kind, &b.kind) {
+                        (_, Kind::Int(n)) => (self.expr(a), if *op == Op::Sub { -*n } else { *n }),
+                        (Kind::Int(n), _) => (self.expr(b), *n),
+                        _ => unreachable!(),
+                    },
+                    _ => (self.expr(i), 0),
+                };
+                let i = self.hold(&Ty::Int, &format!("(int64_t)((uint64_t){i} + (uint64_t){add})"));
+                format!("{l} && (uint64_t){i} < (uint64_t){l}->len ? {l}->data[{i}] : NULL")
+            }
+            _ => self.expr(e),
+        };
+        let v = self.hold(&t, &v);
+        (v, if let Ty::List(x) = t { *x } else { t })
     }
 
     // -------------------------------------------------------------- values
@@ -1022,7 +1555,7 @@ impl Gen<'_> {
         };
         self.line(&s);
     }
-    fn math(&mut self, op: Op, a: &str, at: &Ty, b: &str, bt: &Ty, line: u32) -> (String, Ty) {
+    fn math(&mut self, op: Op, a: &str, at: &Ty, b: &str, bt: &Ty, limits: [Range; 2], line: u32) -> (String, Ty) {
         let (s, t) = match (op, at, bt) {
             (Op::Add, Ty::Text, _) | (Op::Add, _, Ty::Text) => {
                 let (x, y) = (self.to_text(a, at), self.to_text(b, bt));
@@ -1036,15 +1569,25 @@ impl Gen<'_> {
             }
             (Op::Div, ..) => (format!("f_div((double){a}, (double){b}, {line})"), Ty::Dec),
             (_, Ty::Int, Ty::Int) => {
-                let f = match op {
-                    Op::Add => "i_add",
-                    Op::Sub => "i_sub",
-                    Op::Mul => "i_mul",
-                    Op::IDiv => "i_div",
-                    Op::Mod => "i_mod",
-                    _ => "i_pow",
+                let [x, y] = limits;
+                let sure = ranges::fits(ranges::math(op, x, y));
+                let positive = x.0 >= 0 && y.0 >= 0;
+                let s = match op {
+                    Op::Add if sure => format!("{a} + {b}"),
+                    Op::Sub if sure => format!("{a} - {b}"),
+                    Op::Mul if sure => format!("{a} * {b}"),
+                    Op::Add => format!("i_add({a}, {b}, {line})"),
+                    Op::Sub => format!("i_sub({a}, {b}, {line})"),
+                    Op::Mul => format!("i_mul({a}, {b}, {line})"),
+                    Op::IDiv if positive && y.0 > 0 => format!("{a} / {b}"),
+                    Op::Mod if positive && y.0 > 0 => format!("{a} % {b}"),
+                    Op::IDiv if positive => format!("i_div_up({a}, {b}, {line})"),
+                    Op::Mod if positive => format!("i_mod_up({a}, {b}, {line})"),
+                    Op::IDiv => format!("i_div({a}, {b}, {line})"),
+                    Op::Mod => format!("i_mod({a}, {b}, {line})"),
+                    _ => format!("i_pow({a}, {b}, {line})"),
                 };
-                (format!("{f}({a}, {b}, {line})"), Ty::Int)
+                (s, Ty::Int)
             }
             _ => {
                 let (x, y) = (format!("(double){a}"), format!("(double){b}"));
@@ -1068,6 +1611,12 @@ impl Gen<'_> {
     }
 
     fn any(&mut self, e: &Expr) -> Option<String> {
+        let v = self.any_value(e);
+        let r = ranges::value(self.c, self.inst, e, &mut |e| self.range(e), &|v| self.var_range(v), &|i| self.ranges.result(i));
+        self.seen.insert(e.id, r);
+        v
+    }
+    fn any_value(&mut self, e: &Expr) -> Option<String> {
         let line = e.at.code();
         Some(match &e.kind {
             Kind::Int(v) => format!("INT64_C({v})"),
@@ -1083,6 +1632,9 @@ impl Gen<'_> {
                         self.to_text(&v, &t)
                     })
                     .collect();
+                if vals.len() == 1 {
+                    return vals.into_iter().next();
+                }
                 let a = self.new_tmp();
                 self.line(&format!("Text *{a}[] = {{{}}};", vals.join(", ")));
                 self.hold(&Ty::Text, &format!("t_build({}, {a})", vals.len()))
@@ -1125,11 +1677,16 @@ impl Gen<'_> {
                 let r = self.new_tmp();
                 let (new, r) = self.var(&ctype(&t), &r);
                 self.line(&if new.is_empty() { format!("if ({c}) {{") } else { format!("{new}{r};\nif ({c}) {{") });
+                let before = self.now.clone();
+                self.learn(test, true);
                 let v = self.coerced(a, &t);
                 self.line(&format!("{r} = {v};"));
                 self.def(&r, &t);
                 self.line("} else {");
+                self.now = before.clone();
+                self.learn(test, false);
                 let v = self.coerced(b, &t);
+                self.now = before;
                 self.line(&format!("{r} = {v};"));
                 self.def(&r, &t);
                 self.line("}");
@@ -1152,7 +1709,7 @@ impl Gen<'_> {
                     return Some(format!("INT64_C(-{v})"));
                 }
                 let v = self.expr(a);
-                let s = if t == Ty::Dec { format!("-({v})") } else { format!("i_sub(0, {v}, {line})") };
+                let s = if t == Ty::Dec { format!("-({v})") } else if self.range(a).0 > ALL.0 { format!("-{v}") } else { format!("i_sub(0, {v}, {line})") };
                 self.hold(&t, &s)
             }
             Kind::Not(a) => {
@@ -1164,12 +1721,20 @@ impl Gen<'_> {
                 let v = self.expr(a);
                 let r = self.hold(&Ty::Bool, &v);
                 self.line(&format!("if ({}{r}) {{", if and { "" } else { "!" }));
+                let before = self.now.clone();
+                self.learn(a, and);
                 let w = self.expr(b);
+                self.now = before;
                 self.line(&format!("{r} = {w};\n}}"));
                 r
             }
             Kind::In(a, b) => {
                 let at = self.ty_of(a);
+                if let (Some(c), Kind::Text(s)) = (self.letter(a), &b.kind) {
+                    if s.is_ascii() {
+                        return Some(self.hold(&Ty::Bool, &format!("memchr({}, {c}, {}) != NULL", c_text(s), s.len())));
+                    }
+                }
                 let x = self.expr(a);
                 if let Kind::Range(p, q, _) = &b.kind {
                     let p = self.expr(p);
@@ -1179,7 +1744,10 @@ impl Gen<'_> {
                 let bt = self.ty_of(b);
                 let l = self.expr(b);
                 let s = match &bt {
-                    Ty::Text => format!("t_has({l}, {x})"),
+                    Ty::Text => match &b.kind {
+                        Kind::Text(s) => format!("t_in({x}, {l}, {}, {})", c_text(s), s.len()),
+                        _ => format!("t_has({l}, {x})"),
+                    },
                     Ty::List(t) => {
                         let x = self.convert(&x, &at, t, line);
                         format!("l{}_find({l}, {x}, {}) >= 0", kind_letter(t), self.desc(t))
@@ -1194,22 +1762,26 @@ impl Gen<'_> {
             }
             Kind::Bin(op, a, b) => {
                 let (at, bt) = (self.ty_of(a), self.ty_of(b));
+                if let Some(s) = self.compare_letter(*op, a, b, line) {
+                    return Some(self.hold(&Ty::Bool, &s));
+                }
                 let x = self.expr(a);
                 let y = self.expr(b);
                 let c = match op {
-                    Op::Eq => "==",
-                    Op::Ne => "!=",
-                    Op::Lt => "<",
-                    Op::Le => "<=",
-                    Op::Gt => ">",
-                    Op::Ge => ">=",
-                    _ => return Some(self.math(*op, &x, &at, &y, &bt, line).0),
+                    Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => sign(*op),
+                    _ => return Some(self.math(*op, &x, &at, &y, &bt, [self.range(a), self.range(b)], line).0),
                 };
                 let not = if *op == Op::Ne { "!" } else { "" };
-                let s = match &at {
-                    Ty::Text if c == "==" || c == "!=" => format!("{not}t_eq({x}, {y})"),
-                    Ty::Text => format!("t_cmp({x}, {y}) {c} 0"),
-                    Ty::List(_) | Ty::Map(..) => {
+                let equal = matches!(op, Op::Eq | Op::Ne);
+                let s = match (&at, &a.kind, &b.kind) {
+                    // most often a text is compared with one written in the program
+                    (Ty::Text, _, Kind::Text(s)) if equal => format!("{not}t_is({x}, {}, {})", c_text(s), s.len()),
+                    (Ty::Text, Kind::Text(s), _) if equal => format!("{not}t_is({y}, {}, {})", c_text(s), s.len()),
+                    (Ty::Text, _, Kind::Text(s)) if s.len() == 1 => format!("t_cmp_letter({x}, {}) {c} 0", s.as_bytes()[0]),
+                    (Ty::Text, Kind::Text(s), _) if s.len() == 1 => format!("0 {c} t_cmp_letter({y}, {})", s.as_bytes()[0]),
+                    (Ty::Text, ..) if equal => format!("{not}t_eq({x}, {y})"),
+                    (Ty::Text, ..) => format!("t_cmp({x}, {y}) {c} 0"),
+                    (Ty::List(_) | Ty::Map(..), ..) => {
                         let p = self.new_tmp();
                         self.line(&format!("void *{p}[2] = {{{x}, {y}}};"));
                         let d = self.desc(&at);
@@ -1269,6 +1841,33 @@ impl Gen<'_> {
                 return self.method(e, &v, &ot, n, a);
             }
         })
+    }
+
+    /// See `letters`.
+    fn letter(&self, e: &Expr) -> Option<&String> {
+        self.letters.get(self.c.insts[self.inst].vars.get(&e.id).filter(|_| matches!(e.kind, Kind::Name(_)))?)
+    }
+    /// `c == "+"` in `for c in text`, and `text[i] == "+"`: only one byte to compare.
+    fn compare_letter(&mut self, op: Op, a: &Expr, b: &Expr, line: u32) -> Option<String> {
+        let one = |e: &Expr| if let Kind::Text(s) = &e.kind { Some(s.as_bytes()[0]).filter(|b| s.len() == 1 && *b < 128) } else { None };
+        if !matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
+            return None;
+        }
+        let (e, byte, first) = match (&a.kind, &b.kind) {
+            (_, Kind::Text(s)) if s.len() == 1 => (a, one(b)?, true),
+            (Kind::Text(s), _) if s.len() == 1 => (b, one(a)?, false),
+            _ => return None,
+        };
+        let v = match &e.kind {
+            Kind::Name(_) => format!("(int){} - {byte}", self.letter(e)?),
+            Kind::Index(t, i) if self.ty_of(t) == Ty::Text && !matches!(i.kind, Kind::Range(..)) => {
+                let t = self.expr(t);
+                let i = self.coerced(i, &Ty::Int);
+                format!("t_at_cmp({t}, {i}, {byte}, {line})")
+            }
+            _ => return None,
+        };
+        Some(if first { format!("{v} {} 0", sign(op)) } else { format!("0 {} {v}", sign(op)) })
     }
 
     /// The turns become a C function of their own, that every core calls for a part of the list.
@@ -1335,6 +1934,7 @@ impl Gen<'_> {
         let outside = std::mem::take(&mut self.out);
         let around = std::mem::take(&mut self.around);
         let fast = std::mem::take(&mut self.fast);
+        let letters = std::mem::take(&mut self.letters);
         let (jumps, was) = (std::mem::replace(&mut self.jumps, false), std::mem::replace(&mut self.in_parallel, true));
         let framed = std::mem::take(&mut self.framed);
         let can_wait = std::mem::take(&mut self.can_wait);
@@ -1373,6 +1973,7 @@ impl Gen<'_> {
         self.can_wait = can_wait;
         self.around = around;
         self.fast = fast;
+        self.letters = letters;
         self.jumps = jumps;
         self.in_parallel = was;
         let room: String = seen.iter().map(|(t, n, _)| format!("    {t}{n};\n")).collect();
@@ -1430,7 +2031,8 @@ impl Gen<'_> {
         if included[f.at.file as usize] && !included[e.at.file as usize] {
             self.line(&format!("at_line = {};", e.at.code())); // where to show the errors
         }
-        let s = format!("fn{i}({})", args.join(", "));
+        let copy = if i == self.inst && self.copy > 0 { format!("_{}", self.copy) } else { String::new() };
+        let s = format!("fn{i}{copy}({})", args.join(", "));
         self.call_c(self.can_wait(i), &s, inst.ret.as_ref().map(|t| self.c.ty(t)))
     }
 
@@ -1777,16 +2379,66 @@ impl Gen<'_> {
     }
 }
 
+/// `x + 2` is (x, 2), and 2 is (nothing, 2).
+fn around(e: &Expr) -> Option<(Option<u32>, i64)> {
+    match &e.kind {
+        Kind::Name(_) => Some((Some(e.id), 0)),
+        Kind::Int(n) => Some((None, *n)),
+        Kind::Bin(op @ (Op::Add | Op::Sub), a, b) => match (&a.kind, &b.kind) {
+            (Kind::Name(_), Kind::Int(n)) => Some((Some(a.id), if *op == Op::Add { *n } else { n.checked_neg()? })),
+            (Kind::Int(n), Kind::Name(_)) if *op == Op::Add => Some((Some(b.id), *n)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 enum Target {
     Place(String, Ty),
     Item(String, String, Ty),
     Entry(String, String, Ty, Ty),
 }
 
-struct SafeList {
-    var: VarRef,
-    name: String,
-    id: u32,
+const RESIZE: [&str; 6] = ["add", "insert", "remove", "remove_at", "pop", "clear"];
+const MOVE: [&str; 4] = ["sort", "sort_by", "reverse", "shuffle"];
+/// See `safe_sums`: a loop with few turns, and a number that isn't huge.
+const FEW: i128 = 1 << 40;
+const HUGE: i64 = 1 << 62;
+/// More than any whole number.
+const FAR: i128 = 1 << 80;
+
+/// What a loop changes, to know what stays the same.
+struct Still<'a> {
+    vars: &'a HashMap<u32, VarRef>,
+    written: Vec<VarRef>,
+    fields: Vec<String>,
+    /// Lists of lists (or of things) keep the same items.
+    lists: bool,
+}
+impl Still<'_> {
+    fn keeps(&self, id: u32) -> bool {
+        self.vars.get(&id).is_some_and(|v| *v != VarRef::Field && !self.written.contains(v))
+    }
+    fn same(&self, a: &Expr, b: &Expr) -> bool {
+        match (&a.kind, &b.kind) {
+            (Kind::Name(x), Kind::Name(y)) => x == y && self.vars.get(&a.id) == self.vars.get(&b.id),
+            (Kind::Int(x), Kind::Int(y)) => x == y,
+            (Kind::SelfRef, Kind::SelfRef) => true,
+            (Kind::Field(o, x), Kind::Field(p, y)) => x == y && self.same(o, p),
+            (Kind::Index(l, x), Kind::Index(m, y)) => {
+                let place = |e: &Expr| around(e).map(|(x, add)| (x.and_then(|x| self.vars.get(&x)), add));
+                self.same(l, m) && place(x).is_some() && place(x) == place(y)
+            }
+            _ => false,
+        }
+    }
+}
+fn lines<'a>(b: Body<'a>) -> &'a [Stmt] {
+    if let Body::Lines(b) = b { b } else { &[] }
+}
+
+struct SafeList<'a> {
+    list: &'a Expr,
     low: i64,
     high: i64,
     uses: Vec<(u32, i64)>,
@@ -1797,7 +2449,7 @@ pub enum Node<'a> {
     Expr(&'a Expr),
 }
 /// Visits every line and every value.
-pub fn walk(b: &[Stmt], f: &mut dyn FnMut(Node)) {
+pub fn walk<'a>(b: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
     for s in b {
         f(Node::Stmt(s));
         match &s.kind {
@@ -1825,7 +2477,7 @@ pub fn walk(b: &[Stmt], f: &mut dyn FnMut(Node)) {
         }
     }
 }
-pub fn walk_expr(e: &Expr, f: &mut dyn FnMut(Node)) {
+pub fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
     f(Node::Expr(e));
     match &e.kind {
         Kind::Interp(v) | Kind::List(v) => v.iter().for_each(|e| walk_expr(e, f)),

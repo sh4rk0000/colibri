@@ -7,6 +7,7 @@ mod included;
 mod names;
 mod packages;
 mod page;
+mod ranges;
 mod syntax;
 mod tidy;
 mod web;

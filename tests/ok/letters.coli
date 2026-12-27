@@ -1,0 +1,95 @@
+# texts compared with a text written in the program, letter by letter
+words = ["", "a", "b", "ab", "é", "+", "-", "0", "9", "10", "z", "🐦", "é2"]
+for w in words
+    write("{w}:", w == "a", w != "ab", w == "", w == "é", "b" == w, "")
+    write(w < "a", w <= "b", w > "0", w >= "é", "9" > w, "" < w, "z" <= w, "")
+    print(w in "0123456789", w in "aé", w in "", "" in w)
+
+func read(text)
+    total = 0
+    n = 0
+    signs = 0
+    for c in text
+        if c >= "0" and c <= "9"
+            n = n * 10 + number(c)
+        else if c in "+-é"
+            total += n
+            n = 0
+            signs += 1
+    return "{total + n} {signs}"
+print(read("12+30-8é1"), read(""), read("🐦7"))
+
+for t in ["7", "007", "123456789012345", "1234567890123456", "-5", " 12 ", "1.5", "2e3", "12a", "", "٣"]
+    if is_number(t)
+        write(number(t), "")
+    else
+        try
+            print(number(t))
+        catch e
+            write("({e})", "")
+print()
+one = "x"
+print("{one}" == one, "{""}" == "", len("{one}"))
+
+# sort_by, with many things: equal ones keep their order
+thing Item
+    name = ""
+    n = 0
+    d = 0.0
+    ok = false
+items = []
+seed = 7
+for i in 0 to 1999
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    k = seed // 65536 % 200 - 100
+    items.add(Item("w{(k + 100) % 37}", k, k / 8, k % 3 == 0))
+items[5].d = -0.0
+items[6].d = 0.0
+items[7].n = 9223372036854775807
+items[8].n = -9223372036854775807
+items[9].name = ""
+items[10].d = -1e300
+items[11].d = 1e300
+func ordered(field)
+    l = items.copy()
+    for i, x in l
+        x.ok = i % 2 == 0
+    if field == "n"
+        l.sort_by("n")
+    else if field == "d"
+        l.sort_by("d")
+    else
+        l.sort_by("name")
+    bad = 0
+    for i in 1 to len(l) - 1
+        a = l[i - 1]
+        b = l[i]
+        if field == "n" and a.n > b.n or field == "d" and a.d > b.d or field == "name" and a.name > b.name
+            bad += 1
+    trace = 0
+    for i, x in l
+        trace = (trace * 31 + x.n % 1000 + i) % 1000007
+    return "{bad} {trace} {l[0].name} {l[0].n} {l[0].d} {l[-1].name} {l[-1].n} {l[-1].d}"
+print(ordered("n"))
+print(ordered("d"))
+print(ordered("name"))
+items.sort_by("ok")
+print(items[0].ok, items[-1].ok, items[0].n, items[-1].n)
+few = items[0 to 20]
+few.sort_by("d")
+print([x.n for x in few])
+print(sum([1] * 1000 + [2] * 24), len([1, 2] * 3), [true, false] * 2, ["a"] * 3, [0.5] * 0)
+for c in "a+é"
+    print(parallel ["{c == "a"}{c in "+-"}{c < "b"}" for i in 1 to 2])
+for c in "ab"
+    c = c + c
+    write(c == "a", c == "aa", "")
+t = "a é"
+i = 0
+while i < len(t) and t[i] != "é"
+    i += 1
+print(i, t[-1] > "z", t[0] < "b", "a" == t[0])
+try
+    print(t[3] == "a")
+catch e
+    print(e)

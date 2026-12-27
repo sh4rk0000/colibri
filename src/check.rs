@@ -31,7 +31,7 @@ struct Node {
     origins: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VarRef {
     Local(usize),
     Global(usize),
@@ -99,6 +99,8 @@ pub struct Checker {
     map_keys: Vec<(Ty, Pos)>,
     deep: u32,
     pub shared: HashSet<usize>, // main variables used by functions
+    /// The functions that read a value from a `store`, which makes new things by itself.
+    pub makers: HashSet<usize>,
     /// Functions called from a `parallel`, and where.
     pub parallel: Vec<(usize, Pos)>,
 }
@@ -251,6 +253,7 @@ pub fn check(prog: Program) -> Res<Checker> {
         map_keys: vec![],
         deep: 0,
         shared: HashSet::new(),
+        makers: HashSet::new(),
         parallel: vec![],
     };
     for _ in 0..200 {
@@ -520,6 +523,7 @@ impl Checker {
         self.main_calls.clear();
         self.map_keys.clear();
         self.shared.clear();
+        self.makers.clear();
         self.parallel.clear();
         self.deep = 0;
         let prog = self.prog.clone();
@@ -609,6 +613,11 @@ impl Checker {
                     );
                 }
             }
+        }
+        // the first values of the fields of a new thing can call functions
+        let starts: Vec<usize> = (0..self.insts.len()).filter(|i| matches!(self.insts[*i].code, Code::Init)).collect();
+        for i in &self.makers {
+            self.insts[*i].callees.extend(&starts);
         }
         Ok(())
     }
@@ -1456,6 +1465,9 @@ impl Checker {
         if let Some(f) = crate::included::native(n).filter(|_| self.prog.included[e.at.file as usize]) {
             if let Some(module) = f.alone() {
                 self.insts[cx.inst].alone.push(format!("`{module}` works on one core only"));
+            }
+            if n == "_store_read" {
+                self.makers.insert(cx.inst);
             }
             for (x, want) in a.list.iter().zip(f.takes.chars()) {
                 let t = self.expr(cx, x)?;

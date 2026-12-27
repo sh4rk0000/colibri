@@ -127,7 +127,7 @@ fn words(line: &str) -> impl Iterator<Item = (usize, &str)> {
 fn is_quiet(f: &str) -> bool {
     const NAMES: &str = " if for while switch return sizeof offsetof INT64_C KEEP OWN STACK_CHECK pause_frame TRY TRY_SET TRY_BACK \
         fail fail_big fail_own fail_text fabs floor ceil round sqrt sin cos tan asin acos atan atan2 exp pow to_whole now_seconds random_dec random_int \
-        t_len t_eq t_cmp t_has t_starts t_ends t_find t_from_bool slot_eq map_at map_look map_remove map_clear sort_by game_need \
+        t_len t_eq t_cmp t_cmp_letter t_at_cmp t_is t_in memchr t_has t_starts t_ends t_find t_from_bool slot_eq map_at map_look map_remove map_clear sort_by game_need \
         game_clear game_rect game_circle game_line game_text game_text_width game_pixels game_clip game_key game_mouse game_button game_wheel \
         game_writing game_pad game_stick game_has_pad game_size game_caller game_beep ";
     const STARTS: [&str; 9] = ["i_", "f_", "sum_", "min_", "max_", "sort_", "out_", "range_count_", "__"];
@@ -137,7 +137,7 @@ fn is_quiet(f: &str) -> bool {
         || ["lI_", "lF_", "lB_", "lP_"].iter().any(|s| f.strip_prefix(s).is_some_and(|r| LISTS.contains(&r)))
 }
 fn is_function(w: &str) -> bool {
-    w.strip_prefix("fn").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    w.strip_prefix("fn").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit() || b == b'_'))
 }
 
 fn read<'a>(name: &'a str, text: &'a str) -> Function<'a> {
@@ -151,7 +151,7 @@ fn read<'a>(name: &'a str, text: &'a str) -> Function<'a> {
         }
         let (mut called, mut new) = (vec![], false);
         // a function that follows starts with its name, or with the shape of its frame
-        if !["@", "static ", "struct Frame", "struct Seen"].iter().any(|s| l.starts_with(s)) {
+        if !["@", "static ", "INLINE ", "struct Frame", "struct Seen"].iter().any(|s| l.starts_with(s)) {
             for (at, w) in words(l) {
                 if !l[at + w.len()..].starts_with('(') {
                     continue;

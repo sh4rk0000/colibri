@@ -1,0 +1,33 @@
+# reads "12+7*305-4..." letter by letter and calculates it
+parts = []
+seed = 42
+repeat 2000000
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    parts.add("{seed // 65536 % 1000}")
+    sign = seed // 1024 % 3
+    parts.add("+" if sign == 0 else "-" if sign == 1 else "*")
+parts.add("1")
+text = parts.join("")
+
+func calculate(text)
+    total = 0
+    product = 1
+    n = 0
+    for c in text + "+"
+        if c >= "0" and c <= "9"
+            n = n * 10 + number(c)
+        else
+            product = product * n % 1000003
+            n = 0
+            if c != "*"
+                total += product
+                product = 1 if c == "+" else -1
+    return total
+
+digits = 0
+for c in text
+    if c in "0123456789"
+        digits += 1
+print(len(text), digits)
+repeat 5
+    print(calculate(text))

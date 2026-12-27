@@ -1,3 +1,4 @@
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // ---------------------------------------------------------------- game: the graphics card
 // The list of game_paint.c, drawn by the graphics card. What it draws stays there, in a picture of
 // the size of the window, and comes back in game.px only when somebody needs it. If there is no
@@ -961,3 +962,4 @@ static int sys_card_write(void) { return 0; }
 static int sys_card_show(void) { return 0; }
 static void sys_card_stop(void) {}
 #endif
+#pragma clang attribute pop

@@ -648,37 +648,7 @@ INLINE void color_over(uint32_t *p, uint32_t c) { // c is already multiplied by 
     *p = (c & 0xffffff) + ((((o & 0xff00ff) * n >> 8) & 0xff00ff) | (((o & 0xff00) * n >> 8) & 0xff00));
 }
 
-// (x, y) is the top left corner before the picture is turned around its middle.
-static void game_image(Text *file, double x, double y, double scale, double turn, uint8_t flip, uint8_t smooth, int64_t columns, int64_t rows, double part, int line) {
-    game_need(line);
-    Picture *p = picture_get(file, line);
-    if (columns < 1 || rows < 1 || columns > p->w || rows > p->h) fail(line, "this picture can't be cut in %lld columns and %lld rows", (long long)columns, (long long)rows);
-    int w = p->w / (int)columns, h = p->h / (int)rows; // the part that is shown
-    double which = fmod(floor(part), (double)(columns * rows));
-    if (!(which >= 0)) which = which < 0 ? which + (double)(columns * rows) : 0;
-    int from_x = (int)((int64_t)which % columns) * w, from_y = (int)((int64_t)which / columns) * h;
-    double s = game.scale, k = game_limit(scale) * s;
-    if (!(k > 0)) return;
-    x = game_limit(x) * s, y = game_limit(y) * s;
-    double left = floor(x + .5), top = floor(y + .5), wide = floor(x + w * k + .5) - left, high = floor(y + h * k + .5) - top;
-    if (smooth) // a much smaller copy starts from a picture that is already smaller
-        for (; k <= .5 && (columns * rows == 1 ? w > 1 && h > 1 : !((from_x | from_y | w | h) & 1)); k *= 2) {
-            p = picture_half(p);
-            from_x /= 2, from_y /= 2, w = columns * rows == 1 ? p->w : w / 2, h = columns * rows == 1 ? p->h : h / 2;
-        }
-    if (wide < 1 || high < 1) return;
-    turn = fmod(game_limit(turn), 360);
-    double angle = turn * 3.141592653589793 / 180, co = cos(angle), si = sin(angle), mx = left + wide / 2, my = top + high / 2;
-    double reach_x = (fabs(co) * wide + fabs(si) * high) / 2 + 1, reach_y = (fabs(si) * wide + fabs(co) * high) / 2 + 1;
-    Op *o = turn == 0 ? op_new(IMAGE, cut_x(left), cut_y(top), cut_x(left + wide), cut_y(top + high), (Paint){0, 255})
-                      : op_new(IMAGE, cut_x(floor(mx - reach_x)), cut_y(floor(my - reach_y)), cut_x(ceil(mx + reach_x)), cut_y(ceil(my + reach_y)), (Paint){0, 255});
-    if (!o) return;
-    o->image.p = p, o->image.from_x = from_x, o->image.from_y = from_y, o->image.w = w, o->image.h = h;
-    o->image.left = left, o->image.top = top, o->image.wide = wide, o->image.high = high, o->image.co = co, o->image.si = si;
-    o->image.turned = turn != 0, o->image.flip = flip, o->image.smooth = smooth;
-}
-// `room`: 4 numbers for each point of a row.
-static void image_paint(const Op *o, int y0, int y1, uint32_t *room) {
+static void image_paint(const Op *o, int y0, int y1) {
     const Picture *p = o->image.p;
     const uint32_t *px = p->px + (size_t)o->image.from_y * (size_t)p->w + (size_t)o->image.from_x;
     size_t next = (size_t)p->w;
@@ -687,6 +657,8 @@ static void image_paint(const Op *o, int y0, int y1, uint32_t *room) {
     if (!o->image.turned) {
         // each row is made of two rows of the picture, stretched one time only
         int n = x1 - x0;
+        uint32_t little[4096], *room = n > 1024 ? malloc((size_t)n * 16) : little;
+        if (!room) out_of_memory();
         uint32_t *row[2] = {room, room + n}, *at = room + 2 * n, *more = room + 3 * n;
         int has[2] = {-1, -1}, same = 1;
         for (int i = 0; i < n; i++) {
@@ -719,6 +691,7 @@ static void image_paint(const Op *o, int y0, int y1, uint32_t *room) {
             uint32_t *to = game_at(x0, j);
             for (int i = 0; i < n; i++) color_over(&to[i], f ? color_mix(row[0][i], row[1][i], f) : row[0][i]);
         }
+        if (room != little) free(room);
         return;
     }
     double mx = left + wide / 2, my = top + high / 2;
@@ -750,4 +723,33 @@ static void image_paint(const Op *o, int y0, int y1, uint32_t *room) {
             color_over(game_at(i, j), cover < 1 ? color_mix(0, c, (uint32_t)(cover * 256)) : c);
         }
     }
+}
+// (x, y) is the top left corner before the picture is turned around its middle.
+static void game_image(Text *file, double x, double y, double scale, double turn, uint8_t flip, uint8_t smooth, int64_t columns, int64_t rows, double part, int line) {
+    game_need(line);
+    Picture *p = picture_get(file, line);
+    if (columns < 1 || rows < 1 || columns > p->w || rows > p->h) fail(line, "this picture can't be cut in %lld columns and %lld rows", (long long)columns, (long long)rows);
+    int w = p->w / (int)columns, h = p->h / (int)rows; // the part that is shown
+    double which = fmod(floor(part), (double)(columns * rows));
+    if (!(which >= 0)) which = which < 0 ? which + (double)(columns * rows) : 0;
+    int from_x = (int)((int64_t)which % columns) * w, from_y = (int)((int64_t)which / columns) * h;
+    double s = game.scale, k = game_limit(scale) * s;
+    if (!(k > 0)) return;
+    x = game_limit(x) * s, y = game_limit(y) * s;
+    double left = floor(x + .5), top = floor(y + .5), wide = floor(x + w * k + .5) - left, high = floor(y + h * k + .5) - top;
+    if (smooth) // a much smaller copy starts from a picture that is already smaller
+        for (; k <= .5 && (columns * rows == 1 ? w > 1 && h > 1 : !((from_x | from_y | w | h) & 1)); k *= 2) {
+            p = picture_half(p);
+            from_x /= 2, from_y /= 2, w = columns * rows == 1 ? p->w : w / 2, h = columns * rows == 1 ? p->h : h / 2;
+        }
+    if (wide < 1 || high < 1) return;
+    turn = fmod(game_limit(turn), 360);
+    double angle = turn * 3.141592653589793 / 180, co = cos(angle), si = sin(angle), mx = left + wide / 2, my = top + high / 2;
+    double reach_x = (fabs(co) * wide + fabs(si) * high) / 2 + 1, reach_y = (fabs(si) * wide + fabs(co) * high) / 2 + 1;
+    Op *o = turn == 0 ? op_new(IMAGE, image_paint, cut_x(left), cut_y(top), cut_x(left + wide), cut_y(top + high), (Paint){0, 255})
+                      : op_new(IMAGE, image_paint, cut_x(floor(mx - reach_x)), cut_y(floor(my - reach_y)), cut_x(ceil(mx + reach_x)), cut_y(ceil(my + reach_y)), (Paint){0, 255});
+    if (!o) return;
+    o->image.p = p, o->image.from_x = from_x, o->image.from_y = from_y, o->image.w = w, o->image.h = h;
+    o->image.left = left, o->image.top = top, o->image.wide = wide, o->image.high = high, o->image.co = co, o->image.si = si;
+    o->image.turned = turn != 0, o->image.flip = flip, o->image.smooth = smooth;
 }

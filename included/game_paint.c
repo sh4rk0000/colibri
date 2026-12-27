@@ -1,49 +1,4 @@
 // ---------------------------------------------------------------- game: triangles
-// `corners` has 9 numbers for each corner: x, y, distance, red, green, blue, opacity, u, v.
-
-static void game_triangles(ListF *l, Text *file, uint8_t light, int line) {
-    game_need(line);
-    if (l->len % (3 * CORNER)) fail(line, "a triangle is made of %d numbers, 9 for each corner, but this list has %lld", 3 * CORNER, (long long)l->len);
-    Picture *p = file->len ? picture_get(file, line) : NULL;
-    for (Picture *q = p; q && (q->w > 1 || q->h > 1);) q = picture_half(q); // for what is far away
-    double s = game.scale;
-    Op *o = NULL;
-    for (int64_t i = 0; i < l->len; i += 3 * CORNER) {
-        const double *c = l->data + i;
-        double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, sum = 0;
-        int front = 0, flat = 0, glass = light;
-        for (int k = 0; k < 3; k++, c += CORNER) {
-            x0 = fmin(x0, c[0]), x1 = fmax(x1, c[0]), y0 = fmin(y0, c[1]), y1 = fmax(y1, c[1]);
-            front += c[2] > 0, flat += c[2] == 0, glass |= c[6] < 1;
-            for (int n = 0; n < CORNER; n++) sum += fabs(c[n]);
-        }
-        // not a number, too far, out of sight, or with a corner behind the eye
-        if (!(sum < 1e9) || (front < 3 && flat < 3) || x1 * s < game.x0 || y1 * s < game.y0 || x0 * s > game.x1 || y0 * s > game.y1) continue;
-        int how = flat ? FLAT : glass ? THROUGH : SOLID;
-        if (!o || o->triangles.how != how) {
-            if (ops.corners_n > (size_t)1 << 24) draw_now();
-            if (!(o = op_new(TRIANGLES, game.x0, game.y0, game.x1, game.y1, (Paint){0, 255}))) return;
-            ops.points -= (double)(game.x1 - game.x0) * (game.y1 - game.y0);
-            o->triangles.p = p, o->triangles.how = how, o->triangles.first = ops.corners_n / CORNER;
-            if (how != FLAT && !ops.deep) ops.deep = 1;
-        }
-        if (ops.corners_n + 3 * CORNER > ops.corners_max) {
-            ops.corners_max = ops.corners_max * 2 + 9216;
-            if (!(ops.corners = realloc(ops.corners, ops.corners_max * sizeof(float)))) out_of_memory();
-        }
-        float *to = ops.corners + ops.corners_n;
-        for (c = l->data + i; c < l->data + i + 3 * CORNER; c += CORNER, to += CORNER) {
-            to[0] = (float)(c[0] * s), to[1] = (float)(c[1] * s), to[2] = flat ? 1 : (float)(1 / fmax(c[2], 1e-3));
-            for (int k = 3; k < 6; k++) to[k] = (float)(fmax(c[k], 0) / 255);
-            to[6] = (float)fmax(0, fmin(1, c[6])) * (light ? -1 : how == SOLID ? 2 : 1); // below 0: light, 2: solid
-            to[7] = (float)c[7], to[8] = (float)c[8];
-        }
-        ops.corners_n += 3 * CORNER;
-        o->triangles.n += 3;
-        ops.points += fmin(x1 - x0, game.w) * fmin(y1 - y0, game.h) * s * s / 2 + 50;
-    }
-    KEEP(l);
-}
 
 static float *far_away; // for each point, 1 / distance of what is there
 
@@ -148,33 +103,64 @@ static void triangle_paint(const Op *o, const float *a, int y0, int y1) {
     }
 }
 
+static void triangles_paint(const Op *o, int y0, int y1) {
+    for (size_t k = 0; k < o->triangles.n; k += 3) triangle_paint(o, ops.corners + (o->triangles.first + k) * CORNER, y0, y1);
+}
+// The list has 9 numbers for each corner: x, y, distance, red, green, blue, opacity, u, v.
+static void game_triangles(ListF *l, Text *file, uint8_t light, int line) {
+    game_need(line);
+    if (l->len % (3 * CORNER)) fail(line, "a triangle is made of %d numbers, 9 for each corner, but this list has %lld", 3 * CORNER, (long long)l->len);
+    Picture *p = file->len ? picture_get(file, line) : NULL;
+    for (Picture *q = p; q && (q->w > 1 || q->h > 1);) q = picture_half(q); // for what is far away
+    double s = game.scale;
+    Op *o = NULL;
+    for (int64_t i = 0; i < l->len; i += 3 * CORNER) {
+        const double *c = l->data + i;
+        double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, sum = 0;
+        int front = 0, flat = 0, glass = light;
+        for (int k = 0; k < 3; k++, c += CORNER) {
+            x0 = fmin(x0, c[0]), x1 = fmax(x1, c[0]), y0 = fmin(y0, c[1]), y1 = fmax(y1, c[1]);
+            front += c[2] > 0, flat += c[2] == 0, glass |= c[6] < 1;
+            for (int n = 0; n < CORNER; n++) sum += fabs(c[n]);
+        }
+        // not a number, too far, out of sight, or with a corner behind the eye
+        if (!(sum < 1e9) || (front < 3 && flat < 3) || x1 * s < game.x0 || y1 * s < game.y0 || x0 * s > game.x1 || y0 * s > game.y1) continue;
+        int how = flat ? FLAT : glass ? THROUGH : SOLID;
+        if (!o || o->triangles.how != how) {
+            if (ops.corners_n > (size_t)1 << 24) draw_now();
+            if (!(o = op_new(TRIANGLES, triangles_paint, game.x0, game.y0, game.x1, game.y1, (Paint){0, 255}))) return;
+            ops.points -= (double)(game.x1 - game.x0) * (game.y1 - game.y0);
+            o->triangles.p = p, o->triangles.how = how, o->triangles.first = ops.corners_n / CORNER;
+            if (how != FLAT && !ops.deep) ops.deep = 1;
+        }
+        if (ops.corners_n + 3 * CORNER > ops.corners_max) {
+            ops.corners_max = ops.corners_max * 2 + 9216;
+            if (!(ops.corners = realloc(ops.corners, ops.corners_max * sizeof(float)))) out_of_memory();
+        }
+        float *to = ops.corners + ops.corners_n;
+        for (c = l->data + i; c < l->data + i + 3 * CORNER; c += CORNER, to += CORNER) {
+            to[0] = (float)(c[0] * s), to[1] = (float)(c[1] * s), to[2] = flat ? 1 : (float)(1 / fmax(c[2], 1e-3));
+            for (int k = 3; k < 6; k++) to[k] = (float)(fmax(c[k], 0) / 255);
+            to[6] = (float)fmax(0, fmin(1, c[6])) * (light ? -1 : how == SOLID ? 2 : 1); // below 0: light, 2: solid
+            to[7] = (float)c[7], to[8] = (float)c[8];
+        }
+        ops.corners_n += 3 * CORNER;
+        o->triangles.n += 3;
+        ops.points += fmin(x1 - x0, game.w) * fmin(y1 - y0, game.h) * s * s / 2 + 50;
+    }
+    KEEP(l);
+}
+
 // ---------------------------------------------------------------- game: painting the list
 
 static size_t bands;
 static void band_paint(size_t band) {
     int y0 = (int)((size_t)game.ph * band / bands), y1 = (int)((size_t)game.ph * (band + 1) / bands);
-    uint32_t *room = NULL;
     if (ops.deep == 1) memset(far_away + (size_t)y0 * (size_t)game.pw, 0, (size_t)(y1 - y0) * (size_t)game.pw * sizeof(float));
     for (const Op *o = ops.list, *end = o + ops.n; o < end; o++) {
         int a = o->y0 > y0 ? o->y0 : y0, b = o->y1 < y1 ? o->y1 : y1;
-        if (a >= b) continue;
-        switch (o->kind) {
-        case CLEAR: fill(game.px, a * game.pw, b * game.pw, o->rgb, 255); break;
-        case PIXELS: pixels_paint(o, a, b); break;
-        case BOX: rect_paint(o, a, b); break;
-        case CIRCLE: circle_paint(o, a, b); break;
-        case LINE: line_paint(o, a, b); break;
-        case LETTER: letter_paint(o, a, b); break;
-        case IMAGE:
-            if (!room && !(room = malloc((size_t)game.pw * 16))) out_of_memory();
-            image_paint(o, a, b, room);
-            break;
-        case TRIANGLES:
-            for (size_t k = 0; k < o->triangles.n; k += 3) triangle_paint(o, ops.corners + (o->triangles.first + k) * CORNER, a, b);
-            break;
-        }
+        if (a < b) o->paint(o, a, b);
     }
-    free(room);
 }
 static void draw_now(void) {
     if (!ops.n) return;

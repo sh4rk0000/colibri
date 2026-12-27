@@ -15,7 +15,7 @@ header{display:flex;align-items:center;gap:12px;padding:10px 20px}
 header img{width:44px;height:44px}
 h1{margin:0;font-size:21px;letter-spacing:-.01em}
 nav{margin-left:auto;display:flex;gap:18px}
-header select{height:32px;font-size:14px}
+header select{flex:none;height:32px;font-size:14px}
 a{color:var(--brand);text-underline-offset:3px}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;padding:0 20px 20px}
 section{display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -49,6 +49,7 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
   #name{position:absolute;opacity:0;pointer-events:none}
   .bar{padding-left:10px}select{flex:1;min-width:0;max-width:none}
 }
+@media (max-width:480px){nav{visibility:hidden;width:0}} /* a phone needs the room */
 @media (prefers-reduced-motion:reduce){#run:active{transform:none}}
 </style>
 <header>

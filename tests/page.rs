@@ -109,6 +109,39 @@ print(file_exists(\"best.txt\"), list_files(\"levels\"), list_files(\"extra\"))\
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A project of somebody else can have links to private files, and a page is for everybody.
+#[cfg(unix)]
+#[test]
+fn links_are_not_in_the_page() {
+    let dir = folder("links");
+    let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, dir.join(name)).unwrap();
+    std::fs::create_dir_all(dir.join("game/levels")).unwrap();
+    std::fs::write(dir.join("private.txt"), "my key").unwrap();
+    std::fs::write(dir.join("game/levels/1.txt"), "first").unwrap();
+    std::fs::write(dir.join("game/game.coli"), "print(read_file(\"best.txt\"), read_file(\"near.txt\"), list_files(\"levels/\"))\n").unwrap();
+    link("../private.txt", "game/best.txt");
+    link("levels/1.txt", "game/near.txt");
+    link("../../private.txt", "game/levels/2.txt");
+    link("..", "game/levels/up");
+    if let Some((fine, said)) = build(&[dir.join("game/game.coli").to_str().unwrap()], "") {
+        assert!(fine && said.contains(" with levels/1.txt, near.txt\nnot inside, because these are links to other places: best.txt, levels/2.txt, levels/up\n"), "{said}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_folder_can_take_the_place_of_a_file() {
+    let dir = folder("place");
+    let program = "write_file(\"a\", 1)\ndelete_file(\"a\")\nmake_folder(\"a\")\nwrite_file(\"a/b\", 2)\nprint(list_files(\".\"), list_files(\"a\"))\n";
+    std::fs::write(dir.join("a.coli"), program).unwrap();
+    if build(&[dir.join("a.coli").to_str().unwrap()], "").is_some_and(|b| b.0) {
+        if let Some(e) = engine() {
+            assert_eq!(play(e, &dir.join("a.html"), "3", &[]).trim(), "[\"a\"] [\"b\"]");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn what_a_page_cannot_do_is_explained() {
     let dir = folder("no");

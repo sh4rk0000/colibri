@@ -43,7 +43,7 @@ const NOT_MESSAGES: &[&str] = &[
     "Cache-Control: no-storer", "Referrer-Policy: no-referrerr", "X-Content-Type-Options: nosniffr", "Connection: closer",
     "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'r",
     "text/html; charset=utf-8", "text/css; charset=utf-8", "text/javascript; charset=utf-8", "text/plain; charset=utf-8",
-    "Blockibri: \u{1}", "coli blocks game.coli",
+    "Blockibri: \u{1}", "coli blocks game.coli", "open location \"\u{1}\"",
 ];
 
 fn root() -> &'static Path {

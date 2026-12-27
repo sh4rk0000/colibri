@@ -183,7 +183,6 @@ async function machine(code, files, host) {
         path_open(_, __, at, n, how, rights, ___, flags, result) {
             const name = path(at, n);
             let thing = things.get(name);
-            if (!n || (n === 1 && text(at, n) === ".")) console.log("OPEN", JSON.stringify(text(at,n)), how);
             if (thing && how & 4) return EXISTS;
             if (thing && how & 2 && !thing.folder) return NOT_A_FOLDER;
             if (thing && thing.folder && rights & 64n) return IS_FOLDER; // to write in it
@@ -274,7 +273,7 @@ async function machine(code, files, host) {
             if (host.save)
                 for (const name of changed) {
                     const thing = things.get(name);
-                    host.save(name, thing && thing.data.subarray(0, thing.size));
+                    host.save(name, thing && !thing.folder && thing.data.subarray(0, thing.size)); // a folder can take the place of a file
                 }
             changed.clear();
             return goes;

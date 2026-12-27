@@ -69,6 +69,7 @@ export class Projects {
       await this.show(t("untitled").replace(/ /g, "_"), "");
       return !kept("blockibri tour");
     }
+    addEventListener("hashchange", () => { if (location.hash.startsWith("#p=")) location.reload(); }); // a link opened over this page
     if (shared) {
       history.replaceState(null, "", location.pathname);
       try {

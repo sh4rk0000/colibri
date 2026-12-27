@@ -765,6 +765,8 @@ made {file} ({size} KB) with {names}
     {file} est prêt ({size} Ko) avec {names}
 not inside, because the program writes it: {names} (--with puts it in)
     pas dedans, parce que le programme l'écrit : {names} (--with l'y met)
+not inside, because these are links to other places: {names}
+    pas dedans, parce que ce sont des liens vers d'autres endroits : {names}
 coli build --web game.coli  make a web page that plays it
     coli build --web game.coli  créer une page web qui y joue
 coli build --web --with levels        also put this file or folder in the page

@@ -665,6 +665,10 @@ line 5: this list changed while it was being sorted
 ---
 ligne 5 : cette liste a changé pendant qu'on la triait
 ===
+line 5: this list changed while it was being sorted
+---
+ligne 5 : cette liste a changé pendant qu'on la triait
+===
 line 2: `quit` takes 0 values, but you gave 1
 ---
 ligne 2 : `quit` attend 0 valeur, mais tu en as donné 1

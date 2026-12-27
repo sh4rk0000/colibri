@@ -30,6 +30,8 @@ pub struct Files {
     pub inside: Vec<(String, PathBuf)>,
     /// What the program writes itself is left out: it belongs to the one who made it.
     pub left_out: Vec<String>,
+    /// Links: what is behind is perhaps private, and the page is for everybody.
+    pub links: Vec<String>,
 }
 pub fn files(c: &Checker, main: &Path, with: &[String]) -> Files {
     let dir = main.parent().unwrap_or(Path::new(""));
@@ -55,14 +57,18 @@ pub fn files(c: &Checker, main: &Path, with: &[String]) -> Files {
         t.fields.iter().for_each(|x| walk_expr(&x.2, &mut look));
         t.methods.iter().for_each(|f| walk(&f.body, &mut look));
     }
-    let mut all = Files { inside: vec![], left_out: vec![] };
+    let mut all = Files { inside: vec![], left_out: vec![], links: vec![] };
+    let here = Path::new(".").join(dir).canonicalize();
     for name in names {
         let plain = !name.contains(['\\', ':', '\0', '\n']) && name.split('/').all(|p| p == "." || !p.starts_with('.')) && !name.starts_with('/');
         let path = dir.join(&name);
         if !plain || name.is_empty() {
             continue;
         }
-        if path.is_file() {
+        let outside = || !matches!((&here, path.canonicalize()), (Ok(h), Ok(p)) if p.starts_with(h));
+        if (path.is_file() || name.ends_with('/') && path.is_dir()) && outside() {
+            all.links.push(name);
+        } else if path.is_file() {
             let made = std::fs::read(&path).is_ok_and(|b| b.starts_with(b"colibri store "));
             if made || written.contains(&name) {
                 all.left_out.push(name);
@@ -86,6 +92,9 @@ pub fn files(c: &Checker, main: &Path, with: &[String]) -> Files {
     all.inside.sort();
     all.inside.dedup();
     all.left_out.retain(|n| !all.inside.iter().any(|i| i.0 == *n));
+    all.links.retain(|n| !all.inside.iter().any(|i| i.0 == *n));
+    all.links.sort();
+    all.links.dedup();
     all
 }
 fn put(all: &mut Files, name: &str, path: PathBuf) {
@@ -95,8 +104,14 @@ fn put(all: &mut Files, name: &str, path: PathBuf) {
     }
     for f in std::fs::read_dir(&path).into_iter().flatten().flatten() {
         let inside = f.file_name().to_string_lossy().into_owned();
-        if !inside.starts_with('.') {
-            put(all, &format!("{name}/{inside}"), f.path());
+        if inside.starts_with('.') {
+            continue;
+        }
+        let inside = format!("{name}/{inside}");
+        if f.path().is_symlink() {
+            all.links.push(inside);
+        } else {
+            put(all, &inside, f.path());
         }
     }
 }

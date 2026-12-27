@@ -354,11 +354,16 @@ static void game_rect(double x, double y, double w, double h, Text *paint, doubl
     int x0 = cut_x(left), x1 = cut_x(right), y0 = cut_y(top), y1 = cut_y(bottom);
     for (int j = y0; j < y1; j++) {
         double dy = r - fmin(j + .5 - top, bottom - j - .5); // more than 0: this row has two round corners
-        for (int i = x0; i < x1; i++) {
-            double dx = dy > 0 ? r - fmin(i + .5 - left, right - i - .5) : 0;
-            double k = dy > 0 && dx > 0 ? r - sqrt(dx * dx + dy * dy) + .5 : 1;
-            if (k > 0) game_blend(game_at(i, j), c.rgb, k >= 1 ? c.a : (int)(k * c.a));
-        }
+        uint32_t *row = game_at(0, j);
+        if (dy <= 0 && c.a == 255)
+            for (int i = x0; i < x1; i++) row[i] = c.rgb;
+        else if (dy <= 0)
+            for (int i = x0; i < x1; i++) game_blend(&row[i], c.rgb, c.a);
+        else
+            for (int i = x0; i < x1; i++) {
+                double dx = r - fmin(i + .5 - left, right - i - .5), k = dx > 0 ? r - sqrt(dx * dx + dy * dy) + .5 : 1;
+                if (k > 0) game_blend(&row[i], c.rgb, k >= 1 ? c.a : (int)(k * c.a));
+            }
     }
 }
 static void game_circle(double x, double y, double r, Text *paint, int line) {
@@ -502,7 +507,7 @@ static const struct {
     char sign[4];
     const char *draw;
 } game_signs[] = {
-    {"°", "@00 40 44 04"}, {"·", "07 07 08 08"}, {"•", "=16 36 38 18 16 ~27 27"}, {"×", "15 6a 1a 65"}, {"÷", "07 77 43 43 4b 4b"}, {"±", "06 66 33 39 0c 6c"},
+    {"°", "@00 40 44 04"}, {"·", "07 07 08 08"}, {"•", "@15 55 59 19 =27 47 =36 38"}, {"×", "15 6a 1a 65"}, {"÷", "07 77 43 43 4b 4b"}, {"±", "06 66 33 39 0c 6c"},
     {"«", "=34 07 3a =74 47 7a"}, {"»", "=04 37 0a =44 77 4a"}, {"¡", "04 04 07 0g"}, {"¿", "=54 54 ~57 5a 3a 0b 0g 6g 8e"}, {"’", "~30 32 04"}, {"‘", "~00 02 34"},
     {"“", "~00 02 34 ~50 52 84"}, {"”", "~30 32 04 ~80 82 54"}, {"–", "07 77"}, {"—", "07 c7"}, {"…", "0c 0c 5c 5c ac ac"}, {"€", "~a2 80 20 26 2c 8c aa =04 64 =08 58"},
     {"£", "~82 70 20 25 2c =0c 8c =07 57"}, {"œ", "@04 74 7c 0c =78 e8 ~e8 e4 74 78 7c dc ea"}, {"Œ", "~70 00 06 0c 7c =f0 70 7c fc =76 d6"}, {"æ", "@04 64 6c 0c =64 6c =68 d8 ~d8 d4 64 68 6c cc da"},

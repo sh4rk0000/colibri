@@ -8,7 +8,9 @@ use std::process::{Command, Stdio};
 
 fn coli(args: &[&str], cflags: Option<&str>) -> (String, String, Option<i32>) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
-    c.args(args).env("COLIBRI_NO_WINDOW", "3").current_dir(env!("CARGO_MANIFEST_DIR"));
+    // 3 images without a window, or what the user does in it (see game_play in included/game.c)
+    let keys = std::fs::read_to_string(Path::new(args[1]).with_extension("keys")).unwrap_or("3".into());
+    c.args(args).env("COLIBRI_NO_WINDOW", keys).current_dir(env!("CARGO_MANIFEST_DIR"));
     if let Some(f) = cflags {
         c.env("COLIBRI_CFLAGS", f);
     }

@@ -1,0 +1,65 @@
+import ui
+# what the user does is in module_ui.keys
+try
+    ui.label("too soon")
+catch e
+    print(e)
+ui.open("Test", 300, 260)
+a = "same"
+b = "same"
+on = false
+size = 0.5
+fruit = "Fig"
+city = 2
+n = 0
+before = ""
+a = ""
+while ui.running()
+    n += 1
+    if n == 38
+        ui.look("dark")
+    ui.columns("1 1")
+    a = ui.field(a, "Name")
+    if n > 10                           # what appears above doesn't move the focus elsewhere
+        b = ui.field(b)
+    ui.columns(1)
+    if ui.button("Ok", main = true)
+        print(n, "ok")
+    on = ui.check("Check", on)
+    size = ui.slider(size, 0, 1, 0.1)
+    fruit = ui.list(["Fig", "Pear", "Apple", "Kiwi"], fruit, 2)
+    city = ui.menu([1, 2, 3], city)
+    if ui.button("Go")
+        print(n, "go")
+    ui.sides(3)
+    ui.title("One")
+    ui.next_side()
+    ui.label("Two {n} " + "with a long text " * 5, size = 12, align = "right")
+    ui.next_side()
+    ui.image("tests/ok/parts/photo.jpg", 30)
+    ui.next_side()
+    ui.line()
+    ui.space(20)
+    count = ui.slider(3)
+    now = "{a}|{b} {on} {size} {fruit} {city} {count + 1}"
+    if now != before
+        print(n, now)
+    before = now
+for bad in ["0", "1 -1", ""]
+    try
+        ui.columns(bad)
+    catch e
+        print(e)
+try
+    ui.look("red")
+catch e
+    print(e)
+try
+    ui.slider(1, 5, 5)
+catch e
+    print(e)
+nobody = ""
+nobody = ui.list([], nobody)
+nobody = ui.menu([], nobody)
+ui.close()
+print("[{nobody}]")

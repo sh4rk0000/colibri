@@ -1140,11 +1140,16 @@ static void sort_I(int64_t *a, int64_t n) {
     free(tmp);
 }
 // Decimals: their bits sort like whole numbers once the negative ones are flipped.
+INLINE int64_t f_order(double d) {
+    if (d != d) return INT64_MAX; // not a number has a sign that depends on the processor: always last
+    int64_t k;
+    memcpy(&k, &d, 8);
+    return k ^ (int64_t)((uint64_t)(k >> 63) >> 1);
+}
 static void sort_F(double *a, int64_t n) {
     int64_t *b = malloc((size_t)(n + 1) * sizeof *b);
     if (!b) out_of_memory();
-    memcpy(b, a, (size_t)n * sizeof *a);
-    for (int64_t i = 0; i < n; i++) b[i] ^= (int64_t)((uint64_t)(b[i] >> 63) >> 1);
+    for (int64_t i = 0; i < n; i++) b[i] = f_order(a[i]);
     sort_I(b, n);
     for (int64_t i = 0; i < n; i++) b[i] ^= (int64_t)((uint64_t)(b[i] >> 63) >> 1);
     memcpy(a, b, (size_t)n * sizeof *a);
@@ -1227,11 +1232,8 @@ static void sort_by(ListP *l, size_t off, int kind) {
     for (int64_t i = 0; i < n; i++) {
         char *p = l->data[i];
         int64_t k = 0;
-        if (kind == K_DEC) { // like sort_F, but -0 and 0 are equal
-            double d = *(double *)(p + off) + 0.0;
-            memcpy(&k, &d, 8);
-            k ^= (int64_t)((uint64_t)(k >> 63) >> 1);
-        } else memcpy(&k, p + off, kind == K_BOOL ? 1 : 8);
+        if (kind == K_DEC) k = f_order(*(double *)(p + off) + 0.0); // -0 and 0 are equal
+        else memcpy(&k, p + off, kind == K_BOOL ? 1 : 8);
         s[i] = (SortItem){(uint64_t)k ^ (1ull << 63), p};
     }
     sort_items(s, n);

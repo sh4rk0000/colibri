@@ -1,0 +1,171 @@
+# lists, places and numbers that change by another door while a loop uses them
+thing Box
+    l = [1, 2, 3]
+    g = [[1, 2, 3], [4]]
+    y = 0
+    func cut()
+        l.pop()
+    func down()
+        y = 1
+    func own()
+        t = 0
+        for i in 0 to 2
+            t += l[i]
+            cut()
+        return t
+    func row()
+        t = 0
+        for i in 0 to 2
+            t += g[y][i]
+            if i == 1
+                down()
+        return t
+thing Room
+    box = Box()
+
+l = [1, 2, 3, 4]
+g = [[1, 2, 3], [4]]
+y = 0
+b = Box()
+func short()
+    global l
+    l = [7]
+    return 0
+func down()
+    global y
+    y = 1
+func swap(g)
+    g[0], g[1] = g[1], g[0]
+func other()
+    global b
+    b = Box(l = [5])
+
+func replaced()
+    t = 0
+    for i in 0 to 3
+        t += l[i] + short()
+    return t
+func two_names(a)
+    b = a
+    t = 0
+    for i in 0 to 3
+        t += a[i]
+        b.pop()
+    return t
+func place()
+    t = 0
+    for i in 0 to 2
+        t += g[y][i]
+        if i == 1
+            down()
+    return t
+func rows(g, how)
+    t = 0
+    for i in 0 to 2
+        t += g[0][i]
+        if i == 1
+            if how == 0
+                swap(g)
+            else if how == 1
+                g[0], g[1] = g[1], g[0]
+            else
+                g.reverse()
+    return t
+func things(how)
+    t = 0
+    c = b
+    for i in 0 to 2
+        t += b.l[i]
+        if i == 1
+            if how == 0
+                other()
+            else
+                c.l = [5]
+    return t
+func inside(r)
+    t = 0
+    for i in 0 to 2
+        t += r.box.l[i]
+        if i == 0
+            r.box = Box(l = [5])
+    return t
+
+try
+    print(replaced())
+catch e
+    print(e)
+try
+    print(two_names([1, 2, 3, 4]))
+catch e
+    print(e)
+try
+    print(place())
+catch e
+    print(e)
+for how in 0 to 2
+    try
+        print(rows([[1, 2, 3], [4]], how))
+    catch e
+        print(e)
+for how in 0 to 1
+    b = Box()
+    try
+        print(things(how))
+    catch e
+        print(e)
+try
+    print(inside(Room()))
+catch e
+    print(e)
+try
+    print(Box().own())
+catch e
+    print(e)
+try
+    print(Box().row())
+catch e
+    print(e)
+
+# a main variable in a fast loop, then an error
+s = 0
+func add(n)
+    global s
+    for i in 1 to n
+        s += i
+        if s > 20
+            fail("much")
+func again()
+    try
+        add(3)
+        add(10)
+    catch
+        print("inside {s}")
+        add(1)
+try
+    again()
+catch e
+    print(e, s)
+
+# numbers that start exactly as far from the limit as the loops go
+func steps(x, a)
+    for i in 1 to 10
+        for j in 1 to a
+            x += 1
+    return x
+print(steps(9223372036854775707, 10))
+try
+    print(steps(9223372036854775707, 11))
+catch e
+    print(e)
+
+# a decimal that is not a number is always last
+big = 10.0 ** 308 * 10.0 ** 308
+thing Item
+    d = 0.0
+    n = 0
+items = [Item(1.0, 1), Item(big - big, 2), Item(-1.0, 3), Item(big, 4), Item(-big, 5), Item(0.5, 6)]
+items.sort_by("d")
+print([i.n for i in items])
+d = [1.0, big - big, -big, 0.5]
+d.sort()
+print(d)

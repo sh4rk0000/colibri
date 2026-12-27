@@ -183,6 +183,11 @@ fn compare(a: &V, b: &V) -> std::cmp::Ordering {
         _ => dec(a).partial_cmp(&dec(b)).unwrap_or(std::cmp::Ordering::Equal),
     }
 }
+/// To sort: a decimal that is not a number is always last.
+fn order(a: &V, b: &V) -> std::cmp::Ordering {
+    let bad = |v: &V| dec(v).is_nan();
+    bad(a).cmp(&bad(b)).then_with(|| compare(a, b))
+}
 fn dec(v: &V) -> f64 {
     match v {
         V::I(i) => *i as f64,
@@ -1494,7 +1499,7 @@ impl<'a, W: World> Run<'a, W> {
                     None => return bad(line, "this list is empty, there is nothing to pop"),
                 },
                 "sort" => {
-                    l.v.borrow_mut().sort_by(compare);
+                    l.v.borrow_mut().sort_by(order);
                     return Ok(None);
                 }
                 "sort_by" => {
@@ -1503,7 +1508,7 @@ impl<'a, W: World> Run<'a, W> {
                         if let Some(V::O(o)) = l.first() {
                             let i = self.c.things[o.thing].fields.iter().position(|y| y.0 == *f).unwrap();
                             let key = |v: &V| if let V::O(o) = v { o.f.borrow()[i].clone() } else { unreachable!() };
-                            l.sort_by(|a, b| compare(&key(a), &key(b)));
+                            l.sort_by(|a, b| order(&key(a), &key(b)));
                         }
                     }
                     return Ok(None);

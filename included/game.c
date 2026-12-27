@@ -17,7 +17,7 @@ typedef struct {
     double stick[4];    // x, y, x2, y2: from -1 to 1, down is 1
 } Pad;
 typedef struct { // a letter, or the name of a key that edits a text, like "shift left"
-    char t[20];
+    char t[24];
     uint8_t name;
 } Typed;
 
@@ -159,8 +159,20 @@ static void game_resize(void) {
     game.x0 = game.y0 = 0;
 }
 
-// Without a window. COLIBRI_NO_WINDOW is a number of images, then what the user does, one thing on
-// each line: "3 click 100 50" is a click during the image 3.
+// Without a window: COLIBRI_NO_WINDOW is a number of images, or a file with this number, then what
+// the user does, one thing on each line: "3 click 100 50" is a click during the image 3.
+static void play_open(const char *how, int line) {
+    static char text[1 << 14];
+    if (how[0] < '0' || how[0] > '9') {
+        FILE *f = fopen(how, "rb");
+        if (!f) fail(line, "COLIBRI_NO_WINDOW is a number of images, or a file: \"%.200s\" can't be read", how);
+        text[fread(text, 1, sizeof text - 1, f)] = 0;
+        fclose(f);
+        how = game.play = text;
+    }
+    game.hidden = 1;
+    game.images = atoi(how);
+}
 static void game_play(void) {
     for (const char *s = game.play; s && (s = strchr(s, '\n'));) {
         int at = 0, used = 0, n = (int)strcspn(++s, "\r\n");
@@ -219,9 +231,7 @@ static void game_open(Text *title, int64_t w, int64_t h, uint8_t follow, int lin
     game.scale = game.base = 1;
     const char *hidden = getenv("COLIBRI_NO_WINDOW");
     if (hidden) {
-        game.hidden = 1;
-        game.images = atoi(hidden);
-        game.play = hidden;
+        play_open(hidden, line);
         game_event_size(game.w, game.h);
     } else sys_open(t, line);
     game_resize();

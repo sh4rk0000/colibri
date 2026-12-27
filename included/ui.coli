@@ -324,19 +324,23 @@ func ring(x, y, width, high)
 func middle(top, high, size)
     return top + high / 2 - size * 8 / 17
 
+# How many letters of a text fit in this width.
+func fitting(t, width, size)
+    low = 0
+    high = len(t)
+    while low < high
+        half = (low + high + 1) // 2
+        if game.text_width(first(t, half), size) <= width
+            low = half
+        else
+            high = half - 1
+    return low
+
 # Cuts what is too long for a place.
 func cut(t, width, size)
     if game.text_width(t, size) <= width
         return t
-    low = 0
-    high = len(t)
-    while low < high                         # how many letters fit
-        half = (low + high + 1) // 2
-        if game.text_width(first(t, half) + "…", size) <= width
-            low = half
-        else
-            high = half - 1
-    return first(t, low) + "…"
+    return first(t, fitting(t, width - game.text_width(" …", size), size)) + "…"
 
 func first(t, n)
     return t[0 to n - 1] if n > 0 else ""
@@ -357,6 +361,10 @@ func wrap(t, width, size)
             if now != "" and game.text_width(more, size) > width
                 lines.add(now)
                 more = word
+            while game.text_width(more, size) > width    # a word longer than the line
+                n = max(fitting(more, width, size), 1)
+                lines.add(first(more, n))
+                more = after(more, n)
             now = more
         lines.add(now)
     return lines

@@ -20,6 +20,7 @@ open the window first: ui.open("My program")
 46 x|am false 0.9 Apple 3 4
 50 x|am false 0 Apple 3 4
 51 x|am false 1 Apple 3 4
+53 x|am false 1 Pear 3 4
 columns are a number, like 3, or the width of each one, like "2 1 1"
 columns are a number, like 3, or the width of each one, like "2 1 1"
 columns are a number, like 3, or the width of each one, like "2 1 1"

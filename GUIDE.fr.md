@@ -377,17 +377,70 @@ while game.running()                    # 60 fois par seconde, jusqu'à la ferme
 | | |
 |---|---|
 | `clear(color)` | tout peindre |
-| `rect(x, y, width, height, color)` `circle(x, y, radius, color)` | formes |
+| `rect(x, y, width, height, color, round = 8)` `circle(x, y, radius, color)` | formes |
 | `line(x1, y1, x2, y2, color, thick)` | une ligne |
 | `text(t, x, y, color, size)` `text_width(t, size)` | du texte |
-| `image("cat.png", x, y, scale)` `image_width(file)` `image_height(file)` | une image PNG |
+| `image("cat.png", x, y, scale)` `image_width(file)` `image_height(file)` | une image PNG ou JPEG |
 | `key("left")` `pressed("space")` | la touche est enfoncée, elle vient de l'être |
-| `mouse_x()` `mouse_y()` `mouse_down()` `clicked()` | la souris |
-| `sound("jump.wav")` `beep(440, 0.1)` | sons |
+| `typed()` | les lettres tapées depuis la dernière image, avec n'importe quel clavier |
+| `mouse_x()` `mouse_y()` `mouse_down()` `clicked()` `wheel()` | la souris ; aussi `clicked("right")` |
+| `pad("a")` `pad_pressed("a")` `stick("x")` `has_pad()` | une manette |
+| `sound("jump.wav")` `beep(440, 0.1)` | sons, plusieurs en même temps s'il le faut |
+| `music("song.wav", volume = 0.5)` `stop_music()` | un son qui recommence à la fin |
+| `full_screen()` `full_screen(false)` | le dessin grandit avec l'écran |
+| `open(title, 800, 600, resize = true)` `width()` `height()` | une fenêtre que l'on peut agrandir |
 | `touch(x1, y1, w1, h1, x2, y2, w2, h2)` | deux rectangles se touchent ? |
 | `pixel(x, y)` `close()` | la couleur d'un point, fermer la fenêtre |
 
 (0, 0) est le coin en haut à gauche. Une couleur est un nom, ou `"#ff8800"`, ou `"#ff880080"` pour voir à travers. Regarde [`examples/flappy.coli`](examples/flappy.coli) pour un jeu entier.
+
+**Les images** peuvent être tournées (en degrés), retournées, ou découpées. Pour une animation, mets les dessins côte à côte dans un seul fichier, dis combien il y en a, et choisis-en un avec `part`. Après le dernier, on revient au premier :
+
+```python
+game.image("cat.png", x, y, scale = 2, turn = 45)
+game.image("walk.png", x, y, columns = 6, part = time() * 10, flip = true)   # 10 dessins par seconde
+game.image("hero.png", x, y, scale = 4, smooth = false)                      # de gros carrés nets, pour le pixel art
+```
+
+Un fichier avec plusieurs lignes de dessins a aussi `rows` : `columns = 6, rows = 4, part = 13`.
+
+**Les manettes** ont les boutons `a b x y l r l2 r2 l3 r3 select start` et `left right up down` (la croix, ou le stick gauche). `stick("x")` et `stick("y")` vont de -1 à 1, et `x2` et `y2` sont pour le stick droit. Pour un deuxième joueur : `game.pad("a", 2)`. On peut les brancher pendant le jeu.
+
+## Boutons et champs : `ui`
+
+```python coli
+import ui
+
+ui.open("Hello", 320, 330)
+name = ""
+size = 20
+loud = false
+while ui.running()                      # jusqu'à la fermeture
+    ui.label("Your name")
+    name = ui.field(name)
+    size = ui.slider(size, 10, 40)
+    loud = ui.check("Louder", loud)
+    if ui.button("Say hello", main = true)
+        print("Hello {name}" + "!" * (3 if loud else 1))
+    ui.label("Hello {name}", size = size)
+```
+
+Tout est redessiné chaque fois qu'il se passe quelque chose, une chose sous l'autre. Il n'y a pas de place à calculer, et rien à relier : un bouton dit s'il a été cliqué, un champ rend son texte.
+
+| | |
+|---|---|
+| `title(t)` `label(t, size, color, align)` | un texte, sur plusieurs lignes s'il est long |
+| `button(t)` `button(t, main = true)` | vrai quand on a cliqué ; `main` est en couleur, et Entrée dans un champ clique aussi dessus |
+| `field(text, "hint")` `field(text, secret = true)` | un texte à changer |
+| `check(t, on)` | une case à cocher |
+| `slider(value, low, high, step)` | un nombre à déplacer |
+| `list(items, chosen)` `menu(items, chosen)` | choisir, dans une liste ou dans un menu qui s'ouvre |
+| `image("cat.jpg", height)` `line()` `space(20)` | une image, un trait, de la place |
+| `columns(4)` `columns("2 1")` `columns(1)` | la suite va côte à côte, avec ces largeurs ; retour à la normale |
+| `sides("1 2")` `next_side()` | deux piles côte à côte : passer à la suivante, et après la dernière, en dessous |
+| `look("dark")` | sombre ou `"light"` (clair) |
+
+Tab, Entrée, Espace et les flèches marchent partout, et une page trop longue défile. La fenêtre se repose quand il ne se passe rien. Pour une horloge ou quelque chose qui bouge, `ui.running(0.02)` revient au moins toutes les 0,02 secondes. Regarde [`examples/calculator.coli`](examples/calculator.coli).
 
 ## Toutes les fonctions prêtes à l'emploi
 

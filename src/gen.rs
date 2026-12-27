@@ -2187,7 +2187,8 @@ impl Still<'_> {
             (Kind::SelfRef, Kind::SelfRef) => true,
             (Kind::Field(o, x), Kind::Field(p, y)) => x == y && self.same(o, p),
             (Kind::Index(l, x), Kind::Index(m, y)) => {
-                let place = |e: &Expr| around(e).map(|(x, add)| (x.and_then(|x| self.vars.get(&x)), add));
+                // `pi` has a name, but it is not a variable
+                let place = |e: &Expr| around(e).map(|(x, add)| (x.map(|x| self.vars.get(&x)), add));
                 self.same(l, m) && place(x).is_some() && place(x) == place(y)
             }
             _ => false,

@@ -413,3 +413,12 @@ line 3: a `parallel` can't change something that was made outside of it
 print(parallel [10 / (i - 2) for i in 1 to 3])
 ---
 line 1: can't divide by zero
+===
+rows = [[1, 2], [3, 4], [5, 6], [7, 8]]
+t = 0
+for i in 0 to 1
+    t += rows[0][i]
+    t += rows[pi][i]
+print(t)
+---
+line 5: a whole number is needed here, but this is 3.14159265358979 (you can use round)

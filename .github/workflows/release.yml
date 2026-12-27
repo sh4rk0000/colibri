@@ -4,7 +4,7 @@ on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   pack:
@@ -36,6 +36,8 @@ jobs:
 
   publish:
     needs: pack
+    permissions:
+      contents: write # to make the release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

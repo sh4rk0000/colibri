@@ -1430,17 +1430,16 @@ impl<'a, W: World> Run<'a, W> {
                 Ok(Some(text(s)))
             }
             "_web_run" => {
-                let (address, method, headers, data) = (t(&v[0]), t(&v[1]), t(&v[2]), t(&v[3]));
+                let (address, method, headers, data, file) = (t(&v[0]), t(&v[1]), t(&v[2]), t(&v[3]), t(&v[4]));
                 if !address.starts_with("http://") && !address.starts_with("https://") {
                     return Some(bad(line, format!("\"{}\" is not the address of a page (it must start with https://)", cut(&address, 200))));
                 }
                 self.flush();
-                let file = data.strip_prefix('\0');
-                match self.world.web(&address, &method, &headers, if file.is_some() { "" } else { &data }) {
+                match self.world.web(&address, &method, &headers, &data) {
                     Err(e) => bad(line, e),
                     Ok(t) => {
-                        if let Some(f) = file {
-                            self.files.insert(f.to_string(), t);
+                        if !file.is_empty() {
+                            self.files.insert(file.to_string(), t);
                             return Some(Ok(Some(text(""))));
                         }
                         Ok(Some(text(t)))

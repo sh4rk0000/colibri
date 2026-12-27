@@ -99,3 +99,43 @@ fn two_programs() {
     assert_eq!(other(), "1\n");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The sums of the lines are right, but what is in them can't be read.
+#[test]
+fn a_file_made_to_do_harm() {
+    let dir = folder("harm");
+    let line = |t: &str| {
+        let mut c = !0u32;
+        for b in t.bytes() {
+            c ^= b as u32;
+            (0..8).for_each(|_| c = if c & 1 == 1 { 0xEDB88320 ^ (c >> 1) } else { c >> 1 });
+        }
+        format!("{:08x} {t}\n", !c)
+    };
+    let program_text = r#"
+import store
+for turn in 1 to 2
+    try
+        db = store.open(args()[0])
+        db.close()
+        print("opened")
+    catch e
+        print(e.split(":")[0].split("is ")[-1])
+print(store.repair(args()[0]))
+db = store.open(args()[0])
+print(db.names(), db.get("good", 0))
+"#;
+    for bad in [r#"= "a\q" 1"#, r#"= "a\u12" 1"#, r#"= "a\ud800\u12" 1"#, r#"= "a"#, r#"= "a""#, r#"= "a" ["#, r#"= "a" [1"#, r#"+ "a""#, r#"? "a" 1"#, "=", r#"= "a\"#] {
+        let all = ["colibri store 1\n", &line(r#"= "good" 5"#), &line(bad), &line(r#"= "last" 6"#)].concat();
+        for end in [all.clone(), all.replace(&line(r#"= "last" 6"#), "").trim_end().to_string()] {
+            std::fs::write(dir.join("data.db"), &end).unwrap();
+            let o = program(&dir, program_text).output().unwrap();
+            let out = String::from_utf8(o.stdout).unwrap();
+            // without an end of line, it can also be what was cut when the computer stopped
+            let says = out.starts_with("damaged\ndamaged\n") || end != all && out.starts_with("opened\nopened\n");
+            let fine = says && out.contains("\"good\"") && out.ends_with("] 5\n");
+            assert!(fine && o.stderr.is_empty(), "{bad}\n{out}{}", String::from_utf8_lossy(&o.stderr));
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -261,7 +261,20 @@ static int store_right(const char *p, size_t n) { // is this line, without its e
     uint32_t c = store_sum(p + 9, n - 9);
     for (int i = 0; i < 8; i++)
         if (p[i] != "0123456789abcdef"[(c >> (28 - 4 * i)) & 15]) return 0;
-    return 1;
+    if (p[9] == '.') return 1;
+    // can it be read? Somebody may have made this file to do harm
+    if (n < 13 || !strchr("=+-", p[9]) || p[10] != ' ' || p[11] != '"') return 0;
+    size_t i = 12;
+    for (; i < n && p[i] != '"'; i++) {
+        if ((unsigned char)p[i] < 32) return 0;
+        if (p[i] != '\\') continue;
+        if (++i == n || !p[i] || !strchr("\"\\/bfnrtu", p[i])) return 0;
+        for (int k = p[i] == 'u' ? 4 : 0; k; k--)
+            if (++i == n || !p[i] || !strchr("0123456789abcdefABCDEF", p[i])) return 0;
+    }
+    if (i == n) return 0;
+    i += 2; // the value
+    return p[9] == '-' || (i < n && p[i - 1] == ' ' && (p[i] != '[' || (i + 1 < n && p[n - 1] == ']')));
 }
 // In the memory, the JSON of a list has no ] at its end, so that adding to it is quick.
 #define STORE_COST(k, v) ((k)->len + (v)->len + 16)

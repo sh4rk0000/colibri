@@ -192,7 +192,7 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str) -> (String, String
         g.function(i, 0);
     }
     let included = c.program().included.clone();
-    let name = |(f, inside): (&String, bool)| if inside { "NULL".into() } else { format!("{:?}", f.replace('\\', "/")) };
+    let name = |(f, inside): (&String, bool)| if inside { "NULL".into() } else { c_text(&f.replace('\\', "/")) };
     let names: Vec<String> = files.iter().zip(included).map(name).collect();
     let _ = writeln!(head, "static const char *const all_files[] = {{{}}};", names.join(", "));
     let threads = if g.loops > 0 { "#define THREADS 1\n" } else { "" };

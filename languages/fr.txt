@@ -216,6 +216,8 @@ can't read {file} ({reason})
     impossible de lire {file} ({reason})
 {file} is not a text file (save it as UTF-8)
     {file} n'est pas un fichier texte (enregistre-le en UTF-8)
+{word} is not written in UTF-8
+    {word} n'est pas écrit en UTF-8
 the function `{name}` already exists
     la fonction `{name}` existe déjà
 the thing `{name}` already exists
@@ -968,6 +970,8 @@ this server lost a client
 == web ==
 "{address}" is not the address of a page (it must start with https://)
     "{address}" n'est pas l'adresse d'une page (elle doit commencer par https://)
+"{method}" is not a method (try GET, POST, PUT, PATCH or DELETE)
+    "{method}" n'est pas une méthode (essaie GET, POST, PUT, PATCH ou DELETE)
 this data has a letter number 0, it can't be sent
     il y a une lettre numéro 0 dans ces données, on ne peut pas les envoyer
 this needs the program `curl`, please install it
@@ -1067,8 +1071,8 @@ it is damaged
     elle est abîmée
 it has colors for a printer (CMYK): save it with normal colors (RGB)
     ses couleurs sont faites pour une imprimante (CMYK) : enregistre-la avec des couleurs normales (RGB)
-it is too big
-    elle est trop grande
+it is too big: 64 million points at most
+    elle est trop grande : 64 millions de points au plus
 
 // "it" is a sound
 == {sound} ==

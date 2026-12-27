@@ -896,6 +896,7 @@ typedef struct Type {
     const char *const *names;
     const struct Type *const *types;
     const uint32_t *offsets;
+    void *(*fresh)(void); // makes a new one, for a thing
 } Type;
 static const Type T_INT = {.kind = K_INT}, T_DEC = {.kind = K_DEC}, T_BOOL = {.kind = K_BOOL}, T_TEXT = {.kind = K_TEXT};
 static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth);

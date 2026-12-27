@@ -286,6 +286,92 @@ print(web.encode("two words"))          # pour une adresse : two%20words
 
 Une page qui ne répond pas est une erreur, que `try` peut rattraper. `web` utilise le programme `curl`, présent sur Windows, Mac et la plupart des Linux.
 
+## Ton propre site web
+
+```python
+import web
+
+site = web.serve(8000)
+print("Ouvre {site.address}")
+repeat
+    page = site.next()                  # attend quelqu'un
+    if page.path == "/"
+        name = page.get("name", "toi")  # vient de /?name=Zoe, ou d'un formulaire
+        page.answer("<h1>Salut {web.escape(name)}</h1>")
+    elif page.path == "/score"
+        page.json({"score": 12})
+```
+
+Mets toujours ce que les gens écrivent dans `web.escape` : sinon, quelqu'un pourrait glisser un programme dans ta page. Une page à laquelle tu ne réponds pas affiche « 404, this page doesn't exist ».
+
+| | |
+|---|---|
+| `page.path` `page.method` | `"/score"`, et `"GET"` ou `"POST"` (un formulaire avec `method="post"`) |
+| `page.get(nom, départ)` `page.all(nom)` | une valeur de l'adresse ou d'un formulaire, toutes quand un nom revient plusieurs fois |
+| `page.answer(html)` `page.text(t)` `page.json(x)` | la réponse. Un nombre après, c'est son statut : `page.answer("Désolé", 500)` |
+| `page.redirect("/")` `page.not_found()` | aller à une autre page, cette page n'existe pas |
+| `page.cookie(nom)` `page.set_cookie(nom, valeur, jours)` | un texte que le navigateur du visiteur garde |
+| `page.header(nom)` `page.set_header(nom, valeur)` | les lignes autour de la page |
+| `page.body` `page.host` | ce qui a été envoyé, l'adresse du visiteur |
+| `site.files("public")` | donne tout seul les fichiers d'un dossier : `public/cat.png` est à `/cat.png` |
+| `site.next(0.5)` | attendre une demi-seconde au plus : ensuite, `path` vaut `""` |
+
+`web.serve(8000)` n'est visible que sur ton ordinateur. Pour laisser venir les autres : `web.serve(8000, everybody = true)`, et ils ouvrent `http://` suivi de l'adresse de ton ordinateur et de `:8000`. Un visiteur lent ne bloque jamais les autres. Une demande fait 10 Mo au plus, et les fichiers cachés et les liens du dossier ne sont jamais donnés.
+
+Une erreur arrête tout le site, alors mets un `try` autour de ce qui dépend du visiteur :
+
+```python
+repeat
+    page = site.next()
+    try
+        age = number(page.get("age"))
+        page.answer("Dans 10 ans : {age + 10}")
+    catch error
+        print(error)
+```
+
+Regarde [`examples/site.coli`](examples/site.coli) : un livre d'or.
+
+## Garder des choses entre deux lancements : `store`
+
+```python
+import store
+
+scores = store.open("scores.db")
+best = scores.get("zoe", 0)             # 0 quand rien n'est encore enregistré
+scores.set("zoe", best + 10)
+print(scores.get("zoe", 0))
+```
+
+Tout peut s'enregistrer : nombres, textes, listes, dictionnaires, things. Ce que donne `get` est du même genre que le départ que tu indiques.
+
+```python
+thing Player
+    name = "?"
+    life = 100
+    items = []
+
+p = scores.get("player", Player())
+p.items.add("sword")
+scores.set("player", p)                 # p est une copie : refais set pour garder ses changements
+
+scores.add("log", "a new sword")        # un élément de plus dans une liste
+for line in scores.list("log", "")      # "" montre ce qu'il y a dans la liste
+    print(line)
+```
+
+| | |
+|---|---|
+| `set(nom, valeur)` `get(nom, départ)` | enregistrer, lire |
+| `add(nom, élément)` `list(nom, exemple)` | une liste qui grandit : rapide, même quand elle est longue |
+| `has(nom)` `remove(nom)` | est-ce là, l'oublier |
+| `names()` `names("player")` | tous les noms, ceux qui commencent par `player` |
+| `close()` | la fin du programme le fait aussi |
+
+Chaque `set` va tout de suite dans le fichier : un programme qui s'arrête ou qui plante ne perd rien. Si le courant est coupé, seuls les tout derniers instants peuvent manquer, et le fichier marche toujours. Un seul programme à la fois peut utiliser un fichier. Si tu ajoutes une valeur à une `thing`, ce qui était déjà enregistré reçoit son départ normal.
+
+Si le disque a abîmé le fichier, `open` le dit. `store.repair("scores.db")` sauve alors tout ce qui se lit encore, et garde le fichier abîmé à côté.
+
 ## JSON : `json`
 
 ```python coli

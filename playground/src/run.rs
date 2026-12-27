@@ -1398,7 +1398,7 @@ impl<'a, W: World> Run<'a, W> {
     /// The functions under the modules that come with Colibri.
     #[inline(never)]
     fn native(&mut self, h: &Here, n: &str, a: &Args, line: u32) -> Option<R<Option<V>>> {
-        crate::included::native(n)?;
+        let native = crate::included::native(n)?;
         let mut v = vec![];
         for x in &a.list {
             match self.expr(h, x) {
@@ -1442,7 +1442,7 @@ impl<'a, W: World> Run<'a, W> {
                     }
                 }
             }
-            _ => bad(line, format!("`{}` doesn't work in a web page: get Colibri for your computer", if n.starts_with("_game") { "game" } else { "net" })),
+            _ => bad(line, format!("`{}` doesn't work in a web page: get Colibri for your computer", native.alone().unwrap_or("web"))),
         })
     }
     /// Where to show an error: never inside a file that comes with Colibri.

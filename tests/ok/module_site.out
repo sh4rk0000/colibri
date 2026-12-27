@@ -1,0 +1,106 @@
+true true true true
+GET /hi you name=%C3%A9+%3Cb%3E&n=1&n=2 é <b>  5 ["1", "2"] true none 1 127.0.0.1 true
+HTTP/1.1 200 OK
+X-Content-Type-Options: nosniff
+Content-Type: text/html; charset=utf-8
+Content-Length: 21
+Connection: keep-alive
+Set-Cookie: seen=a%3Bb; Path=/; HttpOnly; SameSite=Lax; Max-Age=172800
+X-Mine: 1  2
+
+<h1>é &lt;b&gt;</h1>
+this page already has its answer
+POST a&b true missing text=a%26b&other=
+HTTP/1.1 201 Created
+X-Content-Type-Options: nosniff
+Content-Type: application/json
+Content-Length: 13
+Connection: keep-alive
+
+{"ok": [1.5]}
+HTTP/1.1 303 See Other
+X-Content-Type-Options: nosniff
+Content-Type: text/html; charset=utf-8
+Content-Length: 0
+Connection: keep-alive
+Location: /new%20%C3%A9
+
+HTTP/1.1 200 OK
+X-Content-Type-Options: nosniff
+Content-Type: text/plain; charset=utf-8
+Content-Length: 3
+Connection: keep-alive
+
+<b>
+/what true
+HTTP/1.1 404 Not Found
+X-Content-Type-Options: nosniff
+Content-Type: text/html; charset=utf-8
+Content-Length: 43
+Connection: keep-alive
+
+<h1>404</h1><p>This page doesn't exist.</p>
+true
+HTTP/1.1 200 OK
+X-Content-Type-Options: nosniff
+Content-Type: text/plain; charset=utf-8
+Content-Length: 10
+Connection: keep-alive
+Cache-Control: no-cache
+Accept-Ranges: bytes
+
+I am a cat
+HTTP/1.1 206 Partial Content
+X-Content-Type-Options: nosniff
+Content-Type: text/plain; charset=utf-8
+Content-Length: 2
+Connection: keep-alive
+Cache-Control: no-cache
+Accept-Ranges: bytes
+Content-Range: bytes 2-3/10
+
+am
+HTTP/1.1 301 Moved Permanently
+X-Content-Type-Options: nosniff
+Content-Type: text/plain
+Content-Length: 0
+Connection: keep-alive
+Location: /f/sub/
+
+HTTP/1.1 200 OK
+X-Content-Type-Options: nosniff
+Content-Type: text/html; charset=utf-8
+Content-Length: 5
+Connection: keep-alive
+Cache-Control: no-cache
+Accept-Ranges: bytes
+
+<p>é
+ true
+no.txt true
+.hidden true
+%2ehidden true
+CAT.txt. true
+cat.txt%20 true
+cat.txt::$DATA true
+nul true
+con.txt true
+com1 true
+sub/nul.txt true
+/cat.txt true
+sub//index.html true
+sub%5cindex.html true
+C:/Windows/win.ini true
+%5c%5c%3f%5cC:%5cWindows%5cwin.ini true
+true
+HTTP/1.1 400 Bad Request
+X-Content-Type-Options: nosniff
+Content-Type: text/plain; charset=utf-8
+Content-Length: 24
+Connection: close
+
+This address is broken. true false
+true
+this site was closed
+true
+&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt; 5

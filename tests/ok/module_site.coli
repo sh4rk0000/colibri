@@ -1,0 +1,89 @@
+import net
+import web
+# one program plays the site and its visitors
+dir = args()[0] + "/colibri-site"
+make_folder(dir + "/sub")
+write_file(dir + "/cat.txt", "I am a cat")
+write_file(dir + "/sub/index.html", "<p>é")
+write_file(dir + "/.hidden", "secret")
+write_file(args()[0] + "/colibri-site.txt", "secret")
+
+site = web.serve(0)
+site.files(dir, "/f")
+print(site.port > 0, site.address == "http://localhost:{site.port}", site.next(0).path == "", site.next(0.01).method == "")
+c = net.connect("127.0.0.1", site.port)
+
+# what the visitor receives, without the date
+func received()
+    t = ""
+    while t.find("\r\n\r\n") < 0
+        t += c.read_some(5)
+    return [l for l in t.lines() if not l.starts_with("Date: ") and not l.starts_with("ETag: ")].join("\n")
+func ask_for(path, more = "", body = "")
+    size = "Content-Length: {len(body)}\r\n" if body != "" else ""
+    c.write("{"POST" if body != "" else "GET"} {path} HTTP/1.1\r\nHost: localhost\r\n{more}{size}\r\n{body}")
+
+ask_for("/hi%20you?name=%C3%A9+%3Cb%3E&n=1&n=2", "Cookie: a=1; b=%20\r\nX-One: 1\r\n")
+page = site.next()
+print(page.method, page.path, page.query, page.get("name"), page.get("x"), page.get("x", 5), page.all("n"), page.cookie("b") == " ", page.cookie("c", "none"), page.header("x-one"), page.host, page.body == "")
+page.set_cookie("seen", "a;b", 2)
+page.set_header("X-Mine", "1\r\n2")
+page.answer("<h1>{web.escape(page.get("name"))}</h1>")
+print(received())
+try
+    page.answer("again")
+catch e
+    print(e)
+
+ask_for("/form", "Content-Type: application/x-www-form-urlencoded\r\n", "text=a%26b&other=")
+page = site.next()
+print(page.method, page.get("text"), page.get("other", "missing") == "", page.get("name", "missing"), page.body)
+page.json({"ok": [1.5]}, 201)
+print(received())
+
+ask_for("/old")
+site.next().redirect("/new é")
+print(received())
+ask_for("/plain")
+site.next().text("<b>")
+print(received())
+ask_for("/what")
+page = site.next()
+print(page.path, site.next(0.05).path == "")         # nobody answered: 404
+print(received())
+
+ask_for("/f/cat.txt")
+print(site.next(0.2).path == "")
+print(received())
+ask_for("/f/cat.txt", "Range: bytes=2-3\r\n")
+site.next(0.2)
+print(received())
+ask_for("/f/sub")
+site.next(0.2)
+print(received())
+ask_for("/f/sub/")
+site.next(0.2)
+print(received())
+for name in ["", "no.txt", ".hidden", "%2ehidden", "CAT.txt.", "cat.txt%20", "cat.txt::$DATA", "nul", "con.txt", "com1", "sub/nul.txt", "/cat.txt", "sub//index.html", "sub%5cindex.html", "C:/Windows/win.ini", "%5c%5c%3f%5cC:%5cWindows%5cwin.ini"]
+    ask_for("/f/" + name)
+    page = site.next(1)
+    print(name, page.path != "")
+    page.not_found()
+    received()
+ask_for("/f/../../colibri-site.txt")
+print(site.next(0.2).path == "")
+print(received(), c.read_some(5) == "", c.open)
+try
+    site.files(dir + "/none")
+catch e
+    print(e.ends_with("doesn't exist"))
+site.close()
+try
+    site.next()
+catch e
+    print(e)
+try
+    net.connect("127.0.0.1", site.port)
+catch e
+    print(e.starts_with("nobody answers"))
+print(web.escape("<a href=\"x\">'&'</a>"), web.escape(5))

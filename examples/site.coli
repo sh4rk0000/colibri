@@ -1,0 +1,51 @@
+# A guest book: a web site that keeps what people write.
+# Run it, then open http://localhost:8000. Everybody on the network can come with: coli run site.coli everybody
+import store
+import web
+
+thing Message
+    name = ""
+    text = ""
+    date = ""
+
+book = store.open("guestbook.db")
+site = web.serve(8000, everybody = "everybody" in args())
+print("Open {site.address}   (Ctrl+C to stop)")
+
+style = """
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Guest book</title>
+<style>
+body \{ font: 18px system-ui; max-width: 32em; margin: 2em auto; padding: 0 1em; background: #fffaf0; color: #333 }
+form, article \{ background: white; border-radius: 12px; padding: 1em; margin: 1em 0; box-shadow: 0 2px 8px #0001 }
+input, textarea, button \{ font: inherit; width: 100%; box-sizing: border-box; margin: .2em 0; padding: .5em; border: 1px solid #ddd; border-radius: 8px }
+button \{ background: #0a8f6c; color: white; border: 0 } small \{ color: #999 }
+</style>
+"""
+
+# What strangers write goes through web.escape: it can't become a part of the page.
+func show(m)
+    return "<article><b>{web.escape(m.name)}</b> <small>{m.date}</small><p>{web.escape(m.text)}</p></article>"
+
+func home(page)
+    messages = book.list("messages", Message())
+    messages.reverse()
+    return style + """
+<h1>Guest book</h1>
+<form method="post" action="/write">
+<input name="name" placeholder="Your name" maxlength="40" value="{web.escape(page.cookie("name"))}" required>
+<textarea name="text" placeholder="Your message" maxlength="500" required></textarea>
+<button>Write</button>
+</form>
+""" + [show(m) for m in messages[0 to 99]].join("\n")
+
+repeat
+    page = site.next()
+    if page.path == "/"
+        page.answer(home(page))
+    elif page.path == "/write" and page.method == "POST"
+        m = Message(page.get("name").trim(), page.get("text").trim(), date())
+        if m.name != "" and m.text != "" and len(m.name) <= 40 and len(m.text) <= 500
+            book.add("messages", m)
+            page.set_cookie("name", m.name, 365)
+        page.redirect("/")

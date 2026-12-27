@@ -286,6 +286,92 @@ print(web.encode("two words"))          # safe inside an address: two%20words
 
 A page that doesn't answer is an error, that `try` can catch. `web` uses the program `curl`, that Windows, Mac and most Linux systems have.
 
+## Your own web site
+
+```python
+import web
+
+site = web.serve(8000)
+print("Open {site.address}")
+repeat
+    page = site.next()                  # waits for somebody
+    if page.path == "/"
+        name = page.get("name", "you")  # from /?name=Zoe, or from a form
+        page.answer("<h1>Hello {web.escape(name)}</h1>")
+    elif page.path == "/score"
+        page.json({"score": 12})
+```
+
+Always put what people write in `web.escape`: without it, somebody could put a program in your page. A page that you don't answer says "404, this page doesn't exist".
+
+| | |
+|---|---|
+| `page.path` `page.method` | `"/score"`, and `"GET"` or `"POST"` (a form with `method="post"`) |
+| `page.get(name, start)` `page.all(name)` | a value of the address or of a form, all of them when a name comes several times |
+| `page.answer(html)` `page.text(t)` `page.json(x)` | the answer. A number after it is its status: `page.answer("Sorry", 500)` |
+| `page.redirect("/")` `page.not_found()` | go to another page, this page doesn't exist |
+| `page.cookie(name)` `page.set_cookie(name, value, days)` | a text that the browser of the visitor keeps |
+| `page.header(name)` `page.set_header(name, value)` | the lines around the page |
+| `page.body` `page.host` | what was sent, the address of the visitor |
+| `site.files("public")` | gives the files of a folder by itself: `public/cat.png` is at `/cat.png` |
+| `site.next(0.5)` | wait for half a second at most: then the path is `""` |
+
+`web.serve(8000)` is only for your own computer. To let the others come: `web.serve(8000, everybody = true)`, and they open `http://` followed by the address of your computer and `:8000`. A slow visitor never blocks the others. One request can be 10 MB at most, and hidden files and links in the folder are never given.
+
+An error stops the whole site, so put a `try` around what depends on the visitor:
+
+```python
+repeat
+    page = site.next()
+    try
+        age = number(page.get("age"))
+        page.answer("In 10 years: {age + 10}")
+    catch error
+        print(error)
+```
+
+See [`examples/site.coli`](examples/site.coli) for a guest book.
+
+## Keep things between two runs: `store`
+
+```python
+import store
+
+scores = store.open("scores.db")
+best = scores.get("zoe", 0)             # 0 when nothing was saved yet
+scores.set("zoe", best + 10)
+print(scores.get("zoe", 0))
+```
+
+Everything can be saved: numbers, texts, lists, maps, things. What you `get` is of the same kind as the start that you give.
+
+```python
+thing Player
+    name = "?"
+    life = 100
+    items = []
+
+p = scores.get("player", Player())
+p.items.add("sword")
+scores.set("player", p)                 # p is a copy: set it again to save its changes
+
+scores.add("log", "a new sword")        # one more item in a list
+for line in scores.list("log", "")      # "" shows what is in the list
+    print(line)
+```
+
+| | |
+|---|---|
+| `set(name, value)` `get(name, start)` | save, read |
+| `add(name, item)` `list(name, example)` | a list that grows: quick, even when it is long |
+| `has(name)` `remove(name)` | is it there, forget it |
+| `names()` `names("player")` | all the names, those that begin with `player` |
+| `close()` | the end of the program does it too |
+
+Each `set` goes to the file at once: a program that stops or crashes loses nothing. If the power is cut, only the last instants can be missing, and the file still works. Only one program at a time can use a file. If you add a value to a `thing`, what was saved before gets its normal start.
+
+If the disk damaged the file, `open` says it. `store.repair("scores.db")` then saves all that can still be read, and keeps the damaged file next to it.
+
 ## JSON: `json`
 
 ```python coli

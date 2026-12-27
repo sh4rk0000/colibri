@@ -1,0 +1,63 @@
+# Keeps values between two runs of a program, each one under a name.
+#
+#   import store
+#   scores = store.open("scores.db")
+#   scores.set("zoe", 120)
+#   print(scores.get("zoe", 0))
+import json
+
+thing Store
+    id = -1
+    values = {"": ""}        # the JSON of each value
+
+    # Any value: a number, a text, a list, a map, a thing...
+    func set(name, value)
+        _store_change(id, values, "=", "{name}", value)
+
+    # `start` is for when nothing was saved yet. What comes back is of the same kind.
+    # It is a copy: to save its changes, set it again.
+    func get(name, start)
+        box = [start]
+        _store_read(id, values, "{name}", box)
+        return box[0]
+
+    # A list, empty when nothing was saved yet. `like` is an example of what is in it: "", 0, Player()...
+    func list(name, like)
+        box = [[like]]
+        box[0].clear()
+        _store_read(id, values, "{name}", box)
+        return box[0]
+
+    # One more item in a list, without writing the whole list again.
+    func add(name, item)
+        _store_change(id, values, "+", "{name}", item)
+
+    func has(name)
+        return "{name}" in values
+
+    func remove(name)
+        _store_change(id, values, "-", "{name}", 0)
+
+    # All the names, or only those that begin with `start`.
+    func names(start = "")
+        return [n for n in values if n.starts_with(start)]
+
+    # The end of the program does it too.
+    func close()
+        _store_close(id)
+
+func open(file)
+    return ready(file, false)
+
+func ready(file, repair)
+    s = Store()
+    s.values.clear()
+    s.id = _store_open(file, s.values, repair)
+    return s
+
+# Makes a damaged file work again, with all that can still be read. The damaged one stays next to it.
+# Gives how many names were saved.
+func repair(file)
+    s = ready(file, true)
+    s.close()
+    return len(s.values)

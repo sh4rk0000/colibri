@@ -288,8 +288,9 @@ impl Gen<'_> {
                 let _ =
                     writeln!(self.desc_defs, "static const Type *const D{n}t[] = {{{}}};", [types, vec!["0".into()]].concat().join(", "));
                 let _ = writeln!(self.desc_defs, "static const uint32_t D{n}o[] = {{{}}};", [offs, vec!["0".into()]].concat().join(", "));
+                let _ = writeln!(self.desc_defs, "static void *D{n}f(void) {{ return fn{}(); }}", info.init.unwrap());
                 format!(
-                    ".kind = K_THING, .name = \"{}\", .fields = {}, .names = D{n}n, .types = D{n}t, .offsets = D{n}o",
+                    ".kind = K_THING, .name = \"{}\", .fields = {}, .names = D{n}n, .types = D{n}t, .offsets = D{n}o, .fresh = D{n}f",
                     info.ast.name.rsplit('.').next().unwrap(),
                     info.fields.len()
                 )

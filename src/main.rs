@@ -1,9 +1,19 @@
 //! The `coli` command.
 
+/// All that `coli` says goes through these two, that show it in the language of the user.
+/// `std::println` is for what must stay as it is.
+macro_rules! println {
+    ($($x:tt)*) => { std::println!("{}", crate::language::lines(&format!($($x)*))) };
+}
+macro_rules! eprintln {
+    ($($x:tt)*) => { std::eprintln!("{}", crate::language::lines(&format!($($x)*))) };
+}
+
 mod check;
 mod command;
 mod gen;
 mod included;
+mod language;
 mod names;
 mod packages;
 mod syntax;
@@ -41,17 +51,22 @@ fn print_error(files: &syntax::Files, e: &syntax::Error) {
     use std::io::IsTerminal;
     let color = std::io::stderr().is_terminal();
     let (red, blue, off) = if color { ("\x1b[1;31m", "\x1b[1;36m", "\x1b[0m") } else { ("", "", "") };
-    eprintln!("{red}Error{off} in {file}, line {}: {}", e.line, e.msg);
+    let say = |color: &str, text: &str| {
+        let text = language::say(text);
+        let (word, rest) = text.split_at(text.find(|c: char| !c.is_alphabetic()).unwrap_or(0));
+        std::eprintln!("{color}{word}{off}{rest}");
+    };
+    say(red, &format!("Error in {file}, line {}: {}", e.line, e.msg));
     if let Some(text) = src.lines().nth(e.line.saturating_sub(1) as usize) {
         let text = text.trim_end();
         let shown = text.replace('\t', " ");
         let n = e.line.to_string();
         let pad = " ".repeat(n.len());
         let col = (e.col.saturating_sub(1) as usize).min(text.chars().count());
-        eprintln!("\n  {n} | {shown}\n  {pad} | {}{red}^{off}", " ".repeat(col));
+        std::eprintln!("\n  {n} | {shown}\n  {pad} | {}{red}^{off}", " ".repeat(col));
     }
     if let Some(h) = &e.hint {
-        eprintln!("{blue}Hint{off}: {h}");
+        say(blue, &format!("Hint: {h}"));
     }
 }
 fn show_error(files: &syntax::Files, e: &syntax::Error) -> ! {
@@ -87,13 +102,16 @@ fn check_for_editors(args: &[String]) -> ! {
         Ok(c) => (String::new(), c.unused()),
         Err(e) => {
             let name = files.names.get(e.file as usize).unwrap_or(file);
-            let hint = e.hint.as_ref().map_or("null".into(), |h| json(h));
-            let parts = format!("\"line\": {}, \"column\": {}, \"message\": {}, \"hint\": {hint}", e.line, e.col, json(&e.msg));
+            let say = |t: &str| json(&language::say(t));
+            let hint = e.hint.as_ref().map_or("null".into(), |h| say(h));
+            // all that a person reads, ready to be shown
+            let text = language::lines(&e.hint.as_ref().map_or(e.msg.clone(), |h| format!("{}\nHint: {h}", e.msg)));
+            let parts = format!("\"line\": {}, \"column\": {}, \"message\": {}, \"hint\": {hint}, \"text\": {}", e.line, e.col, say(&e.msg), json(&text));
             (format!("{{\"file\": {}, {parts}}}", json(name)), vec![])
         }
     };
     let unused: Vec<String> = unused.iter().map(|f| json(f)).collect();
-    println!("{{\"mistakes\": [{mistakes}], \"unchecked\": [{}]}}", unused.join(", "));
+    std::println!("{{\"mistakes\": [{mistakes}], \"unchecked\": [{}]}}", unused.join(", "));
     exit(!mistakes.is_empty() as i32)
 }
 fn json(text: &str) -> String {
@@ -110,8 +128,10 @@ fn json(text: &str) -> String {
 
 fn to_c(file: &str) -> String {
     let (c, files) = load(file);
-    let more: String = included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name)).map(|m| m.c).collect();
-    gen::generate(&c, &files.names, &(RUNTIME.to_string() + &more))
+    let modules = || included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name));
+    let words = language::for_programs(&modules().map(|m| m.name).collect::<Vec<_>>());
+    let more: String = modules().map(|m| m.c).collect();
+    gen::generate(&c, &files.names, &(words + RUNTIME + &more))
 }
 
 /// Zig comes next to `coli`: in `zig/` or `toolchain/zig/`, here or in a parent folder.
@@ -209,7 +229,7 @@ fn compile(c: &str, target: Option<&str>, out: &Path) {
         Ok(r) if !r.status.success() => {
             let _ = std::fs::remove_file(&tmp);
             for l in String::from_utf8_lossy(&r.stderr).lines().take(15) {
-                eprintln!("{l}");
+                std::eprintln!("{l}");
             }
             stop(&format!("Error: this is a bug in Colibri, not in your program. The C file is {}", src.display()))
         }
@@ -292,8 +312,8 @@ fn start() {
     let after = args.get(1..).unwrap_or_default();
     let file = |cmd| program(after.first().map(|s| s.as_str()), cmd);
     match args.first().map(|s| s.as_str()) {
-        None | Some("help" | "--help" | "-h") => print!("{HELP}"),
-        Some(cmd) if !cmd.ends_with(".coli") && after.first().is_some_and(|a| a == "--help" || a == "-h") => print!("{HELP}"),
+        None | Some("help" | "--help" | "-h") => print!("{}", language::lines(HELP)),
+        Some(cmd) if !cmd.ends_with(".coli") && after.first().is_some_and(|a| a == "--help" || a == "-h") => print!("{}", language::lines(HELP)),
         Some("version" | "--version" | "-v") => println!("colibri {VERSION}"),
         Some("new") => command::new(after.first()),
         Some("run") => run(&file("run"), &args[2..]),

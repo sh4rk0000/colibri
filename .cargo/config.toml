@@ -1,0 +1,3 @@
+# The tests compare messages in English, on every computer.
+[env]
+COLIBRI_LANG = { value = "en", force = true }

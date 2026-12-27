@@ -1,0 +1,59 @@
+// Colibri en español: solo un principio, lo demás sale en inglés. Todo se explica en fr.txt.
+
+== errors ==
+Error in {file}, line {line}: {message}
+    Error en {file}, línea {line}: {message}
+Error on line {line}: {message}
+    Error en la línea {line}: {message}
+Hint: {message}
+    Consejo: {message}
+
+== {kind} ==
+a number
+    un número
+a text
+    un texto
+a list of {kinds}
+    una lista de {kinds}
+
+== {kinds} ==
+numbers
+    números
+texts
+    textos
+
+== {found} ==
+a text
+    un texto
+the end of the line
+    el final de la línea
+
+== coli ==
+`{name}` doesn't exist
+    `{name}` no existe
+the function `{name}` doesn't exist
+    la función `{name}` no existe
+did you mean `{name}`?
+    ¿querías decir `{name}`?
+this text is never closed
+    este texto no se cierra nunca
+add {sign} at the end
+    añade {sign} al final
+this `{sign}` is never closed
+    este `{sign}` no se cierra nunca
+I expected a value here, but found {found}
+    aquí hace falta un valor, pero encontré {found}
+`{name}` is {kind}, it can't become {kind2}
+    `{name}` es {kind}: no puede convertirse en {kind2}
+use another name for the new value
+    usa otro nombre para el nuevo valor
+put the lines below it 4 spaces to the right
+    mueve las líneas de abajo 4 espacios a la derecha
+
+== program ==
+can't divide by zero
+    no se puede dividir entre cero
+"{text}" is not a number (check first with is_number)
+    "{text}" no es un número (compruébalo antes con is_number)
+step can't be zero
+    step no puede ser cero

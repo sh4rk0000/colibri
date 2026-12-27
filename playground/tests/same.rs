@@ -63,23 +63,36 @@ fn programs() {
     assert!(n > 8 && bad.is_empty(), "{n}\n{}", bad.join("\n\n"));
 }
 
+/// The same again, with every message in French.
+#[test]
+fn mistakes_in_french() {
+    let o = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "mistakes"]).env("COLIBRI_LANG", "fr").output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stdout));
+}
 #[test]
 fn mistakes() {
+    let in_french = std::env::var("COLIBRI_LANG").is_ok_and(|l| l == "fr");
+    let french = std::fs::read_to_string(root().join("tests/errors.fr.txt")).unwrap();
+    let mut french = french.split("===\n").map(|c| c.split_once("---\n").unwrap().1);
+
     let all = std::fs::read_to_string(root().join("tests/errors.txt")).unwrap();
     let ok = root().join("tests/ok").canonicalize().unwrap().to_str().unwrap().replace('\\', "/");
     let mut bad = vec![];
     for (i, case) in all.split("===\n").enumerate() {
-        let (src, want) = case.split_once("---\n").unwrap();
-        if want.contains("made outside of it") {
+        let (src, english) = case.split_once("---\n").unwrap();
+        let translated = french.next().expect("tests/errors.fr.txt has every mistake");
+        let want = if in_french { translated } else { english };
+        if english.contains("made outside of it") {
             continue; // only with several cores
         }
         let f = std::env::temp_dir().join(format!("colibri-play-{}-{i}.coli", std::process::id()));
         std::fs::write(&f, src.replace("TESTS", &ok)).unwrap();
         let (code, _, error) = start(f.clone());
         std::fs::remove_file(f).unwrap();
+        let error = error.replace(&std::env::temp_dir().join("").display().to_string(), "");
         let first = error.lines().next().unwrap_or("");
-        let mut got = first.find("line ").map_or(first, |p| &first[p..]).to_string() + "\n";
-        if let Some(h) = error.lines().find(|l| l.starts_with("Hint")) {
+        let mut got = first.find(if in_french { "ligne " } else { "line " }).map_or(first, |p| &first[p..]).to_string() + "\n";
+        if let Some(h) = error.lines().find(|l| l.starts_with(if in_french { "Conseil" } else { "Hint" })) {
             got += &format!("{h}\n");
         }
         let fits = match want.trim().strip_suffix('*') {

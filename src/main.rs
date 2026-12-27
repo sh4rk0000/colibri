@@ -16,6 +16,7 @@ mod included;
 mod language;
 mod names;
 mod packages;
+mod ranges;
 mod syntax;
 mod tidy;
 

@@ -1,0 +1,27 @@
+: false true true false false true true false false true false false true true true true
+a: true true false false false false true true false false true false false true false true
+b: false true false false true false true true false false true false false false false true
+ab: false false false false false false true true false false true false false false false true
+é: false true false true false false false true true false true true false true false true
++: false true false false false true true false false true true false false false false true
+-: false true false false false true true false false true true false false false false true
+0: false true false false false true true false false true true false true false false true
+9: false true false false false true true true false false true false true false false true
+10: false true false false false true true true false true true false false false false true
+z: false true false false false false false true false false true true false false false true
+🐦: false true false false false false false true true false true true false false false true
+é2: false true false false false false false true true false true true false false false true
+51 3 0 0 7 0
+7 7 123456789012345 1.23456789012346e+15 -5 12 1.5 2000 ("12a" is not a number (check first with is_number)) ("" is not a number (check first with is_number)) ("٣" is not a number (check first with is_number)) 
+true true 1
+0 19194 w0 -9223372036854775807 10.625 w5 9223372036854775807 11.25
+0 937509 w13 -87 -1e+300 w15 63 1e+300
+0 344519  13 1.625 w9 -54 -6.75
+false true -94 82
+[-94, -76, -68, -46, -42, -40, -33, -33, -27, -26, -26, -10, 65, 8, 10, 10, 13, 22, 9223372036854775807, 98, 63]
+1048 6 [true, false, true, false] ["a", "a", "a"] []
+["truefalsetrue", "truefalsetrue"]
+["falsetruetrue", "falsetruetrue"]
+["falsefalsefalse", "falsefalsefalse"]
+false true false false 2 true true true
+there is no letter number 3: this text has 3 (numbers go from 0 to 2)

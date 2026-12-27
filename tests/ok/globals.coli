@@ -1,0 +1,60 @@
+# main variables that functions change in loops. No `try` here: the compiler then keeps them
+# longer in registers
+score = 0
+level = 1
+names = ["a"]
+
+func climb(to)
+    global level, score
+    while true
+        level += 1
+        repeat 3
+            score -= 1
+            if score == -7
+                return score
+        if level >= to
+            return level
+print(climb(10), score, level)
+print(climb(6), score, level)
+
+func find(x)
+    global level, names
+    for i in 1 to 10
+        level = i
+        names = names + ["{i}"]
+        for n in names
+            if n == x
+                return
+print(level, len(names))
+find("4")
+print(level, len(names))
+
+func add_score(n)
+    global score
+    score += n
+    return score
+for i in 1 to 4
+    score += i
+    for k in 1 to 2
+        level += score
+    if add_score(i) > 5
+        break
+print(score, level)
+i = 0
+while i < 3
+    i += 1
+    if i == 2
+        continue
+    level = level * 2
+    names.add("w")
+print(i, level, names)
+total = 9223372036854775800
+func add_up(n)
+    global total
+    for i in 1 to n
+        total -= i
+        for k in 1 to 2
+            total += 1
+    return total
+print(add_up(5), total)
+print(sum([add_up(k) % 100 for k in 1 to 3]), total)

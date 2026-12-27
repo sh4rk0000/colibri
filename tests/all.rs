@@ -56,6 +56,58 @@ fn programs_work_under_torture() {
 }
 
 #[test]
+fn parallel_works_with_any_number_of_cores() {
+    for name in ["parallel", "parallel_often"] {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok").join(name);
+        for cores in ["1", "2", "3", "64"] {
+            let o = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(file.with_extension("coli")).env("COLIBRI_CORES", cores).output().unwrap();
+            assert!(o.status.success(), "{name}, {cores} cores: {}", String::from_utf8_lossy(&o.stderr));
+            assert!(o.stdout == std::fs::read(file.with_extension("out")).unwrap(), "{name}, {cores} cores");
+        }
+    }
+}
+
+/// Not on Windows, where zig would prepare its C libraries again for this empty cache.
+#[cfg(not(windows))]
+#[test]
+fn the_cache_survives_everything() {
+    let dir = std::env::temp_dir().join(format!("colibri-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |n: usize| {
+        let f = dir.join(format!("{n}.coli"));
+        std::fs::write(&f, format!("print(\"number {n}\")")).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(&f).env("HOME", &dir).env("XDG_CACHE_HOME", dir.join("Library/Caches")).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stderr), "");
+        assert_eq!(String::from_utf8_lossy(&o.stdout), format!("number {n}\n"));
+    };
+    let files = |sub: &str| -> Vec<PathBuf> { std::fs::read_dir(dir.join("Library/Caches/colibri").join(sub)).unwrap().map(|f| f.unwrap().path()).collect() };
+    // many at the same time, some with the same program, from an empty cache
+    std::thread::scope(|s| {
+        for i in 0..16 {
+            s.spawn(move || run(i % 6));
+        }
+    });
+    assert_eq!((files("run").len(), files("work").len()), (6, 0));
+    // files cut in the middle, empty, or gone
+    let parts = files("runtime");
+    assert!(parts.iter().any(|p| p.extension().is_some_and(|e| e == "pch")), "{parts:?}");
+    for (n, p) in parts.iter().enumerate() {
+        std::fs::write(p, &std::fs::read(p).unwrap()[..3000]).unwrap();
+        run(10 + n);
+        std::fs::write(p, "").unwrap();
+        run(20 + n);
+        let _ = std::fs::remove_file(p);
+        run(30 + n);
+    }
+    for p in files("run") {
+        std::fs::write(p, "").unwrap();
+    }
+    run(0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn mistakes_are_explained() {
     let all = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/errors.txt")).unwrap();
     let ok = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok").to_str().unwrap().replace('\\', "/");

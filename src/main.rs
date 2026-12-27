@@ -283,7 +283,9 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
     let quick = precompile(front, &cc, &cache, &work).is_some_and(|p| {
         let ok = make(Some(&p)).status.success();
         if !ok {
-            let _ = std::fs::remove_file(&p); // damaged, or made by another compiler
+            // damaged, or made by another compiler
+            let _ = std::fs::remove_file(&p);
+            let _ = std::fs::remove_file(p.with_extension("h"));
         }
         ok
     });

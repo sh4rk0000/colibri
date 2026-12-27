@@ -268,7 +268,7 @@ results = parallel [work(n * 1000) for n in 1 to 100]
 print(sum(results))
 ```
 
-It is worth it when each turn takes some time, or waits for the Internet: `pages = parallel [web.get(a) for a in addresses]`.
+Sharing the work costs only a few millionths of a second, so a game can do it in every picture. It is worth it when all the turns together take longer than that, or wait for the Internet: `pages = parallel [web.get(a) for a in addresses]`.
 
 Inside, a function can read everything, but only change what it made itself. Give the result with `return`. Colibri checks it, so the cores can never disturb each other.
 

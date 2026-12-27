@@ -1,0 +1,85 @@
+# thousands of small loops, like a game that uses them in every picture
+total = 0
+for k in 1 to 3000
+    total += sum(parallel [i * k for i in 1 to 4])
+print(total)
+last = []
+for k in 1 to 3000
+    last = parallel ["{k}-{i}" for i in 1 to 3 if i != 2]
+print(last)
+
+# objects made in one loop, changed after it, read by the next ones
+thing Ball
+    x = 0
+    trail = []
+func move(b)
+    n = Ball(b.x + 1)
+    n.trail = [t for t in b.trail]
+    n.trail.add("x{n.x}")
+    if len(n.trail) > 3
+        n.trail.remove_at(0)
+    return n
+balls = [Ball(i) for i in 1 to 20]
+for k in 1 to 300
+    balls = parallel [move(b) for b in balls]
+    balls[k % 20].x += 1000
+    balls[k % 20].trail.add("here")
+print(sum([b.x for b in balls]), balls[0].trail, balls[19].trail)
+
+# memory that is made and forgotten, in all the cores
+func waste(i)
+    l = [n * i for n in 1 to 20000]
+    t = ""
+    for n in 1 to 300
+        t += "{n * i}"
+    return "{l[-1]} {len(t)}"
+print(len([1 for k in 1 to 60 if (parallel [waste(i) for i in 1 to 20])[4] == "100000 981"]))
+
+# turns that are much longer than others
+func slow(n)
+    x = 0
+    for i in 1 to n
+        x += i % 7
+    return x
+lengths = [i * i * 10 for i in 200 to 1 step -1]
+print(parallel [slow(n) for n in lengths] == [slow(n) for n in lengths])
+print(sum(parallel [slow(n) for n in [3000000, 1, 1, 1, 1]]))
+
+# errors, in small loops one after the other, then everything still works
+func bad(i, k)
+    if i >= k % 7
+        fail("no {i} {k}")
+    return ["{i}"]
+seen = {}
+for k in 1 to 1000
+    try
+        l = parallel [bad(i, k) for i in 0 to 5]
+        seen["fine {len(l)}"] = true
+    catch e
+        seen[e.split(" ")[1]] = true
+for i in 0 to 5
+    print("{i}" in seen, "fine {i + 1}" in seen)
+func deep(n)
+    if n == 0
+        return 0
+    return deep(n - 1) + 1
+func endless(n)
+    if n < 0
+        return 0
+    return endless(n + 1) + 1
+print(parallel [deep(i * 1000) for i in 1 to 8])
+for k in 1 to 3
+    try
+        print(parallel [endless(i) for i in 1 to 8])
+    catch e
+        print(e)
+func one(l)
+    l.add(1)
+    return 1
+outside = [1]
+try
+    print(parallel [one(outside) for i in 1 to 1])
+catch e
+    print(e, outside)
+print([x for x in parallel [random(1, 6) for i in 1 to 1000] if x < 1 or x > 6])
+print(parallel [i for i in 1 to 3])

@@ -1159,13 +1159,13 @@ impl Gen<'_> {
         let vals: Vec<String> = seen.iter().map(|s| s.2.clone()).collect();
         let r = self.hold(&t, &format!("l{k}_new({count})"));
         self.line(&format!("{r}->len = {count};\nstruct Seen{n} s{r} = {{{}}};", vals.join(", ")));
-        self.line(&format!("Job j{r} = {{.run = turns{n}, .seen = &s{r}, .out = (char *){r}->data, .count = {count}}};"));
+        self.line(&format!("Job j{r} = {{.run = turns{n}, .seen = &s{r}, .out = (char *){r}->data, .count = {count}, .pointers = {}}};", is_ptr(x) as u8));
         if test.is_some() {
-            self.line(&format!("if (!(j{r}.keep = calloc((size_t){count} + 1, 1))) out_of_memory();"));
+            self.line(&format!("memset(j{r}.keep = gc_alloc((size_t){count} + 1, 1), 0, (size_t){count} + 1);"));
         }
-        self.line(&format!("parallel(&j{r}, in_parallel ? lP_new(0) : NULL);"));
+        self.line(&format!("parallel(&j{r}, {});", if is_ptr(x) { "in_parallel ? lP_new(0) : NULL" } else { "NULL" }));
         if test.is_some() {
-            self.line(&format!("if (j{r}.bad == INT64_MAX) {{\nint64_t n = 0;\nfor (int64_t i = 0; i < {count}; i++) if (j{r}.keep[i]) {r}->data[n++] = {r}->data[i];\n{r}->len = n;\n}}\nfree(j{r}.keep);"));
+            self.line(&format!("if (j{r}.bad == INT64_MAX) {{\nint64_t n = 0;\nfor (int64_t i = 0; i < {count}; i++) if (j{r}.keep[i]) {r}->data[n++] = {r}->data[i];\n{r}->len = n;\n}}\nKEEP(j{r}.keep);"));
         }
         self.line(&format!("if (j{r}.bad != INT64_MAX) fail(j{r}.bad_line, \"%s\", j{r}.bad_text);\nKEEP({source});"));
         r

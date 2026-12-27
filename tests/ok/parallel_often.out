@@ -1,0 +1,19 @@
+45015000
+["3000-1", "3000-3"]
+306210 ["x14285", "x14286", "x14287", "x14288", "x14289", "x14290", "x14291", "x14292", "x14293", "x14294", "x14295", "x14296", "x14297", "x14298", "x14299", "x14300", "x14301", "here"] ["x14304", "x14305", "x14306", "x14307", "x14308", "x14309", "x14310", "x14311", "x14312", "x14313", "x14314", "x14315", "x14316", "x14317", "x14318", "x14319", "here", "x15320"]
+60
+true
+9000001
+true false
+true false
+true false
+true false
+true false
+true true
+[1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000]
+a function calls itself too many times without stopping
+a function calls itself too many times without stopping
+a function calls itself too many times without stopping
+a `parallel` can't change something that was made outside of it [1]
+[]
+[1, 2, 3]

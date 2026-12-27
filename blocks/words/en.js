@@ -1,5 +1,6 @@
 // All the words of Blockibri in English. To add a language: copy this file, translate what is on
-// the right, and put its name in LANGUAGES (js/main.js).
+// the right, translate the projects of start/, then add its name to LANGUAGES (js/main.js), to the
+// menu of index.html and to PAGE (src/blocks.rs). `cargo test --test blocks` finds what is missing.
 //
 // In a block, %1 %2 are its places for values (%0: what is before the dot), %n the names that it
 // makes, and what is between [ ] is only shown when it is there.

@@ -13,10 +13,8 @@ import { Result } from "./run.js";
 import { Text } from "./text.js";
 import * as tour from "./tour.js";
 import { $, close, el, icon, keep, kept, menu, sound, soundsOn, speak, t, toast } from "./ui.js";
-import en from "../words/en.js";
-import fr from "../words/fr.js";
 
-const LANGUAGES = { en, fr };
+const LANGUAGES = ["en", "fr"]; // each one has its file in words/ and its ready projects in start/
 const body = document.body;
 
 class App {
@@ -26,7 +24,7 @@ class App {
 
   async start() {
     this.store = new M.Store(() => this.show());
-    this.setLanguage(wantedLanguage());
+    await this.setLanguage(wantedLanguage());
     try { this.engine = await startEngine(); } catch { return toast(t("noBrowser")); }
     this.engine.speak(this.language);
     this.kit = await makeKit(this.engine, this.words);
@@ -230,9 +228,9 @@ class App {
     keep("blockibri zoom", this.size);
     $("program").style.fontSize = 15 * 1.12 ** this.size + "px";
   }
-  setLanguage(name) {
+  async setLanguage(name) {
+    this.words = (await import(`../words/${name}.js`)).default;
     this.language = document.documentElement.lang = $("language").value = name;
-    this.words = LANGUAGES[name];
     speak(this.words);
     draw.speak(this.words);
     for (const e of document.querySelectorAll("[data-t]")) for (const pair of e.dataset.t.split(" ")) {
@@ -242,7 +240,7 @@ class App {
   }
   async changeLanguage(name) {
     keep("language", name);
-    this.setLanguage(name);
+    await this.setLanguage(name);
     this.engine.speak(name);
     this.kit = await makeKit(this.engine, this.words);
     this.palette.draw();
@@ -367,7 +365,7 @@ function free(name, all) {
 /** The same choice as on the page to try Colibri: the browser keeps it in one place. */
 function wantedLanguage() {
   const list = [kept("language") ?? "", ...navigator.languages ?? []];
-  return list.map(l => l.slice(0, 2)).find(l => LANGUAGES[l]) ?? "en";
+  return list.map(l => l.slice(0, 2)).find(l => LANGUAGES.includes(l)) ?? "en";
 }
 
 const app = new App();

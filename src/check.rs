@@ -60,6 +60,8 @@ pub struct Inst {
     reads: HashSet<usize>,
     pub callees: HashSet<usize>,
     at: Pos,
+    /// What it does that only one core can do at a time.
+    alone: Vec<String>,
 }
 pub struct ThingInfo {
     pub ast: Rc<Thing>,
@@ -78,6 +80,7 @@ struct Ctx {
     globals: HashSet<String>,
     breaks: Vec<Vec<Set>>,
     has_ret: bool,
+    parallel: bool,
 }
 
 pub struct Checker {
@@ -96,6 +99,8 @@ pub struct Checker {
     map_keys: Vec<(Ty, Pos)>,
     deep: u32,
     pub shared: HashSet<usize>, // main variables used by functions
+    /// Functions called from a `parallel`, and where.
+    pub parallel: Vec<(usize, Pos)>,
 }
 
 fn plural(n: usize, w: &str) -> String {
@@ -241,6 +246,7 @@ pub fn check(prog: Program) -> Res<Checker> {
         map_keys: vec![],
         deep: 0,
         shared: HashSet::new(),
+        parallel: vec![],
     };
     for _ in 0..200 {
         let result = c.pass();
@@ -509,6 +515,7 @@ impl Checker {
         self.main_calls.clear();
         self.map_keys.clear();
         self.shared.clear();
+        self.parallel.clear();
         self.deep = 0;
         let prog = self.prog.clone();
         for t in &prog.things {
@@ -533,6 +540,7 @@ impl Checker {
             globals: HashSet::new(),
             breaks: vec![],
             has_ret: false,
+            parallel: false,
         };
         self.block(&mut cx, &prog.main)
     }
@@ -551,6 +559,7 @@ impl Checker {
             reads: HashSet::new(),
             callees: HashSet::new(),
             at,
+            alone: vec![],
         });
         self.insts.len() - 1
     }
@@ -570,6 +579,16 @@ impl Checker {
                     format!("a {name} would contain a {name}, which contains a {name}... without end"),
                     "use a list instead, like `children = []`",
                 );
+            }
+        }
+        for (f, at) in &self.parallel {
+            let mut all = self.reach(*f);
+            all.insert(*f);
+            if let Some((name, why)) = all.iter().find_map(|i| match &self.insts[*i].code {
+                Code::Func(g) => self.insts[*i].alone.first().map(|w| (g.name.clone(), w)),
+                _ => None,
+            }) {
+                return err_hint(*at, format!("`{name}` can't run in a `parallel`: {why}"), "give the result with `return`, and use it after the loop");
             }
         }
         for (f, set, at) in std::mem::take(&mut self.main_calls) {
@@ -603,6 +622,9 @@ impl Checker {
     fn call(&mut self, cx: &mut Ctx, id: u32, callee: usize, at: Pos) {
         self.insts[cx.inst].callees.insert(callee);
         self.insts[cx.inst].calls.insert(id, callee);
+        if cx.parallel {
+            self.parallel.push((callee, at));
+        }
         if cx.inst == 0 {
             if let Some(s) = &cx.assigned {
                 self.main_calls.push((callee, s.clone(), at));
@@ -636,6 +658,7 @@ impl Checker {
             globals: HashSet::new(),
             breaks: vec![],
             has_ret: false,
+            parallel: false,
         };
         collect(&f.body, &mut cx.declared, &mut cx.globals, &mut cx.has_ret);
         let ret = if cx.has_ret { Some(self.var(format!("{}:return", cx.key))) } else { None };
@@ -683,6 +706,7 @@ impl Checker {
             globals: HashSet::new(),
             breaks: vec![],
             has_ret: false,
+            parallel: false,
         };
         for (n, (_, _, e)) in ast.fields.iter().enumerate() {
             let v = self.expr(&mut cx, e)?;
@@ -806,6 +830,7 @@ impl Checker {
                     let i = self.main_var(name);
                     self.shared.insert(i);
                     self.insts[cx.inst].vars.insert(target.id, VarRef::Global(i));
+                    self.insts[cx.inst].alone.push(format!("it changes `{name}`, which belongs to the whole program"));
                     self.insts[0].locals[i].ty.clone()
                 } else {
                     let i = if cx.inst == 0 {
@@ -1180,6 +1205,21 @@ impl Checker {
                 cx.assigned = before;
                 Ty::List(Box::new(item))
             }
+            Kind::Parallel(each) => {
+                let Kind::Each(_, _, list, _) = &each.kind else { unreachable!() };
+                let before = std::mem::replace(&mut cx.parallel, true);
+                let t = self.expr(cx, each);
+                cx.parallel = before;
+                let t = t?;
+                if !matches!(list.kind, Kind::Range(..)) {
+                    let l = self.insts[cx.inst].types[&list.id].clone();
+                    if let Some(k @ (Ty::Text | Ty::Map(..))) = self.need(&l, list.at) {
+                        let hint = if k == Ty::Text { "cut it first: text.lines() or text.split(\",\")" } else { "use map.keys()" };
+                        return err_hint(list.at, format!("`parallel` needs a list, but this is {}", self.describe(&k)), hint);
+                    }
+                }
+                t
+            }
             Kind::Pick(test, a, b) => {
                 self.condition(cx, test)?;
                 let r = self.var(format!("{}#{}", cx.key, e.id));
@@ -1408,6 +1448,9 @@ impl Checker {
             return Ok(Some(Ty::Thing(k)));
         }
         if let Some(f) = crate::included::native(n).filter(|_| self.prog.included[e.at.file as usize]) {
+            if let Some(module) = f.alone() {
+                self.insts[cx.inst].alone.push(format!("`{module}` works on one core only"));
+            }
             for (x, want) in a.list.iter().zip(f.takes.chars()) {
                 let t = self.expr(cx, x)?;
                 match want {
@@ -1444,6 +1487,12 @@ impl Checker {
         }
         if let Some((x, _)) = a.named.first() {
             return err(e.at, format!("`{x}=` can't be used with `{n}`"));
+        }
+        if n == "ask" || n == "quit" {
+            if cx.parallel {
+                return err_hint(e.at, format!("`{n}` can't be used in a `parallel`"), "do it before or after the loop");
+            }
+            self.insts[cx.inst].alone.push(format!("it uses `{n}`"));
         }
         let mut t = vec![];
         for x in &a.list {

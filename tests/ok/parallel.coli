@@ -1,0 +1,121 @@
+import json
+func slow(n)
+    x = 0
+    for i in 1 to n * 100
+        x += i % 7
+    return x
+print(parallel [slow(i) for i in 1 to 10])
+print(parallel [slow(i) for i in 1 to 10] == [slow(i) for i in 1 to 10])
+big = parallel ["n{i}" for i in 1 to 20000]
+print(len(big), big[0], big[-1], big[5432])
+print(len([x for x in big if x.ends_with("7")]), len(parallel [x for x in big if x.ends_with("7")]))
+names = ["zoe", "max", "li"]
+print(parallel ["{i} {n.upper()}" for i, n in names])
+print(parallel [x / 2 for x in 10 to 1 step -3], parallel [x for x in 0.0 to 1.0 step 0.25], parallel [i for i in 5 to 1])
+print(sum(parallel [i for i in 1 to 1000]), parallel [i > 2 for i in 1 to 4])
+
+# a lot of memory in each core, cleaned many times
+thing Node
+    value = 0
+    next = []
+    func total()
+        t = value
+        for n in next
+            t += n.total()
+        return t
+func tree(depth, v)
+    n = Node(v)
+    if depth > 0
+        for i in 1 to 3
+            n.next.add(tree(depth - 1, v + i))
+    return n
+func work(i)
+    keep = []
+    for k in 1 to 20
+        t = tree(4, i)
+        if k % 10 == 0
+            keep.add(t)
+    text = ""
+    m = {}
+    for k in 1 to 100
+        text += "{k},"
+        m["k{k}"] = k
+    return "{keep[0].total() + keep[-1].value} {len(text)} {len(m)}"
+print(parallel [work(i) for i in 1 to 12] == [work(i) for i in 1 to 12])
+trees = parallel [tree(4, i) for i in 1 to 20]
+more = [tree(4, i) for i in 1 to 20]
+print([t.total() for t in trees] == [t.total() for t in more])
+trees[3].next[0].value = 1000          # after the loop, everything is ours again
+trees[3].next.add(Node(1))
+big.add("end")
+big[5] = "five"
+print(trees[3].total() - more[3].total(), big[5], len(big))
+
+# everything outside can be read
+base = 10
+table = {"a": 1, "b": 2}
+long = "é" * 500
+func look(k)
+    return table[k] + base + len(long)
+print(parallel [look(k) for k in ["a", "b"]])
+func inside(n)
+    extra = [n, 2]
+    extra.add(base)
+    return sum(parallel [e * n + len(extra) for e in extra])
+print(parallel [inside(i) for i in 1 to 3], inside(4))
+thing Team
+    names = ["a", "b"]
+    points = 5
+    func all()
+        return parallel ["{n}{points}" for n in names]
+print(Team().all(), parallel [parallel [i * k for k in 1 to 3] for i in 1 to 2])
+print(parallel [json.read("[{i}]").number("0") for i in 1 to 4])
+
+# errors: always the first one
+func bad(i)
+    if i > 500 and i % 3 == 0
+        fail("no {i}")
+    return i
+for round in 1 to 5
+    try
+        parallel_result = parallel [bad(i) for i in 1 to 5000]
+        print("??")
+    catch e
+        print(e)
+func change(l)
+    l.add(1)
+    return len(l)
+shared = [0]
+func field(n)
+    n.value = 1
+    return 1
+func put(m)
+    m["x"] = 1
+    return 1
+func item(l)
+    for i in 0 to len(l) - 1
+        l[i] = 5
+    return l[0]
+n = Node()
+m = {"x": 2}
+try
+    print(parallel [change(shared) for i in 1 to 3])
+catch e
+    print(e)
+try
+    print(parallel [field(n) for i in 1 to 3])
+catch e
+    print(e)
+try
+    print(parallel [put(m) for i in 1 to 3])
+catch e
+    print(e)
+try
+    print(parallel [item(shared) for i in 1 to 3])
+catch e
+    print(e)
+print(parallel [change([i]) + item([i, 2]) + put({"y": i}) + field(Node()) for i in 1 to 3], shared, n.value, m)
+print(len(parallel [random(1, 1000000) for i in 1 to 100]))
+parallel_list = [1, 2]
+parallel = [7, 8]
+print(parallel[1], parallel[0 to 0])

@@ -23,22 +23,27 @@ static DWORD WINAPI web_reader(void *p) {
     return 0;
 }
 static int web_curl(Show *in, Show *out, Show *err) {
-    SECURITY_ATTRIBUTES share = {sizeof share, NULL, TRUE};
-    HANDLE r[3], w[3];
-    for (int i = 0; i < 3; i++) {
-        if (!CreatePipe(&r[i], &w[i], &share, 0)) return -1;
-        SetHandleInformation(i ? r[i] : w[i], HANDLE_FLAG_INHERIT, 0); // our side stays here
-    }
     wchar_t path[MAX_PATH + 20], line[] = L"curl -q -K -";
     UINT n = GetSystemDirectoryW(path, MAX_PATH);
     if (!n || n >= MAX_PATH) return -1;
     wcscat(path, L"\\curl.exe");
+    SECURITY_ATTRIBUTES share = {sizeof share, NULL, TRUE};
+    HANDLE r[3], w[3];
+    out_lock(); // one start at a time: no curl must keep the pipes of another one open
+    for (int i = 0; i < 3; i++) {
+        if (!CreatePipe(&r[i], &w[i], &share, 0)) {
+            out_unlock();
+            return -1;
+        }
+        SetHandleInformation(i ? r[i] : w[i], HANDLE_FLAG_INHERIT, 0); // our side stays here
+    }
     STARTUPINFOW s = {.cb = sizeof s, .dwFlags = STARTF_USESTDHANDLES, .hStdInput = r[0], .hStdOutput = w[1], .hStdError = w[2]};
     PROCESS_INFORMATION p;
     BOOL ok = CreateProcessW(path, line, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &s, &p);
     CloseHandle(r[0]);
     CloseHandle(w[1]);
     CloseHandle(w[2]);
+    out_unlock();
     DWORD code = (DWORD)-1;
     if (ok) {
         WebRead a = {r[1], out}, b = {r[2], err};
@@ -64,8 +69,13 @@ static int web_curl(Show *in, Show *out, Show *err) {
 #else
 static int web_curl(Show *in, Show *out, Show *err) {
     int p[3][2];
+    out_lock(); // one start at a time: no curl must keep the pipes of another one open
+    signal(SIGPIPE, SIG_IGN);
     for (int i = 0; i < 3; i++) {
-        if (pipe(p[i])) return -1;
+        if (pipe(p[i])) {
+            out_unlock();
+            return -1;
+        }
         fcntl(p[i][0], F_SETFD, FD_CLOEXEC);
         fcntl(p[i][1], F_SETFD, FD_CLOEXEC);
     }
@@ -81,9 +91,9 @@ static int web_curl(Show *in, Show *out, Show *err) {
     close(p[0][0]);
     close(p[1][1]);
     close(p[2][1]);
+    out_unlock();
     int code = -1;
     if (!bad) {
-        void (*old)(int) = signal(SIGPIPE, SIG_IGN);
         for (size_t at = 0; at < in->len;) {
             ssize_t n = write(p[0][1], in->p + at, in->len - at);
             if (n < 0 && errno == EINTR) continue;
@@ -100,7 +110,6 @@ static int web_curl(Show *in, Show *out, Show *err) {
         while (waitpid(pid, &code, 0) < 0 && errno == EINTR) {}
         code = WIFEXITED(code) ? WEXITSTATUS(code) : 99;
         if (code == 127) code = -1;
-        signal(SIGPIPE, old);
     } else close(p[0][1]);
     close(p[1][0]);
     close(p[2][0]);

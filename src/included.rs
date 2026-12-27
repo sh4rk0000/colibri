@@ -24,6 +24,17 @@ pub struct Native {
     pub takes: &'static str,
     pub gives: char,
 }
+impl Native {
+    /// The module, if it can't be used by several cores at once.
+    pub fn alone(&self) -> Option<&str> {
+        let module = self.name[1..].split('_').next()?;
+        match module {
+            "json" | "web" => None,
+            "udp" => Some("net"),
+            m => Some(m),
+        }
+    }
+}
 const fn n(name: &'static str, takes: &'static str, gives: char) -> Native {
     Native { name, takes, gives }
 }

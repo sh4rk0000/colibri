@@ -3,7 +3,7 @@
 
 use crate::check::*;
 use crate::syntax::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 struct Gen<'a> {
@@ -21,6 +21,14 @@ struct Gen<'a> {
     around: Vec<Option<String>>,
     /// This function has a `try`: its variables must survive a jump.
     jumps: bool,
+    /// The functions made for the loops on several cores, before all the others.
+    workers: String,
+    loops: usize,
+    /// The functions that such a loop can call, and whether we are writing one of them.
+    shared_work: HashSet<usize>,
+    in_parallel: bool,
+    /// The list, map or thing that the last target is in.
+    owner: Option<String>,
 }
 
 /// What is done at each turn of a loop.
@@ -81,7 +89,8 @@ fn is_text(t: &Ty) -> u8 {
     (*t == Ty::Text) as u8
 }
 
-pub fn generate(c: &Checker, files: &[String]) -> String {
+/// `runtime` goes in front.
+pub fn generate(c: &Checker, files: &[String], runtime: &str) -> String {
     let mut g = Gen {
         c,
         out: String::new(),
@@ -94,6 +103,11 @@ pub fn generate(c: &Checker, files: &[String]) -> String {
         fast: HashMap::new(),
         around: vec![],
         jumps: false,
+        workers: String::new(),
+        loops: 0,
+        shared_work: c.parallel.iter().flat_map(|(f, _)| c.reach(*f).into_iter().chain([*f])).collect(),
+        in_parallel: false,
+        owner: None,
     };
     let mut head = String::new();
     for i in 0..c.things.len() {
@@ -120,9 +134,10 @@ pub fn generate(c: &Checker, files: &[String]) -> String {
     let name = |(f, inside): (&String, bool)| if inside { "NULL".into() } else { format!("{:?}", f.replace('\\', "/")) };
     let names: Vec<String> = files.iter().zip(included).map(name).collect();
     let _ = writeln!(head, "static const char *const all_files[] = {{{}}};", names.join(", "));
+    let threads = if g.loops > 0 { "#define THREADS 1\n" } else { "" };
     format!(
-        "{head}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
-        g.text_defs, g.desc_defs, g.out
+        "{threads}{runtime}{head}{}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
+        g.text_defs, g.desc_defs, g.workers, g.out
     )
 }
 
@@ -166,6 +181,7 @@ impl Gen<'_> {
         self.tmp = 0;
         self.around.clear();
         self.jumps = false;
+        self.in_parallel = self.shared_work.contains(&i);
         let c = self.c;
         let inst = &c.insts[i];
         let sig = if i == 0 { "static __attribute__((noinline)) void program(void)".into() } else { self.signature(i) };
@@ -311,8 +327,12 @@ impl Gen<'_> {
 
     /// Prepares the object and the index of a target; `place` then gives the C place to write to.
     fn target(&mut self, e: &Expr) -> Target {
+        self.owner = None;
         match &e.kind {
             Kind::Name(n) => {
+                if self.c.insts[self.inst].vars[&e.id] == VarRef::Field {
+                    self.owner = Some("self".into());
+                }
                 let (p, t) = self.var_ref(e.id, n);
                 Target::Place(p, t)
             }
@@ -321,27 +341,45 @@ impl Gen<'_> {
                 let v = self.expr(o);
                 let Ty::Thing(k) = ot else { unreachable!() };
                 let t = self.c.ty(&self.c.things[k].fields.iter().find(|f| f.0 == *n).unwrap().1);
+                self.owner = Some(v.clone());
                 Target::Place(format!("{v}->f_{n}"), t)
             }
             Kind::Index(o, i) => {
                 let ot = self.ty_of(o);
                 if let (Some(p), Ty::List(t)) = (self.fast.get(&e.id), &ot) {
-                    return Target::Place(p.clone(), (**t).clone());
+                    let place = Target::Place(p.clone(), (**t).clone());
+                    if let (true, Kind::Name(n)) = (self.in_parallel, &o.kind) {
+                        self.owner = Some(self.var_ref(o.id, n).0);
+                    }
+                    return place;
                 }
                 let v = self.expr(o);
-                match ot {
+                let t = match ot {
                     Ty::List(t) => {
                         let i = self.coerced(i, &Ty::Int);
-                        Target::Item(v, i, *t)
+                        Target::Item(v.clone(), i, *t)
                     }
                     Ty::Map(k, t) => {
                         let i = self.coerced(i, &k);
-                        Target::Entry(v, i, *k, *t)
+                        Target::Entry(v.clone(), i, *k, *t)
                     }
                     _ => unreachable!(),
-                }
+                };
+                self.owner = Some(v);
+                t
             }
             _ => unreachable!(),
+        }
+    }
+    /// A loop on several cores can only change what it made.
+    fn own(&mut self, v: &str, line: u32) {
+        if self.in_parallel {
+            self.line(&format!("OWN({v}, {line});"));
+        }
+    }
+    fn own_target(&mut self, line: u32) {
+        if let Some(v) = self.owner.take() {
+            self.own(&v, line);
         }
     }
     fn target_type(t: &Target) -> Ty {
@@ -395,6 +433,7 @@ impl Gen<'_> {
                 let vt = self.ty_of(&r[0]);
                 let v = self.expr(&r[0]);
                 let t = self.target(&l[0]);
+                self.own_target(line);
                 let v = self.convert(&v, &vt, &Self::target_type(&t), line);
                 self.store(&t, &v, line);
             }
@@ -402,12 +441,14 @@ impl Gen<'_> {
                 let vals: Vec<(String, Ty)> = r.iter().map(|e| (self.expr(e), self.ty_of(e))).collect();
                 for (t, (v, vt)) in l.iter().zip(vals) {
                     let t = self.target(t);
+                    self.own_target(line);
                     let v = self.convert(&v, &vt, &Self::target_type(&t), line);
                     self.store(&t, &v, line);
                 }
             }
             Do::Change(t, op, e) => {
                 let t = self.target(t);
+                self.own_target(line);
                 let vt = self.ty_of(e);
                 let v = self.expr(e);
                 let ty = Self::target_type(&t);
@@ -872,6 +913,7 @@ impl Gen<'_> {
                 self.line("}");
                 r
             }
+            Kind::Parallel(each) => self.parallel(each),
             Kind::Pick(test, a, b) => {
                 let t = self.ty_of(e);
                 let c = self.expr(test);
@@ -1020,6 +1062,114 @@ impl Gen<'_> {
         })
     }
 
+    /// The turns become a C function of their own, that every core calls for a part of the list.
+    fn parallel(&mut self, e: &Expr) -> String {
+        let Kind::Each(value, names, list, test) = &e.kind else { unreachable!() };
+        let line = e.at.code();
+        self.loops += 1;
+        let n = self.loops;
+        let t = self.ty_of(e);
+        let Ty::List(x) = &t else { unreachable!() };
+        // what the loop goes over: where it starts, and how many turns
+        let mut seen: Vec<(String, String, String)> = vec![]; // C type, name inside, value outside
+        let (source, count, item, item_ty);
+        if let Kind::Range(a, z, step) = &list.kind {
+            let dec = step.as_ref().is_some_and(|s| self.ty_of(s) == Ty::Dec);
+            item_ty = if dec { Ty::Dec } else { Ty::Int };
+            let a = self.coerced(a, &item_ty);
+            let z = self.coerced(z, &item_ty);
+            let s = step.as_ref().map_or(if dec { "1.0".into() } else { "INT64_C(1)".into() }, |s| self.coerced(s, &item_ty));
+            count = self.hold(&Ty::Int, &format!("range_count_{}({a}, {z}, {s}, {line})", kind_letter(&item_ty)));
+            seen.push((ctype(&item_ty), "a".into(), a));
+            seen.push((ctype(&item_ty), "s".into(), s));
+            source = "NULL".to_string();
+            item = format!("(a + ({})k * s)", ctype(&item_ty).trim());
+        } else {
+            let lt = self.ty_of(list);
+            let Ty::List(y) = &lt else { unreachable!() };
+            source = self.expr(list);
+            count = self.hold(&Ty::Int, &format!("{source}->len"));
+            item = format!("({})source->data[k]", ctype(y));
+            seen.push((ctype(&lt), "source".into(), source.clone()));
+            item_ty = (**y).clone();
+        }
+        // the variables that it reads
+        let c = self.c;
+        let inst = &c.insts[self.inst];
+        let mut inner: Vec<VarRef> = names.iter().map(|n| inst.vars[&n.1]).collect();
+        let mut used = vec![];
+        let mut look = |n: Node| {
+            if let Node::Expr(e) = n {
+                if let Kind::Each(_, names, ..) = &e.kind {
+                    inner.extend(names.iter().map(|n| inst.vars[&n.1]));
+                }
+                if let (Kind::Name(name), Some(v @ VarRef::Local(_))) = (&e.kind, inst.vars.get(&e.id)) {
+                    used.push((*v, e.id, name.clone()));
+                }
+            }
+        };
+        walk_expr(value, &mut look);
+        if let Some(t) = test {
+            walk_expr(t, &mut look);
+        }
+        for (v, id, name) in used {
+            let (place, ty) = self.var_ref(id, &name);
+            if !inner.contains(&v) && !place.starts_with("G.") && !seen.iter().any(|s| s.1 == place) {
+                seen.push((ctype(&ty), place.clone(), place));
+            }
+        }
+        if let (Some(t), Code::Func(_)) = (inst.thing, &inst.code) {
+            seen.push((format!("struct Thing{t} *"), "self".into(), "self".into()));
+        }
+
+        let outside = std::mem::take(&mut self.out);
+        let around = std::mem::take(&mut self.around);
+        let fast = std::mem::take(&mut self.fast);
+        let (jumps, was) = (std::mem::replace(&mut self.jumps, false), std::mem::replace(&mut self.in_parallel, true));
+        self.line(&format!("static void turns{n}(Job *job, int64_t from, int64_t to, void *mine, int64_t *at) {{"));
+        for (ty, name, _) in &seen {
+            self.line(&format!("{ty}{name} = ((struct Seen{n} *)job->seen)->{name};"));
+        }
+        self.line("for (int64_t k = from; k < to; k++) {\n*at = k;\nif (k > __atomic_load_n(&job->bad, __ATOMIC_RELAXED)) return;");
+        if names.len() == 2 {
+            self.loop_var(names[0].1, "k", &Ty::Int, line);
+        }
+        self.loop_var(names[names.len() - 1].1, &item, &item_ty, line);
+        if let Some(t) = test {
+            let c = self.expr(t);
+            self.line(&format!("if (!{c}) continue;\njob->keep[k] = 1;"));
+        }
+        let v = self.coerced(value, x);
+        let place = if is_ptr(x) { "Ptr".to_string() } else { ctype(x) };
+        self.line(&format!("(({place} *)job->out)[k] = {v};"));
+        if is_ptr(x) {
+            self.line(&format!("lP_add(mine, {v});"));
+        }
+        self.line("}\n}");
+        let body = std::mem::replace(&mut self.out, outside);
+        self.around = around;
+        self.fast = fast;
+        self.jumps = jumps;
+        self.in_parallel = was;
+        let room: String = seen.iter().map(|(t, n, _)| format!("    {t}{n};\n")).collect();
+        let _ = writeln!(self.workers, "struct Seen{n} {{\n{room}}};\n{body}");
+
+        let k = kind_letter(x);
+        let vals: Vec<String> = seen.iter().map(|s| s.2.clone()).collect();
+        let r = self.hold(&t, &format!("l{k}_new({count})"));
+        self.line(&format!("{r}->len = {count};\nstruct Seen{n} s{r} = {{{}}};", vals.join(", ")));
+        self.line(&format!("Job j{r} = {{.run = turns{n}, .seen = &s{r}, .out = (char *){r}->data, .count = {count}}};"));
+        if test.is_some() {
+            self.line(&format!("if (!(j{r}.keep = calloc((size_t){count} + 1, 1))) out_of_memory();"));
+        }
+        self.line(&format!("parallel(&j{r}, in_parallel ? lP_new(0) : NULL);"));
+        if test.is_some() {
+            self.line(&format!("if (j{r}.bad == INT64_MAX) {{\nint64_t n = 0;\nfor (int64_t i = 0; i < {count}; i++) if (j{r}.keep[i]) {r}->data[n++] = {r}->data[i];\n{r}->len = n;\n}}\nfree(j{r}.keep);"));
+        }
+        self.line(&format!("if (j{r}.bad != INT64_MAX) fail(j{r}.bad_line, \"%s\", j{r}.bad_text);\nKEEP({source});"));
+        r
+    }
+
     fn length(&mut self, v: &str, t: &Ty) -> String {
         let s = if *t == Ty::Text { format!("t_len({v})") } else { format!("{v}->len") };
         self.hold(&Ty::Int, &s)
@@ -1102,6 +1252,7 @@ impl Gen<'_> {
                     shown.push((self.expr(p), t));
                 }
             }
+            self.line("out_lock();");
             for (v, t) in shown {
                 if v.is_empty() {
                     self.line("out_char(' ');");
@@ -1112,7 +1263,7 @@ impl Gen<'_> {
             if n == "print" {
                 self.line("out_char('\\n');");
             }
-            self.line("out_end();");
+            self.line("out_end();\nout_unlock();");
             return None;
         }
         if let Some(f) = crate::included::native(n) {
@@ -1277,6 +1428,9 @@ impl Gen<'_> {
         let line = e.at.code();
         if n == "length" {
             return Some(self.length(v, ot));
+        }
+        if matches!(n, "add" | "insert" | "remove" | "remove_at" | "pop" | "sort" | "sort_by" | "clear" | "reverse" | "shuffle") {
+            self.own(v, line);
         }
         let s = match ot {
             Ty::List(x) => {
@@ -1446,7 +1600,7 @@ fn walk_expr(e: &Expr, f: &mut dyn FnMut(Node)) {
             walk_expr(a, f);
             walk_expr(b, f);
         }),
-        Kind::Neg(a) | Kind::Not(a) | Kind::Field(a, _) => walk_expr(a, f),
+        Kind::Neg(a) | Kind::Not(a) | Kind::Field(a, _) | Kind::Parallel(a) => walk_expr(a, f),
         Kind::And(a, b) | Kind::Or(a, b) | Kind::In(a, b) | Kind::Bin(_, a, b) | Kind::Index(a, b) => {
             walk_expr(a, f);
             walk_expr(b, f);

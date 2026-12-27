@@ -360,3 +360,56 @@ if true
 ---
 line 2: `import` can't be inside a block
 Hint: move it to the left edge
+===
+score = 0
+func win(i)
+    global score
+    score += i
+    return i
+print(parallel [win(i) for i in 1 to 3])
+---
+line 6: `win` can't run in a `parallel`: it changes `score`, which belongs to the whole program
+Hint: give the result with `return`, and use it after the loop
+===
+print(parallel [ask("{i}") for i in 1 to 3])
+---
+line 1: `ask` can't be used in a `parallel`
+Hint: do it before or after the loop
+===
+func f()
+    return ask("a")
+func g()
+    return f()
+print(parallel [g() for i in 1 to 3])
+---
+line 5: `f` can't run in a `parallel`: it uses `ask`
+Hint: give the result with `return`, and use it after the loop
+===
+import net
+print(parallel [net.udp().port for i in 1 to 3])
+---
+line 2: `net.udp` can't run in a `parallel`: `net` works on one core only
+Hint: give the result with `return`, and use it after the loop
+===
+print(parallel [c for c in "abc"])
+---
+line 1: `parallel` needs a list, but this is a text
+Hint: cut it first: text.lines() or text.split(",")
+===
+parallel for i in 1 to 3
+    print(i)
+---
+line 1: `parallel` goes in front of a list
+Hint: results = parallel [work(x) for x in list]
+===
+l = [0]
+func f(l, i)
+    l[0] = i
+    return i
+print(parallel [f(l, i) for i in 1 to 3])
+---
+line 3: a `parallel` can't change something that was made outside of it
+===
+print(parallel [10 / (i - 2) for i in 1 to 3])
+---
+line 1: can't divide by zero

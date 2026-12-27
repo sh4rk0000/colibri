@@ -24,7 +24,13 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-      - run: cargo test --release
+      - name: Test
+        shell: bash
+        run: | # what goes wrong is also shown on the page of the run
+          cargo test --release 2>&1 | tee log.txt || {
+            echo "::error::$(grep -v '^test .*ok$\|^$\|Compiling\|Running' log.txt | tail -60 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
 
   # programs made on Linux for every system...
   build:

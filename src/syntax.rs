@@ -86,6 +86,8 @@ pub enum Kind {
     Pick(Box<Expr>, Box<Expr>, Box<Expr>),
     /// [value for names in list if test]
     Each(Box<Expr>, Vec<(String, u32)>, Box<Expr>, Option<Box<Expr>>),
+    /// parallel [value for names in list if test]: always an Each inside
+    Parallel(Box<Expr>),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1266,6 +1268,17 @@ impl Parser {
                 if self.is("(") {
                     let a = self.args()?;
                     return Ok(self.mk(at, Kind::Call(n, a)));
+                }
+                if n == "parallel" && self.is("[") {
+                    let start = self.i;
+                    let list = self.atom()?;
+                    if matches!(list.kind, Kind::Each(..)) {
+                        return Ok(self.mk(at, Kind::Parallel(Box::new(list))));
+                    }
+                    self.i = start; // a list named parallel
+                }
+                if n == "parallel" && matches!(self.peek(), Tok::Name(x) if x == "for") {
+                    return err_hint(at, "`parallel` goes in front of a list", "results = parallel [work(x) for x in list]");
                 }
                 Ok(self.mk(at, Kind::Name(n)))
             }

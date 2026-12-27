@@ -81,7 +81,7 @@ fn load(file: &str) -> (check::Checker, syntax::Files) {
 fn to_c(file: &str) -> String {
     let (c, files) = load(file);
     let more: String = included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name)).map(|m| m.c).collect();
-    format!("{RUNTIME}{more}{}", gen::generate(&c, &files.names))
+    gen::generate(&c, &files.names, &(RUNTIME.to_string() + &more))
 }
 
 /// Zig comes next to `coli`: in `zig/` or `toolchain/zig/`, here or in a parent folder.

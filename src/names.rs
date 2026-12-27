@@ -201,7 +201,7 @@ impl Renamer<'_> {
             }
             Kind::Interp(v) | Kind::List(v) => v.iter_mut().try_for_each(|e| self.expr(e)),
             Kind::Map(v) => v.iter_mut().try_for_each(|(k, v)| self.expr(k).and_then(|_| self.expr(v))),
-            Kind::Neg(a) | Kind::Not(a) => self.expr(a),
+            Kind::Neg(a) | Kind::Not(a) | Kind::Parallel(a) => self.expr(a),
             Kind::And(a, b) | Kind::Or(a, b) | Kind::In(a, b) | Kind::Bin(_, a, b) | Kind::Index(a, b) => {
                 self.expr(a)?;
                 self.expr(b)

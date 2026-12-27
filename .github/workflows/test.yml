@@ -26,7 +26,7 @@ jobs:
           version: 0.17.1
       - name: Test
         shell: bash
-        run: bash .github/show.sh cargo test --release
+        run: bash .github/show.sh cargo test --release --no-fail-fast
       - name: A real window
         if: runner.os != 'Linux'
         shell: bash
@@ -63,6 +63,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash .github/show.sh bash .github/zig.sh ${{ matrix.zig }}
       - run: bash .github/show.sh rustup target add ${{ matrix.target }}
+      - run: bash .github/show.sh cargo test --release --no-fail-fast --target ${{ matrix.target }}
+        if: runner.os == 'Linux' # the others are tested with this target above
       - run: bash .github/show.sh cargo build --release --target ${{ matrix.target }}
       - run: bash .github/show.sh bash .github/pack.sh ${{ matrix.name }} ${{ matrix.target }}
 

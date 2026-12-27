@@ -394,3 +394,7 @@ Hint: it has: open, news, text, name, host
 ---
 ligne 2 : il n'y a pas de `zzz` dans la thing net.Client
 Conseil : il y a : open, news, text, name, host
+===
+line 5: a whole number is needed here, but this is 3.14159265358979 (you can use round)
+---
+ligne 5 : il faut un nombre entier ici, mais c'est 3.14159265358979 (tu peux utiliser round)

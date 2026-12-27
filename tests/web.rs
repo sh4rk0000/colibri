@@ -9,6 +9,25 @@ site = args()[0]
 print(web.get(site + "/a b/é?x=1").lines()[0])
 print(web.get(site, {"X-Key": "secret \"1\"\nX-Bad: 2"}).find("x-key: secret \"1\" X-Bad: 2") > 0)
 print(web.post(site, "line 1\nline \"2\" \\ é @x").ends_with("[line 1\nline \"2\" \\ é @x]"))
+print(web.get(site, {"X-Key": "1\r\0X-Bad: 2"}).find("x-key: 1  X-Bad: 2") > 0)
+try
+    web.post(site, "\0" + args()[1] + "/no.txt")   # these are only data
+catch e
+    print(e, file_exists(args()[1] + "/no.txt"))
+print(web.get(site, {"X-Key": ""}).find("x-key:") > 0)
+for method in ["GET / HTTP/1.1\r\nX-Bad: 1\r\n\r\nGET", "G\0", ""]
+    try
+        web.send(method, site)
+        print("??")
+    catch e
+        print("is not a method" in e)
+try
+    web.get(site, {"@Cargo.toml": "x"})
+catch e
+    print(e)
+web.download(site + "/file", "-")
+print(read_file("-").lines()[0])
+delete_file("-")
 print(web.post(site, "@Cargo.toml").ends_with("[@Cargo.toml]"), web.post(site, "").starts_with("POST / "))
 print(web.send("DELETE", site + "/x").lines()[0], web.send("PUT", site, 12).ends_with("[12]"))
 print(web.get(site + "/moved").lines()[0], web.get(site + "/empty") == "")
@@ -29,6 +48,14 @@ catch e
 const WANT: &str = r#"GET /a%20b/%C3%A9?x=1 HTTP/1.1
 true
 true
+true
+this data has a letter number 0, it can't be sent false
+true
+true
+true
+true
+"@Cargo.toml" can't be the name of a header (use letters, digits and -)
+GET /file HTTP/1.1
 true true
 DELETE /x HTTP/1.1 true
 GET /there HTTP/1.1 true

@@ -153,12 +153,14 @@ static void web_address(Show *s, Text *t) { // spaces and accents
     }
 }
 static int web_shown(Text *address) { return (int)(address->len > 200 ? 200 : address->len); }
-static int web_check(Text *address, Text *data, int line) { // is it for a file? See web.download
+static void web_check(Text *address, Text *method, Text *data, int line) {
     if (!(address->len > 7 && !memcmp(address->data, "http://", 7)) && !(address->len > 8 && !memcmp(address->data, "https://", 8)))
         fail(line, "\"%.*s\" is not the address of a page (it must start with https://)", web_shown(address), address->data);
-    int file = data->len > 0 && !data->data[0];
-    if (!file && memchr(data->data, 0, (size_t)data->len)) fail(line, "this data has a letter number 0, it can't be sent");
-    return file;
+    for (int64_t i = 0; i < method->len; i++) { // a space or a new line would begin something else
+        char c = method->data[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-')) fail(line, "\"%.*s\" is not a method (try GET, POST, PUT, PATCH or DELETE)", (int)(method->len > 40 ? 40 : method->len), method->data);
+    }
+    if (memchr(data->data, 0, (size_t)data->len)) fail(line, "this data has a letter number 0, it can't be sent");
 }
 static void web_answered(Text *address, int answer, int line) {
     if (answer >= 400) fail(line, "\"%.*s\" answered %d%s", web_shown(address), address->data, answer, answer == 404 ? " (this page doesn't exist)" : "");
@@ -167,13 +169,13 @@ static void web_answered(Text *address, int answer, int line) {
 PAGE(fetch) void page_fetch(const char *address, size_t address_n, const char *method, size_t method_n, const char *headers, size_t headers_n, const char *data, size_t data_n, int now); // now: the browser waits too
 static int web_status; // the number of the answer, 0: there is none
 FOR_PAGE(got) void page_got(int status) { web_status = status; }
-static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int line) {
-    int file = web_check(address, data, line);
+static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Text *file, int line) {
+    web_check(address, method, data, line);
     if (!waking) {
         Show url = {0};
         web_address(&url, address);
         out_flush();
-        page_fetch(url.p, url.len, method->data, (size_t)method->len, headers->data, (size_t)headers->len, data->data, file ? 0 : (size_t)data->len, no_pause);
+        page_fetch(url.p, url.len, method->data, (size_t)method->len, headers->data, (size_t)headers->len, data->data, (size_t)data->len, no_pause);
         free(url.p);
         if (!no_pause) {
             pausing = 1;
@@ -183,21 +185,23 @@ static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int
     waking = 0;
     if (!web_status) fail(line, "can't reach \"%.*s\": wrong address, no Internet, or this site doesn't let the pages of others read it", web_shown(address), address->data);
     web_answered(address, web_status, line);
-    if (!file) return t_new(given, given_n);
-    write_file(t_new(data->data + 1, (size_t)data->len - 1), t_new(given, given_n), "wb", line);
+    if (!file->len) return t_new(given, given_n);
+    write_file(file, t_new(given, given_n), "wb", line);
     return &t_empty;
 }
 #else
-static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int line) {
-    int shown = web_shown(address), file = web_check(address, data, line);
+static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Text *file, int line) {
+    int shown = web_shown(address);
+    web_check(address, method, data, line);
     Show in = {0}, out = {0}, err = {0}, url = {0};
     web_address(&url, address);
     SH(&in, "silent\nshow-error\nlocation\ngloboff\nmax-redirs = 10\nconnect-timeout = 20\nspeed-limit = 1\nspeed-time = 60\n"
             "proto = \"=http,https\"\nproto-redir = \"=http,https\"\nuser-agent = \"Colibri\"\nwrite-out = \"\\n%{http_code}\"\n");
     web_quote(&in, "url", url.p, (int64_t)url.len);
-    if (file) {
+    if (file->len) {
         SH(&in, "fail\n");
-        web_quote(&in, "output", data->data + 1, data->len - 1);
+        int out_of_here = file->len == 1 && file->data[0] == '-'; // for curl, that is not a file but the screen
+        web_quote(&in, "output", out_of_here ? "./-" : file->data, out_of_here ? 3 : file->len);
     } else if (method->len) {
         web_quote(&in, "request", method->data, method->len);
         if (data->len || !memcmp(method->data, "P", 1)) web_quote(&in, "data-raw", data->data, data->len);
@@ -205,7 +209,16 @@ static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int
     for (const char *p = headers->data, *end = p + headers->len; p < end;) {
         const char *q = memchr(p, '\n', (size_t)(end - p));
         if (!q) q = end;
-        if (q > p && *p != '@') web_quote(&in, "header", p, q - p);
+        const char *v = memchr(p, ':', (size_t)(q - p));
+        // for curl, @ is the name of a file, and nothing after the : takes a header away
+        if (!v || v == p || *p == '@') fail(line, "\"%.*s\" can't be the name of a header (use letters, digits and -)", (int)(v ? v - p > 60 ? 60 : v - p : 0), p);
+        const char *w = v + 1;
+        while (w < q && *w == ' ') w++;
+        Show h = {0};
+        sh(&h, p, (size_t)((w == q ? v : q) - p));
+        if (w == q) SH(&h, ";");
+        web_quote(&in, "header", h.p, (int64_t)h.len);
+        free(h.p);
         p = q + 1;
     }
     int code = web_curl(&in, &out, &err);

@@ -97,7 +97,7 @@ const fn n(name: &'static str, takes: &'static str, gives: char) -> Native {
 const NATIVES: &[Native] = &[
     n("_json_cut", "t", 'T'),
     n("_json_show", "a", 't'),
-    n("_web_run", "tttt", 't'),
+    n("_web_run", "ttttt", 't'),
     n("_web_encode", "t", 't'),
     n("_web_fields", "tt", 'T'),
     n("_web_headers", "tt", 'T'),

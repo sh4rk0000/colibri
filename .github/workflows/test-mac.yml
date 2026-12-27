@@ -20,7 +20,7 @@ jobs:
           version: 0.17.1
       - name: Test
         shell: bash
-        run: bash .github/show.sh cargo test --release
+        run: bash .github/show.sh cargo test --release --no-fail-fast
       - name: A real window
         run: bash .github/show.sh python3 tests/window.py
       - run: bash .github/show.sh cargo build --release

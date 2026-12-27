@@ -24,6 +24,8 @@ pub enum Go {
     /// Up to a line, or to another reason to stop.
     On(Option<u32>),
     Back,
+    /// Back to the last place that was marked, or to the start.
+    BackToMark,
     Quit,
 }
 /// The one who looks: the terminal or an editor.
@@ -39,6 +41,9 @@ pub trait Screen {
     fn is_marked(&self, _at: Pos) -> bool {
         false
     }
+    /// The program starts, maybe again to go back.
+    fn begin(&mut self) {}
+    fn out(&mut self, _t: &str) {}
 }
 type Shared<'s> = Rc<RefCell<&'s mut dyn Screen>>;
 
@@ -71,6 +76,7 @@ impl Real<'_> {
 impl World for Real<'_> {
     fn out(&mut self, t: &str) {
         self.out.borrow_mut().push_str(t);
+        self.screen.borrow_mut().out(t);
     }
     fn ask(&mut self) -> Option<String> {
         let question = self.out.borrow().rsplit('\n').next().unwrap_or("").to_string();
@@ -167,6 +173,8 @@ struct Walk<'s> {
     deep: usize,
     /// The same for each step.
     depths: Rc<RefCell<Vec<u16>>>,
+    /// The steps at a marked place.
+    marked: Rc<RefCell<Vec<usize>>>,
     back: Rc<Cell<Option<usize>>>,
     problem: Option<String>,
 }
@@ -186,9 +194,12 @@ impl<'s> Steps<Real<'s>> for Walk<'s> {
                 Go::Next => deep <= self.deep,
                 Go::Out => deep < self.deep,
                 Go::On(line) => line == Some(at.line) && at.file == 0,
-                Go::Back | Go::Quit => true,
+                Go::Back | Go::BackToMark | Go::Quit => true,
             };
-        stops |= self.screen.borrow().is_marked(at);
+        if self.screen.borrow().is_marked(at) {
+            stops = true;
+            self.marked.borrow_mut().push(self.count);
+        }
         if !stops && self.count % 1024 == 0 {
             stops = self.screen.borrow_mut().hurry();
         }
@@ -200,6 +211,12 @@ impl<'s> Steps<Real<'s>> for Walk<'s> {
         match self.go {
             Go::Back => {
                 self.back.set(Some(before(&self.depths.borrow(), self.count, deep)));
+                false
+            }
+            Go::BackToMark => {
+                let mut marked = self.marked.borrow_mut();
+                marked.retain(|m| *m < self.count);
+                self.back.set(Some(marked.last().copied().unwrap_or(1)));
                 false
             }
             Go::Quit => false,
@@ -215,18 +232,19 @@ fn before(depths: &[u16], count: usize, deep: usize) -> usize {
 
 /// Runs the program until the screen has seen enough. `from`: the first place to stop, 0 for only where
 /// the screen wants.
-pub fn walk(c: &Checker, files: &Files, screen: &mut dyn Screen, args: &[String], from: usize) {
+pub fn walk(c: &Checker, names: &[String], screen: &mut dyn Screen, args: &[String], from: usize) {
     let screen: Shared = Rc::new(RefCell::new(screen));
     let seed = crate::random_number();
-    let (kept, depths) = (Rc::new(RefCell::new(vec![])), Rc::new(RefCell::new(vec![])));
+    let (kept, depths, marked) = (Rc::new(RefCell::new(vec![])), Rc::new(RefCell::new(vec![])), Rc::new(RefCell::new(vec![])));
     let mut target = from;
     let mut problem: Option<String> = None;
     loop {
+        screen.borrow_mut().begin();
         let world = Real { screen: screen.clone(), kept: kept.clone(), used: 0, jumped: 0.0, window: NoWindow::default(), out: Default::default() };
         let back = Rc::new(Cell::new(None));
         let mut run = Run::new(c, world, seed, args.to_vec());
         let go = Go::On(None);
-        run.steps = Some(Box::new(Walk { screen: screen.clone(), count: 0, target, go, deep: 0, depths: depths.clone(), back: back.clone(), problem: problem.take() }));
+        run.steps = Some(Box::new(Walk { screen: screen.clone(), count: 0, target, go, deep: 0, depths: depths.clone(), marked: marked.clone(), back: back.clone(), problem: problem.take() }));
         let end = run.run();
         if let Some(n) = back.get() {
             target = n;
@@ -237,7 +255,7 @@ pub fn walk(c: &Checker, files: &Files, screen: &mut dyn Screen, args: &[String]
             End::Fail(line, msg) => {
                 // again up to this line, to see everything at the moment of the mistake
                 let line = run.line(line);
-                let text = if line >> 20 == 0 { format!("Error on line {line}: \0") } else { format!("Error in {}, line {}: \0", files.names[(line >> 20) as usize], line & 0xfffff) };
+                let text = if line >> 20 == 0 { format!("Error on line {line}: \0") } else { format!("Error in {}, line {}: \0", names[(line >> 20) as usize], line & 0xfffff) };
                 target = seen;
                 let text = language::say(&text).replace('\0', &msg); // already translated, or from the program
                 if seen == 0 || seen >= MOST {
@@ -597,36 +615,42 @@ mod system {
     }
 }
 
-pub fn start(file: &str, args: &[String]) {
-    let (c, files) = crate::load(file);
-    no_step(&c, &files);
+pub fn start(args: &[String]) {
+    if args.first().is_some_and(|a| a == "--debugger") {
+        return crate::debugger::start();
+    }
+    let file = crate::command::program(args.first().map(|a| a.as_str()), "step");
+    let (c, files) = crate::load(&file);
+    if let Some(what) = cannot(&c, &files) {
+        stop(&format!("Error: `{what}` doesn't work step by step\nHint: use `print` to see the values, with coli watch {file}"));
+    }
+    if has_window(&files) {
+        eprintln!("{WINDOW}");
+    }
     let color = std::io::stdout().is_terminal() && std::io::stdin().is_terminal();
     let mut t = Terminal { files: &files, keyboard: Keyboard::new(), old: HashMap::new(), color, steps: 0 };
-    walk(&c, &files, &mut t, args, 1);
+    walk(&c, &files.names, &mut t, &args[1..], 1);
 }
-/// What can't be done step by step is said before starting.
-pub fn no_step(c: &Checker, files: &Files) {
+pub const WINDOW: &str = "Step by step, the window is not shown: no key is down, and the mouse is at 0, 0.";
+fn uses(files: &Files, module: &str) -> bool {
+    files.names.iter().zip(&files.included).any(|(n, i)| *i && n == module)
+}
+pub fn has_window(files: &Files) -> bool {
+    uses(files, "game")
+}
+/// What the interpreter doesn't do is said before starting.
+pub fn cannot(c: &Checker, files: &Files) -> Option<&'static str> {
     use crate::gen::{walk_all, Node};
     use crate::syntax::{Expr, Kind};
-    let used = |m: &str| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m);
-    let mut found = None;
-    for (module, what) in [("store", "store"), ("net", "net")] {
-        if used(module) && !used("web") {
-            found = Some(what);
+    let mut found = ["store"].into_iter().find(|m| uses(files, m));
+    let program = c.program();
+    walk_all(c, &program, &mut |_, n| {
+        let Node::Expr(Expr { kind: Kind::Call(f, _), .. }) = n else { return };
+        if f == "_site_open" {
+            found = Some("web.serve");
+        } else if f.starts_with("_net_") || f.starts_with("_udp_") {
+            found = found.or(Some("net"));
         }
-    }
-    if used("web") {
-        let program = c.program();
-        walk_all(c, &program, &mut |_, n| {
-            if matches!(n, Node::Expr(Expr { kind: Kind::Call(f, _), .. }) if f == "_site_open") {
-                found = Some("web.serve");
-            }
-        });
-    }
-    if let Some(f) = found {
-        stop(&format!("Error: `{f}` doesn't work step by step\nHint: put `print` where you want to see something, then: coli watch {}", files.names[0]));
-    }
-    if used("game") {
-        eprintln!("The window is not shown step by step: no key is down, and the mouse is at 0, 0.");
-    }
+    });
+    found
 }

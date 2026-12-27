@@ -16,6 +16,7 @@ macro_rules! eprintln {
 mod blocks;
 mod check;
 mod command;
+mod debugger;
 mod find;
 mod gen;
 mod https;
@@ -600,7 +601,7 @@ fn start() {
         Some("blocks") => blocks::start(after),
         Some("run") => run(&file("run"), &args[2..]),
         Some("watch") => watch::start(&file("watch"), &args[2..]),
-        Some("step") => step::start(&file("step"), &args[2..]),
+        Some("step") => step::start(after),
         Some("speed") => speed::run(&file("speed"), &args[2..]),
         Some("build") => build(after),
         Some("check") if after.first().is_some_and(|a| a == "--json") => check_for_editors(&args[2..]),

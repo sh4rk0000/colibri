@@ -142,6 +142,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:348px minmax(0,1fr) 
 .selected>.row>.bar,.row.selected>.bar{outline:.18em solid var(--ink);outline-offset:.1em}
 .value.selected,.slot.selected{outline:.18em solid var(--ink);outline-offset:.08em}
 .wrong>.row:first-child>.bar{outline:.2em solid var(--red);outline-offset:.12em;animation:shake .32s}
+.now>.row:first-child>.bar{outline:.24em solid #ffb300;outline-offset:.1em;box-shadow:0 0 0 .55em #ffb30045}
 .bubble{position:relative;z-index:3;display:flex;align-items:flex-start;gap:8px;width:max-content;max-width:min(430px,70vw);margin:9px 0 7px 6px;padding:10px 8px 10px 10px;border-radius:6px 16px 16px 16px;background:var(--card);border:2px solid var(--red);font:600 15px/1.35 var(--round);white-space:normal;user-select:text;-webkit-user-select:text}
 .bubble small{display:block;margin-top:3px;color:var(--soft);font-weight:500;font-size:14px}
 .bubble img{flex:none}.bubble .fix{display:block;margin-top:8px;height:34px;padding:0 12px;border-radius:10px;background:var(--brand);color:var(--on);font-weight:700}
@@ -184,6 +185,23 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:348px minmax(0,1fr) 
 #out{flex:1;min-height:0;overflow:auto;margin:0;padding:2px 16px 14px;font:14.5px/1.4 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}
 #out .bad{color:var(--red)}#out .me{color:var(--brand);font-weight:700}#out .note{color:var(--soft);font-family:var(--round)}
 .calm{height:100%;display:grid;place-content:center;justify-items:center;gap:8px;color:var(--soft);font:500 15px/1.4 var(--round);text-align:center;white-space:normal}
+/* step by step: the buttons, then the variables */
+#steps{flex:none;display:flex;flex-direction:column;max-height:68%;border-bottom:1.5px solid var(--line)}
+.stepping #side{grid-template-rows:minmax(0,1fr) minmax(0,1.6fr)}
+.stepping #slow{background:var(--hit)}.stepping .page #mark{background:#ffb30045}
+.moves{display:flex;align-items:center;gap:4px;padding:0 10px 8px}.moves #play{background:var(--brand);color:var(--on)}.moves .round{height:38px}
+.speed{flex:1;display:flex;align-items:center;gap:6px;margin-left:8px;color:var(--soft)}.speed input{flex:1;min-width:40px;accent-color:var(--brand)}
+#values{overflow:auto;min-height:0;padding:0 14px 10px;scrollbar-width:thin}
+#values h3{margin:8px 0 2px;font-size:13px;color:var(--soft)}
+.variable{display:flex;align-items:baseline;gap:9px;padding:4px 6px;border-radius:9px}
+.variable>b{flex:none;padding:1px 9px;border-radius:8px;background:#b04d00;color:#fff;font-size:14px}
+.variable>span{min-width:0;font:600 14.5px/1.4 var(--mono);overflow-wrap:anywhere}
+.is-number{color:var(--num)}.is-text{color:var(--str)}.is-bool{color:var(--key)}
+.items{display:flex;flex-wrap:wrap;gap:4px}
+.items i{display:inline-grid;padding:1px 7px 2px;border:1.5px solid var(--line);border-radius:7px;background:var(--back);font-style:normal;text-align:center}
+.items small{font:500 11px/1.2 var(--round);color:var(--soft)}
+.fresh{animation:fresh 1s ease-out}
+@keyframes fresh{from{background:#ffb30080}}
 #ask{display:flex;gap:8px;padding:10px;border-top:1.5px solid var(--line)}
 #ask input,.popup input:not([type=color]){flex:1;min-width:0;height:42px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--back);outline:none}
 #ask input:focus,.popup input:focus{border-color:var(--brand)}

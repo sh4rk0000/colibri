@@ -120,7 +120,7 @@ for turn in 1 to 2
         db.close()
         print("opened")
     catch e
-        print(e.split(":")[0].split("is ")[-1])
+        print("damaged" if "is damaged" in e else e)
 print(store.repair(args()[0]))
 db = store.open(args()[0])
 print(db.names(), db.get("good", 0))

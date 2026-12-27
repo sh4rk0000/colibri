@@ -38,7 +38,7 @@ No types to write, no `:`, no `self.`, no null. The whole language fits on [one 
 
 ### ⚡ Fast
 
-The compiler works out every type, then LLVM optimizes. In the same league as Rust, [7 to 275 times faster than Python](#speed).
+The compiler works out every type, then LLVM optimizes. As fast as Rust on most small programs, and [8 to 260 times faster than Python](#speed).
 
 </td>
 </tr>
@@ -54,7 +54,7 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 
 ### 📦 Alone
 
-`coli build` makes one small file per system, often under 100 KB. Nothing to install on the other side.
+`coli build` makes one file per system, around 100 KB for a small program. Nothing to install on the other side.
 
 </td>
 </tr>
@@ -261,9 +261,11 @@ Ready to use: [`table`, `chart`, `csv` and `stats`](packages). A package is only
 
 ## Speed
 
+Out of eleven small programs, eight are faster in Colibri than in Rust, one takes the same time, and two are slower: `image` (1.1 times) and `nbody` (1.4 times). And Colibri always checks that whole numbers don't overflow.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img alt="Time of seven programs in Colibri and Rust. The numbers are in the table below." src="assets/speed-light.svg" width="100%">
+  <img alt="Time of eleven programs in Colibri and Rust. The numbers are in the table below." src="assets/speed-light.svg" width="100%">
 </picture>
 
 <details>
@@ -272,17 +274,21 @@ Ready to use: [`table`, `chart`, `csv` and `stats`](packages). A package is only
 
 | Seconds | Colibri | Rust 1.100 | Rust, overflow checks on | Python 3.9 |
 |:--|--:|--:|--:|--:|
-| matrix | **0.053** | 0.105 | 0.106 | 14.6 |
-| sort | **0.061** | 0.109 | 0.113 | 3.2 |
-| words | **0.208** | 0.274 | 0.270 | 1.5 |
-| fib | 0.226 | **0.174** | 0.227 | 14.2 |
-| sieve | 0.046 | **0.033** | 0.041 | 3.1 |
-| nbody | 0.179 | **0.124** | 0.125 | 31.2 |
-| trees | 0.104 | **0.095** | 0.095 | 14.2 |
+| matrix | **0.053** | 0.105 | 0.105 | 13.9 |
+| sort | **0.057** | 0.105 | 0.108 | 2.9 |
+| fib | **0.115** | 0.168 | 0.217 | 13.9 |
+| chains | **0.076** | 0.105 | 0.105 | 0.7 |
+| words | **0.197** | 0.270 | 0.270 | 1.5 |
+| people | **0.041** | 0.051 | 0.051 | 1.3 |
+| letters | **0.134** | 0.152 | 0.156 | 4.8 |
+| sieve | **0.025** | 0.027 | 0.035 | 2.9 |
+| trees | **0.090** | **0.090** | 0.090 | 11.9 |
+| image | 0.067 | **0.059** | 0.077 | 13.4 |
+| nbody | 0.176 | **0.123** | 0.124 | 30.3 |
 
-Apple M4, best of 5 runs (one run for Python), Rust with `opt-level=3`. The [three versions](bench) use the same algorithm and are written simply: an expert could make some of the Rust ones faster. Colibri always checks that whole numbers don't overflow, Rust doesn't by default. Try it with `python3 bench/run.py`.
+Apple M4, best of 10 runs (2 for Python), Rust with `opt-level=3`. The [three versions](bench) use the same algorithm and are written simply: an expert could make some of the Rust ones faster. Rust doesn't check overflows by default, so its time with the checks is there too. Try it with `python3 bench/run.py`.
 
-All this uses one core. With [`parallel`](GUIDE.md#use-every-core-of-the-computer), counting prime numbers went 4.7 times faster on the same computer (4 fast cores, 6 slow ones).
+All this uses one core. With [`parallel`](GUIDE.md#use-every-core-of-the-computer), counting prime numbers went 4.9 times faster on the same computer (4 fast cores, 6 slow ones).
 
 </details>
 

@@ -165,7 +165,7 @@ export default {
     lists: "Listes", texts: "Textes", functions: "Fonctions", things: "Choses", ui: "Fenêtres", sounds: "Sons", time: "Hasard et temps", files: "Fichiers et plus",
   },
   samples: {
-    "Hello!": "Bonjour !", "What is your name?": "Comment tu t'appelles ?", "Hello ": "Bonjour ", "My game": "Mon jeu", "My window": "Ma fenêtre", "Click me": "Clique ici", "Bravo!": "Bravo !",
+    "Hello!": "Bonjour !", "Your name?": "Ton nom ?", "Hello ": "Bonjour ", "My game": "Mon jeu", "My window": "Ma fenêtre", "Click me": "Clique ici", "Bravo!": "Bravo !",
     "kiwi": "kiwi", "apple": "pomme", "banana": "banane", "cherry": "cerise", "Your name": "Ton nom", "Louder": "Plus fort", "Sorry": "Désolé", "It didn't work": "Ça n'a pas marché", "notes.txt": "notes.txt", "one, two": "un, deux", "small": "petit", "big": "grand",
     name: "nom", score: "score", fruits: "fruits", fruit: "fruit", ages: "ages", answer: "réponse", hero: "héros", Hero: "Héros", life: "vie", hit: "touche", damage: "coup", greet: "saluer", size: "taille", loud: "fort", error: "erreur", double: "double",
   },

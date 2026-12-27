@@ -3,7 +3,7 @@
 
 /** Families, in the order of the page. The first ones are shown at once, the others on demand. */
 export const FAMILIES = [
-  ["show", ["print(\"Hello!\")", "= ask(\"What is your name?\")", "= \"Hello {name}\""],
+  ["show", ["print(\"Hello!\")", "= ask(\"Your name?\")", "= \"Hello {name}\""],
     ["write(\"Hello \")", "= color(\"Bravo!\", \"green\")", "= number(\"12\")", "= text(12)", "= is_number(answer)", "print()", "clear()"]],
   ["variables", ["score = 0", "score += 1"], ["score -= 1", "score *= 2", "a, b = b, a", "global score"]],
   ["loops", ["repeat 10", "for i in 1 to 10", "repeat"], ["while score < 10", "for fruit in fruits", "= 1 to 10", "= 0 to 100 step 10", "break", "continue"]],

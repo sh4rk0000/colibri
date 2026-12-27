@@ -88,6 +88,7 @@ class App {
     this.names = "";
     this.store.open(M.program(tree ? tree.map(M.number) : [M.make("code", text.trimEnd())]));
     $("canvas").scrollTo(0, 0);
+    this.sheet(false);
   }
   redraw() { draw.speak(this.words); draw.draw(this.store.root, $("program")); this.mark(); }
 
@@ -256,7 +257,7 @@ class App {
   }
   dropped(moved) {
     this.lastDrop = performance.now();
-    if (!moved) tour.tell("dropped");
+    if (!moved) { this.sheet(false); tour.tell("dropped"); }
   }
   justDragged() { return performance.now() - (this.lastDrop ?? -1e9) < 80; }
   typed() { tour.tell("typed"); }

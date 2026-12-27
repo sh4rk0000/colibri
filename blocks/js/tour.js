@@ -35,6 +35,7 @@ const target = () => {
 };
 function show() {
   if (!now) return;
+  cancelAnimationFrame(now.frame);
   const [title, text] = now.app.words.tour[now.step];
   now.box?.remove();
   now.ring?.remove();
@@ -56,7 +57,8 @@ function follow() {
     if (x + w > innerWidth - 10) { x = innerWidth - w - 10; y = r.bottom + 18; }
     if (y < 8) y = r.bottom + 16;
     // never over the place where the block goes
-    if (now.step === 1) { x = r.left; y = r.bottom + 26; }
+    if (now.step === 1) { x = Math.max(8, Math.min(r.left, innerWidth - w - 8)); y = r.bottom + 26; }
+    if (now.step === 0 && !wide && document.body.classList.contains("sheet")) y = innerHeight - h - 90;
     if (now.step === 0 && wide) { const c = $("canvas").getBoundingClientRect(); x = c.left + 26; y = c.top + 230; }
     box.style.transform = `translate(${Math.round(x)}px, ${Math.round(Math.max(8, Math.min(y, innerHeight - h - 8)))}px)`;
     Object.assign(ring.style, { transform: `translate(${r.left - 6}px, ${r.top - 6}px)`, width: r.width + 12 + "px", height: r.height + 12 + "px" });

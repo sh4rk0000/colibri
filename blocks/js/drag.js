@@ -138,9 +138,11 @@ function scroll() {
   if (!drag) return;
   const canvas = $("canvas"), c = canvas.getBoundingClientRect(), edge = 56;
   const speed = (at, low, high) => at < low + edge ? -Math.min(1, (low + edge - at) / edge) : at > high - edge ? Math.min(1, (at - high + edge) / edge) : 0;
-  if (drag.x > c.left && drag.x < c.right) {
+  // on a phone the bin is at the bottom of the program
+  const bin = drag.moved && document.querySelector(".bin").getBoundingClientRect(), bottom = bin && bin.top > c.top + 100 ? Math.min(bin.top, c.bottom) : c.bottom;
+  if (drag.x > c.left && drag.x < c.right && drag.y < bottom) {
     const top = canvas.scrollTop, left = canvas.scrollLeft;
-    canvas.scrollTop += Math.round(speed(drag.y, c.top, c.bottom) * 16);
+    canvas.scrollTop += Math.round(speed(drag.y, c.top, bottom) * 16);
     canvas.scrollLeft += Math.round(speed(drag.x, c.left - edge, c.right) * 12);
     if (canvas.scrollTop !== top || canvas.scrollLeft !== left) move(drag.x, drag.y);
   }

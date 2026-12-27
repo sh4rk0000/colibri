@@ -216,6 +216,8 @@ can't read {file} ({reason})
     impossible de lire {file} ({reason})
 {file} is not a text file (save it as UTF-8)
     {file} n'est pas un fichier texte (enregistre-le en UTF-8)
+{word} is not written in UTF-8
+    {word} n'est pas écrit en UTF-8
 the function `{name}` already exists
     la fonction `{name}` existe déjà
 the thing `{name}` already exists

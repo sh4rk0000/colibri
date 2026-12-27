@@ -1,0 +1,138 @@
+# Finds texts that look like something, with a pattern.
+#
+#   import pattern
+#   pattern.matches("cat.png", "*.png")                          true
+#   pattern.parts("Zoe is 12 years old", "* is # years old")     ["Zoe", "12"]
+#   pattern.find_all("Call 12 or 345", "#")                      ["12", "345"]
+#   pattern.replace("12 cats, 1 dog", "# cats", "$1 lions")      "12 lions, 1 dog"
+#
+# In a pattern:   *  any letters, or none
+#                 ?  one letter
+#                 #  a whole number
+# Everything else is only itself. Big and small letters are different: use lower() on both
+# if you want them to be the same.
+
+# Where a part of the pattern without * stops when it starts at `at`, or -1.
+# What the ? and the # took goes in `taken`.
+func step(letters, at, part, taken)
+    i = at
+    for c in part
+        if i >= len(letters)
+            return -1
+        if c == "#"
+            from = i
+            while i < len(letters) and letters[i] in "0123456789"
+                i += 1
+            if i == from
+                return -1
+            taken.add(glue(letters, from, i))
+        elif c == "?"
+            taken.add(letters[i])
+            i += 1
+        elif c == letters[i]
+            i += 1
+        else
+            return -1
+    return i
+
+func glue(letters, from, end)
+    return letters[from to end - 1].join("") if end > from else ""
+
+# Looks for the pattern exactly at `at`. Gives the end, or -1. With `whole`, it must go up to the
+# end of the text; without it, a * takes as little as it can and stays on its line.
+func look(letters, at, pattern, taken, whole)
+    pieces = pattern.split("*")
+    i = step(letters, at, pieces[0], taken)
+    if len(pieces) == 1
+        return i if i == len(letters) or not whole else -1
+    for n in 1 to len(pieces) - 1
+        if i < 0
+            return -1
+        last = n == len(pieces) - 1
+        from = i
+        found = -1
+        while found < 0
+            if last and pieces[n] == ""
+                # nothing after the *: it takes all that is left
+                i = len(letters) if whole else line_end(letters, i)
+                taken.add(glue(letters, from, i))
+                return i
+            more = []
+            found = step(letters, i, pieces[n], more)
+            if found >= 0 and whole and last and found < len(letters)
+                found = -1
+            if found >= 0
+                taken.add(glue(letters, from, i))
+                for t in more
+                    taken.add(t)
+            elif i >= len(letters) or (not whole and letters[i] == "\n")
+                return -1
+            i += 1
+        i = found
+    return i
+
+func line_end(letters, at)
+    i = at
+    while i < len(letters) and letters[i] != "\n"
+        i += 1
+    return i
+
+func check(pattern)
+    if pattern.replace("*", "") == ""
+        fail("this pattern fits everything: put something next to the *")
+
+# Does the whole text look like the pattern?
+func matches(t, pattern)
+    return look([c for c in t], 0, pattern, [], true) >= 0
+
+# What each *, ? and # stands for, in order. An empty list when the text doesn't look like the pattern.
+func parts(t, pattern)
+    taken = []
+    if look([c for c in t], 0, pattern, taken, true) < 0
+        taken.clear()
+    return taken
+
+# Everything inside the text that looks like the pattern.
+func find_all(t, pattern)
+    check(pattern)
+    letters = [c for c in t]
+    out = []
+    i = 0
+    while i < len(letters)
+        end = look(letters, i, pattern, [], false)
+        if end > i
+            out.add(glue(letters, i, end))
+            i = end
+        else
+            i += 1
+    return out
+
+# Changes everything that looks like the pattern. In `by`, $1 is what the first *, ? or # stands
+# for, $2 the second one, up to $9.
+func replace(t, pattern, by)
+    check(pattern)
+    letters = [c for c in t]
+    out = []
+    i = 0
+    while i < len(letters)
+        taken = []
+        end = look(letters, i, pattern, taken, false)
+        if end > i
+            out.add(fill(by, taken))
+            i = end
+        else
+            out.add(letters[i])
+            i += 1
+    return out.join("")
+
+func fill(by, taken)
+    pieces = by.split("$")
+    out = [pieces[0]]
+    for n in 1 to len(pieces) - 1
+        p = pieces[n]
+        place = "123456789".find(p[0]) if p != "" else -1
+        if 0 <= place < len(taken)
+            out.add(taken[place] + p[1 to len(p) - 1])
+        else
+            out.add("$" + p)
+    return out.join("")

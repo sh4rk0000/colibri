@@ -1,0 +1,150 @@
+# Days, months and calendars.
+#
+#   import dates
+#   print(dates.show(dates.today()))              Sunday 27 December 2026
+#   print(dates.between(dates.today(), "2027-07-14"), "days before the party")
+#   print(dates.calendar(2026, 12))
+#
+# A date is a text like "2026-12-27". Two of them can be compared with < and >, and a list of
+# dates sorts well. Names of days and months are in English, or in French with "fr".
+
+day_names = {
+    "en": "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(" "),
+    "fr": "lundi mardi mercredi jeudi vendredi samedi dimanche".split(" "),
+}
+month_names = {
+    "en": "January February March April May June July August September October November December".split(" "),
+    "fr": "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split(" "),
+}
+
+func today()
+    return date()[0 to 9]
+
+# make(2026, 7, 14) is "2026-07-14". A day that doesn't exist is an error.
+func make(year, month, day)
+    d = digits(year, 4) + "-" + digits(month, 2) + "-" + digits(day, 2)
+    if not is_date(d)
+        fail("{day}/{month}/{year} is not a day that exists")
+    return d
+
+func digits(n, size)
+    t = "{n}"
+    return "0" * (size - len(t)) + t
+
+# Is it a date, like "2026-12-27", and a day that exists?
+func is_date(t)
+    parts = t.split("-")
+    if len(parts) != 3 or len(parts[0]) != 4 or len(parts[1]) != 2 or len(parts[2]) != 2
+        return false
+    for c in parts.join("")
+        if c not in "0123456789"
+            return false
+    year = number(parts[0])
+    month = number(parts[1])
+    return year > 0 and month in 1 to 12 and number(parts[2]) in 1 to month_length(year, month)
+
+func check(d)
+    if not is_date(d)
+        fail("\"{d}\" is not a date: write it like 2026-12-27")
+
+func year(d)
+    check(d)
+    return number(d[0 to 3])
+
+func month(d)
+    check(d)
+    return number(d[5 to 6])
+
+func day(d)
+    check(d)
+    return number(d[8 to 9])
+
+# Does this year have a 29 February?
+func leap(year)
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+# How many days are in this month: 28 to 31.
+func month_length(year, month)
+    if month == 2
+        return 29 if leap(year) else 28
+    return 30 if month in [4, 6, 9, 11] else 31
+
+# The number of a day: 1 is the first day of year 1, a Monday.
+func count(d)
+    y = year(d) - 1
+    n = y * 365 + y // 4 - y // 100 + y // 400 + day(d)
+    for m in 1 to month(d) - 1
+        n += month_length(y + 1, m)
+    return n
+
+func from_count(n)
+    if n < 1 or n > 3652059
+        fail("dates only go from year 1 to year 9999")
+    y = max(n // 366, 1)
+    while count(digits(y, 4) + "-12-31") < n
+        y += 1
+    left = n - count(digits(y, 4) + "-01-01") + 1
+    m = 1
+    while left > month_length(y, m)
+        left -= month_length(y, m)
+        m += 1
+    return make(y, m, left)
+
+# The date some days later, or before with a number below 0.
+func add(d, days)
+    return from_count(count(d) + days)
+
+# The same day some months later. 31 January + 1 month is the last day of February.
+func add_months(d, months)
+    all = year(d) * 12 + month(d) - 1 + months
+    y = all // 12
+    if y < 1 or y > 9999
+        fail("dates only go from year 1 to year 9999")
+    return make(y, all % 12 + 1, min(day(d), month_length(y, all % 12 + 1)))
+
+# How many days from `first` to `last`. Below 0 when `last` comes before.
+func between(first, last)
+    return count(last) - count(first)
+
+# How old is somebody born on this day?
+func age(birthday, now = "")
+    d = now if now != "" else today()
+    years = year(d) - year(birthday)
+    return years if d[5 to 9] >= birthday[5 to 9] else years - 1
+
+# 1 for Monday, 7 for Sunday.
+func weekday(d)
+    return (count(d) - 1) % 7 + 1
+
+# "Sunday", or "dimanche" with "fr".
+func day_name(d, language = "en")
+    return names(day_names, language)[weekday(d) - 1]
+
+# "December", or "décembre" with "fr".
+func month_name(d, language = "en")
+    return names(month_names, language)[month(d) - 1]
+
+func names(all, language)
+    if language not in all
+        fail("dates knows the languages \"en\" and \"fr\", not \"{language}\"")
+    return all[language]
+
+# The date in words: Sunday 27 December 2026.
+func show(d, language = "en")
+    return "{day_name(d, language)} {day(d)} {month_name(d, language)} {year(d)}"
+
+# A month as a small table, the weeks start on Monday.
+func calendar(year, month, language = "en")
+    first = make(year, month, 1)
+    title = month_name(first, language) + " {year}"
+    lines = [" " * ((20 - len(title)) // 2) + title]
+    lines.add([n[0 to 1] for n in names(day_names, language)].join(" "))
+    row = ["  "] * (weekday(first) - 1)
+    for d in 1 to month_length(year, month)
+        row.add(" {d}" if d < 10 else "{d}")
+        if len(row) == 7
+            lines.add(row.join(" "))
+            row = []
+    if len(row) > 0
+        lines.add(row.join(" "))
+    return lines.join("\n")

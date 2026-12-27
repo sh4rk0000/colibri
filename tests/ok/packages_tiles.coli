@@ -1,0 +1,46 @@
+# the official package for games, without looking at the window
+import game
+import tiles
+
+world = tiles.World(["#........#", "#..o.....#", "#.....##.#", "#P.oo..#.#", "##########"], size = 20)
+world.looks = {"#": "brown", "o": "gold"}
+print(world.width(), world.height(), world.find("P"), world.at(0, 0), world.at(25, 61), "[{world.at(-1, 0)}{world.at(0, 100)}{world.at(1000, 5)}]")
+
+hero = tiles.Body(25, 0, 10, 18)
+for i in 1 to 60
+    hero.move(world)
+print("on the ground:", hero.x, hero.y, hero.on_ground)
+hero.speed_x = 3
+coins = 0
+for i in 1 to 60
+    hero.move(world)
+    coins += world.take("o", hero)
+print("stopped by the wall:", hero.x, hero.y, "with", coins, "coins,", len(world.find("o")), "left")
+hero.speed_x = -1000            # very fast, but never through a wall
+hero.move(world)
+print(hero.x, world.blocked(hero.x, hero.y, 10, 18), world.blocked(hero.x - 1, hero.y, 10, 18))
+hero.jump()
+highest = hero.y
+for i in 1 to 60
+    hero.move(world)
+    highest = min(highest, hero.y)
+print("jump:", highest, hero.on_ground)
+hero.jump(1000)                 # there is no roof
+hero.move(world)
+print(hero.y < 0)
+
+bird = tiles.Body(100, 45, 10, 10, weight = 0, speed_x = 0.25)
+for i in 1 to 100
+    bird.move(world)
+print(bird)
+world.set(25, 5, "o")
+world.set(-5, 5, "o")
+print(world.rows)
+
+game.open("Tiles", 100, 60)
+while game.running()
+    game.clear("black")
+    world.draw(20, 40)
+    if game.running()
+        print(game.pixel(5, 45), game.pixel(5, 5))
+        break

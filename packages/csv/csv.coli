@@ -65,14 +65,17 @@ func write_cell(t, sep)
         return "\"" + t.replace("\"", "\"\"") + "\""
     return t
 
+# The same as `save`, but gives a text.
 func write_text(rows, sep = ",")
     lines = []
     for row in rows
         lines.add([write_cell("{x}", sep) for x in row].join(sep) + "\n")
     return lines.join("")
 
+# The lines of a file, each one a list of texts. `sep` is found alone when it is "".
 func load(file, sep = "")
     return read(read_file(file), sep)
 
+# Writes a file from a list of lines. For Excel in French, sep = ";".
 func save(file, rows, sep = ",")
     write_file(file, write_text(rows, sep))

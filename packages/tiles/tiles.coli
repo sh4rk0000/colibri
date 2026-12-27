@@ -1,0 +1,152 @@
+# Worlds made of squares for `game`: a map that you draw with letters, walls and jumps.
+#
+#   import game
+#   import tiles
+#   world = tiles.World(["..........", "...o......", "......##..", "##########"], size = 50)
+#   world.looks = {"#": "brown", "o": "gold"}
+#   hero = tiles.Body(60, 20, 30, 40)
+#   game.open("Jump", 500, 200)
+#   while game.running()
+#       hero.speed_x = 4 if game.key("right") else -4 if game.key("left") else 0
+#       if game.pressed("space")
+#           hero.jump()
+#       hero.move(world)
+#       if world.take("o", hero) > 0
+#           game.beep(880)
+#       game.clear("black")
+#       world.draw()
+#       game.rect(hero.x, hero.y, hero.width, hero.height, "red")
+#
+# Each letter is a square. The walls are the letters of `walls`, "#" at the start. A `.` is empty.
+
+import game
+
+thing Spot
+    x = 0.0
+    y = 0.0
+
+thing World
+    rows = [""]
+    size = 32
+    walls = "#"
+    looks = {"#": "gray"}    # for each letter, a color or a picture (.png or .jpg)
+
+    # The letter of the square at this place in pixels. Outside of the map it is "".
+    func at(x, y)
+        row = floor(y / size)
+        column = floor(x / size)
+        if row < 0 or row >= len(rows) or column < 0 or column >= len(rows[row])
+            return ""
+        return rows[row][column]
+
+    # Puts another letter there.
+    func set(x, y, letter)
+        if at(x, y) == "" or len(letter) != 1
+            return
+        row = floor(y / size)
+        column = floor(x / size)
+        line = rows[row]
+        before = line[0 to column - 1] if column > 0 else ""
+        rows[row] = before + letter + line[column + 1 to len(line) - 1]
+
+    # The size of the whole map in pixels.
+    func width()
+        most = 0
+        for r in rows
+            most = max(most, len(r))
+        return most * size
+    func height()
+        return len(rows) * size
+
+    # Where this letter is: the top left corner of each square. Good to know where the hero starts.
+    func find(letter)
+        out = []
+        for y, r in rows
+            for x, c in r
+                if c == letter
+                    out.add(Spot(x * size, y * size))
+        return out
+
+    # Is a wall inside this rectangle?
+    func blocked(x, y, width, height)
+        for c in inside(x, y, width, height)
+            if c in walls
+                return true
+        return false
+
+    # The letters under a rectangle.
+    func inside(x, y, width, height)
+        out = []
+        for row in floor(y / size) to ceil((y + height) / size) - 1
+            for column in floor(x / size) to ceil((x + width) / size) - 1
+                c = at((column + 0.5) * size, (row + 0.5) * size)
+                if c != ""
+                    out.add(c)
+        return out
+
+    # Removes the squares with this letter that the body touches, and says how many: coins, keys...
+    func take(letter, body)
+        count = 0
+        for s in find(letter)
+            if s.x < body.x + body.width and body.x < s.x + size and s.y < body.y + body.height and body.y < s.y + size
+                set(s.x, s.y, ".")
+                count += 1
+        return count
+
+    # Draws the part of the map that the window shows. (left, top) is the place in the map of the
+    # top left corner of the window: change it to follow the hero.
+    func draw(left = 0, top = 0)
+        for row in max(0, floor(top / size)) to min(len(rows) - 1, floor((top + game.height()) / size))
+            for column in max(0, floor(left / size)) to min(len(rows[row]) - 1, floor((left + game.width()) / size))
+                look = looks.get(rows[row][column], "")
+                x = column * size - left
+                y = row * size - top
+                if look.ends_with(".png") or look.ends_with(".jpg")
+                    game.image(look, x, y, scale = size / game.image_width(look), smooth = false)
+                elif look != ""
+                    game.rect(x, y, size, size, look)
+
+# Something that moves in a world and that the walls stop.
+thing Body
+    x = 0.0
+    y = 0.0
+    width = 30.0
+    height = 30.0
+    speed_x = 0.0            # in pixels for each image
+    speed_y = 0.0
+    weight = 0.5             # how fast it falls: 0 for a game seen from above
+    on_ground = false
+
+    # One image later. It goes up to the walls, never inside, even when it is very fast.
+    func move(world)
+        speed_y += weight
+        on_ground = false
+        x = slide(world, speed_x, true)
+        next = slide(world, speed_y, false)
+        if next != y + speed_y
+            on_ground = speed_y > 0
+            speed_y = 0
+        y = next
+
+    func slide(world, distance, across)
+        from = x if across else y
+        left = distance
+        while left != 0
+            # never more than half a square at once, to miss no wall
+            part = max(-world.size / 2, min(world.size / 2, left))
+            to = from + part
+            if world.blocked(to if across else x, y if across else to, width, height)
+                # up to the side of the square
+                side = width if across else height
+                if part > 0
+                    return max(from, floor((to + side) / world.size) * world.size - side)
+                return min(from, ceil(to / world.size) * world.size)
+            from = to
+            left -= part
+        return from
+
+    # Jumps, only from the ground. 10 goes up about 100 pixels.
+    func jump(strength = 10)
+        if on_ground
+            speed_y = -strength
+            on_ground = false

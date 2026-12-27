@@ -1,0 +1,82 @@
+# Menus, frames, progress bars and moving texts in the terminal.
+#
+#   import terminal
+#   print(terminal.rainbow("Welcome to my game"))
+#   choice = terminal.menu("What do you want?", ["Play", "Help", "Leave"])
+#   if choice == "Play"
+#       terminal.slowly("It was a dark night...")
+#   for i in 1 to 100
+#       terminal.progress(i, 100)
+#       wait(0.02)
+
+colors = ["red", "yellow", "green", "cyan", "blue", "pink"]
+
+# The text with a color for each letter.
+func rainbow(t)
+    out = []
+    n = 0
+    for c in t
+        if c == " " or c == "\n"
+            out.add(c)
+        else
+            out.add(color(c, colors[n % len(colors)]))
+            n += 1
+    return out.join("")
+
+# Shows a text letter after letter, like somebody who types.
+func slowly(t, seconds = 0.03)
+    for c in "{t}"
+        write(c)
+        wait(seconds)
+    print()
+
+# Shows the choices with a number, and asks again until the answer is good. The answer can be the
+# number or the first letters. Gives the text that was chosen.
+func menu(title, choices)
+    if len(choices) == 0
+        fail("a menu needs at least one choice")
+    if title != ""
+        print(color(title, "bold"))
+    for i, c in choices
+        print("  " + color("{i + 1}", "cyan") + " {c}")
+    repeat
+        n = choose(choices, ask("> "))
+        if n >= 0
+            return choices[n]
+        print("Write a number from 1 to {len(choices)}")
+
+func choose(choices, answer)
+    t = answer.trim().lower()
+    for i, c in choices
+        if t == "{i + 1}" or t == "{c}".lower()
+            return i
+    found = [i for i, c in choices if t != "" and "{c}".lower().starts_with(t)]
+    return found[0] if len(found) == 1 else -1
+
+# A question to answer with yes or no. In French too: oui, non. Everything else means no.
+func yes(question)
+    t = ask(question + " (yes/no) ").trim().lower()
+    return t in ["y", "yes", "o", "oui", "ok"]
+
+# The text in a frame.
+func frame(t, paint = "cyan")
+    lines = "{t}".lines()
+    size = 0
+    for l in lines
+        size = max(size, len(l))
+    side = color("│", paint)
+    out = [color("╭" + "─" * (size + 2) + "╮", paint)]
+    for l in lines
+        out.add("{side} {l}{" " * (size - len(l))} {side}")
+    out.add(color("╰" + "─" * (size + 2) + "╯", paint))
+    return out.join("\n")
+
+# A bar that grows, always on the same line. Call it again each time that something is done, and
+# print nothing between two calls. The line ends when `done` reaches `total`.
+func progress(done, total, size = 30, paint = "green")
+    part = 1.0 if total <= 0 else max(0.0, min(1.0, done / total))
+    full = floor(part * size)
+    percent = "{floor(part * 100)}"
+    write("\r" + color("█" * full, paint) + color("░" * (size - full), "gray") + " " * (4 - len(percent)) + percent + "%")
+    if part >= 1
+        print()

@@ -51,5 +51,7 @@ func draw(rows, head = "")
     out.add("└" + ["─" * (s + 2) for s in sizes].join("┴") + "┘")
     return out.join("\n")
 
+# Shows a table: a list of lines, each one a list of values. `head` has the names of the columns,
+# like "name, points". Columns with only numbers go to the right.
 func show(rows, head = "")
     print(draw(rows, head))

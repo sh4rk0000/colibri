@@ -2165,9 +2165,11 @@ impl Gen<'_> {
         let k = kind_letter(&key);
         let f = self.expr(f);
         let keys = self.hold(&Ty::List(Box::new(key.clone())), &format!("l{k}_new({v}->len)"));
+        // the function can change the list: `sort_with` says it, and nothing is read past the end or without end
+        let n = self.length(v, &Ty::List(Box::new(x.clone())));
         let i = self.new_tmp();
         let (new, i) = self.var("int64_t ", &i);
-        self.open_loop(&format!("for ({new}{i} = 0; {i} < {v}->len; {i}++) {{"));
+        self.open_loop(&format!("for ({new}{i} = 0; {i} < {n} && {i} < {v}->len; {i}++) {{"));
         if self.web {
             self.line("@poll");
         }

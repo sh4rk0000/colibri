@@ -1369,7 +1369,8 @@ impl<'a, W: World> Run<'a, W> {
         let i = self.chosen(h, e, f);
         let Code::Func(code) = &self.c.insts[i].code else { unreachable!() };
         let mut keys = vec![];
-        while let Some(item) = { let v = l.v.borrow().get(keys.len()).cloned(); v } {
+        let n = l.v.borrow().len(); // the function can add some
+        while let Some(item) = { let v = l.v.borrow().get(keys.len()).filter(|_| keys.len() < n).cloned(); v } {
             let mut args = vec![None; code.params.len()];
             args[0] = Some(item);
             self.others(h, i, &mut args)?;

@@ -883,6 +883,14 @@ l.sort_by(shrink)
 ---
 line 5: this list changed while it was being sorted
 ===
+func more(x)
+    l.add(x)
+    return x
+l = [1, 2, 3]
+l.sort_by(more)
+---
+line 5: this list changed while it was being sorted
+===
 f = quit
 f(1)
 ---

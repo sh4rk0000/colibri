@@ -193,7 +193,9 @@ fn start(name: &str, program: &str) -> (std::process::Child, u16, BufReader<Out>
     (p, port.trim().parse().expect("the site starts"), out, dir)
 }
 fn call(port: u16) -> std::net::TcpStream {
-    let c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    // a Mac refuses some when more than 128 come before the site has looked at the first ones
+    let one = |_| std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|_| std::thread::sleep(std::time::Duration::from_millis(50)));
+    let c = (0..40).find_map(|i| one(i).ok()).expect("the site answers");
     c.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
     c
 }

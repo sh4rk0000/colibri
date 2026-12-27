@@ -122,6 +122,7 @@ pub enum Do {
     Return(Option<Expr>),
     Break,
     Continue,
+    Pass,
     Global(Vec<String>),
     Try(Vec<Stmt>, Option<(String, u32)>, Vec<Stmt>),
     /// The value, the cases, and the `else`.
@@ -203,7 +204,7 @@ pub fn walk<'a>(b: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
                 }
                 other.iter().for_each(|b| walk(b, f));
             }
-            Do::Return(None) | Do::Break | Do::Continue | Do::Global(_) => {}
+            Do::Return(None) | Do::Pass | Do::Break | Do::Continue | Do::Global(_) => {}
         }
     }
 }
@@ -561,8 +562,9 @@ struct Parser {
     i: usize,
     ids: u32,
     depth: u32,
-    /// This file has a function called `match`.
+    /// This file has a function called `match`, or `pass`.
     own_match: bool,
+    own_pass: bool,
 }
 
 pub const KEYWORDS: &[&str] = &[
@@ -587,10 +589,10 @@ pub fn is_match<'a>(mut after: impl Iterator<Item = &'a Tok>, mine: bool) -> boo
 fn starts(t: &Tok) -> bool {
     matches!(t, Tok::Name(n) if n != "to" && n != "step" && !KEYWORDS.contains(&n.as_str()))
 }
-pub fn has_func_match<'a>(toks: impl Iterator<Item = &'a Tok>) -> bool {
+pub fn has_func<'a>(mut toks: impl Iterator<Item = &'a Tok>, name: &str) -> bool {
     let is = |t: &Tok, name: &str| matches!(t, Tok::Name(n) if n == name);
     let mut func = false;
-    toks.into_iter().any(|t| std::mem::replace(&mut func, is(t, "func")) && is(t, "match"))
+    toks.any(|t| std::mem::replace(&mut func, is(t, "func")) && is(t, name))
 }
 
 /// The files of a program. The first one is the one given to `coli`.
@@ -681,8 +683,9 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
     files.module_of.push(module);
     files.included.push(ready.is_some());
     let toks = Lexer { src: src.chars().collect(), i: 0, at: Pos { line: 1, col: 1, file }, depth: 0 }.tokens(false)?;
-    let own_match = has_func_match(toks.iter().map(|t| &t.0));
-    let mut p = Parser { toks, i: 0, ids: *ids, depth: 0, own_match };
+    let own = |name| has_func(toks.iter().map(|t| &t.0), name);
+    let (own_match, own_pass) = (own("match"), own("pass"));
+    let mut p = Parser { toks, i: 0, ids: *ids, depth: 0, own_match, own_pass };
     while *p.peek() != Tok::End {
         if p.is_word("func") {
             let f = p.func()?;
@@ -872,7 +875,7 @@ impl Parser {
         let at = self.at();
         self.next();
         if *self.peek() != Tok::Indent {
-            return err_hint(at, format!("{what} needs something inside"), "put the lines below it 4 spaces to the right");
+            return err_hint(at, format!("{what} needs something inside"), "put the lines below it 4 spaces to the right, or `pass` when there is nothing to do");
         }
         self.next();
         while !matches!(self.peek(), Tok::Dedent | Tok::End) {
@@ -1034,6 +1037,11 @@ impl Parser {
                     Do::Continue
                 }
             }
+            "pass" if after == Tok::Line && !self.own_pass => {
+                self.next();
+                self.end_line()?;
+                Do::Pass
+            }
             "global" => {
                 self.next();
                 let mut names = vec![self.name("a name")?];
@@ -1162,7 +1170,7 @@ impl Parser {
         }
         self.next();
         if *self.peek() != Tok::Indent {
-            return err_hint(at, "`match` needs something inside", "put the lines below it 4 spaces to the right");
+            return err_hint(at, "`match` needs something inside", "put the lines below it 4 spaces to the right, or `pass` when there is nothing to do");
         }
         self.next();
         let (mut cases, mut other) = (vec![], None);
@@ -1501,7 +1509,7 @@ impl Parser {
                     match p {
                         Part::Text(s) => out.push(self.mk(at, Kind::Text(s))),
                         Part::Code(toks) => {
-                            let mut sub = Parser { toks, i: 0, ids: self.ids, depth: self.depth, own_match: self.own_match };
+                            let mut sub = Parser { toks, i: 0, ids: self.ids, depth: self.depth, own_match: self.own_match, own_pass: false };
                             let e = sub.expr()?;
                             if *sub.peek() != Tok::End {
                                 return err_hint(

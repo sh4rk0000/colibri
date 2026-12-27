@@ -179,7 +179,7 @@ impl Renamer<'_> {
                 }
                 Ok(())
             }
-            Do::Break | Do::Continue => Ok(()),
+            Do::Break | Do::Continue | Do::Pass => Ok(()),
         }
     }
     fn args(&mut self, a: &mut Args) -> Res<()> {

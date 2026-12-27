@@ -717,7 +717,7 @@ impl<'a, W: World> Run<'a, W> {
             Do::Return(None) => return Err(Stop::Return(None)),
             Do::Break => return Err(Stop::Break),
             Do::Continue => return Err(Stop::Continue),
-            Do::Global(_) => {}
+            Do::Global(_) | Do::Pass => {}
             Do::Try(a, name, b) => {
                 let (size, depth) = (self.vars.len(), self.depth);
                 match self.block(h, a) {

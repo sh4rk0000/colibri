@@ -1246,6 +1246,10 @@ impl Checker {
                     l.push(state);
                 }
             }
+            Do::Pass if self.all_names(cx).iter().any(|n| n == "pass") => {
+                return err_hint(s.at, "this line does nothing", "to use a function, add ( ): pass()");
+            }
+            Do::Pass => {}
             Do::Global(_) if cx.inst == 0 => return err_hint(s.at, "`global` is only for functions", "you can remove this line"),
             Do::Global(_) => {}
             Do::Try(a, name, b) => {

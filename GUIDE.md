@@ -231,7 +231,7 @@ func pay(money, price)
     return money - price
 ```
 
-When a line of the `try` fails, the program jumps to the `catch`. `fail(...)` makes your own error. Without a `try`, an error stops the program with a clear message.
+When a line of the `try` fails, the program jumps to the `catch`. To do nothing there, write `pass`: it is a line that does nothing, useful wherever something will come later. `fail(...)` makes your own error. Without a `try`, an error stops the program with a clear message.
 
 The errors of Colibri are in the language of the computer where the program runs, and their words can change from one version to the next: show them, but don't compare them. `if error == "can't divide by zero"` would work on your computer and not on the one of a friend. Check before instead, with `is_number(...)`, `file_exists(...)` or `if b != 0`. The text that you give to `fail` never changes: you can compare that one.
 

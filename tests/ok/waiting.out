@@ -26,3 +26,4 @@ more ["p", "4"] p 5 turn 1 kept 4
 ["fig", "pear", "apple", "banana"]
 ["apple", "banana", "fig", "pear"]
 stop ["kept", "kept20", "b,true 3"]
+1

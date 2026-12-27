@@ -837,6 +837,7 @@ impl Gen<'_> {
                 self.open_loop("for (;;) {");
                 let test = self.expr(c);
                 self.line(&format!("if (!{test}) break;"));
+                self.idle(b);
                 let start = self.now.clone();
                 self.learn(c, true);
                 self.turn(Body::Lines(b));
@@ -846,6 +847,7 @@ impl Gen<'_> {
             Do::Repeat(None, b) => {
                 self.enter_loop(b, None);
                 self.open_loop("for (;;) {");
+                self.idle(b);
                 let start = self.now.clone();
                 self.turn(Body::Lines(b));
                 self.close_loop();
@@ -918,10 +920,16 @@ impl Gen<'_> {
                 self.line(if matches!(s.kind, Do::Break) { "break;" } else { "continue;" });
                 self.dead = true;
             }
-            Do::Global(_) => {}
+            Do::Global(_) | Do::Pass => {}
         }
     }
 
+    /// A loop that only waits for something: the page must get its turn back.
+    fn idle(&mut self, b: &[Stmt]) {
+        if self.web && web::idle(b) {
+            self.call_c(true, "wait_seconds(0)", None);
+        }
+    }
     /// First finds which lines to do, in `w`, then does them: the C compiler joins both.
     fn match_stmt(&mut self, what: &Expr, cases: &[Case], other: &Option<Vec<Stmt>>) {
         let t = self.ty_of(what);

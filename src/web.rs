@@ -12,7 +12,7 @@
 
 use crate::check::{Checker, Code};
 use crate::gen::{walk, walk_expr, Node};
-use crate::syntax::{Expr, Kind, Pos, Stmt};
+use crate::syntax::{Do, Expr, Kind, Pos, Stmt};
 use std::collections::{HashMap, HashSet};
 
 pub const TRIES: &str = "#define TRIES 1\n";
@@ -42,13 +42,15 @@ pub const WAIT: [&str; 2] = ["_game_running", "_web_run"];
 fn waits_here(e: &Expr) -> bool {
     matches!(&e.kind, Kind::Call(n, _) if n == "ask" || n == "wait" || WAIT.contains(&n.as_str()))
 }
-/// Shows `f` the values of a function, without those that it calls.
-fn look(c: &Checker, i: usize, mut f: impl FnMut(&Expr)) {
-    let mut look = |n: Node| {
-        if let Node::Expr(e) = n {
-            f(e)
-        }
-    };
+/// The inside of a loop that does nothing.
+pub fn idle(b: &[Stmt]) -> bool {
+    b.iter().all(|s| matches!(s.kind, Do::Pass))
+}
+fn is_idle(s: &Stmt) -> bool {
+    matches!(&s.kind, Do::While(_, b) | Do::Repeat(None, b) if idle(b))
+}
+/// Shows `f` the lines and values of a function, without those that it calls.
+fn look(c: &Checker, i: usize, mut look: impl FnMut(Node)) {
     let inst = &c.insts[i];
     match &inst.code {
         Code::Main => walk(&c.program().main, &mut look),
@@ -57,10 +59,15 @@ fn look(c: &Checker, i: usize, mut f: impl FnMut(&Expr)) {
     }
 }
 /// The functions with such a value. (A function of the program can also be called `ask`.)
-fn functions(c: &Checker, f: impl Fn(&Expr) -> bool) -> HashSet<usize> {
+fn functions(c: &Checker, line: impl Fn(&Stmt) -> bool, f: impl Fn(&Expr) -> bool) -> HashSet<usize> {
     let has = |i: &usize| {
         let mut yes = false;
-        look(c, *i, |e| yes |= c.insts[*i].called(e.id).next().is_none() && f(e));
+        look(c, *i, |n| {
+            yes |= match n {
+                Node::Stmt(s) => line(s),
+                Node::Expr(e) => c.insts[*i].called(e.id).next().is_none() && f(e),
+            }
+        });
         yes
     };
     (0..c.insts.len()).filter(has).collect()
@@ -70,12 +77,13 @@ fn callers(c: &Checker, found: &HashSet<usize>) -> HashSet<usize> {
 }
 /// The functions that can wait.
 pub fn pausing(c: &Checker) -> HashSet<usize> {
-    callers(c, &functions(c, waits_here))
+    callers(c, &functions(c, is_idle, waits_here))
 }
 /// Can this line of the function `inst` wait?
 pub fn waits(c: &Checker, pausing: &HashSet<usize>, inst: usize, s: &Stmt) -> bool {
     let mut yes = false;
     walk(std::slice::from_ref(s), &mut |n| {
+        yes |= matches!(n, Node::Stmt(s) if is_idle(s));
         if let Node::Expr(e) = n {
             let mut called = c.insts[inst].called(e.id).peekable();
             yes |= if called.peek().is_none() { waits_here(e) } else { called.any(|i| pausing.contains(&i)) };
@@ -87,11 +95,12 @@ pub fn waits(c: &Checker, pausing: &HashSet<usize>, inst: usize, s: &Stmt) -> bo
 /// Where the program does something that can't work in a web page: a connection, or a site.
 pub fn cannot(c: &Checker) -> Option<Pos> {
     let no = |n: &str| ["_net_", "_udp_", "_site_"].iter().any(|s| n.starts_with(s));
-    let bad = callers(c, &functions(c, |e| matches!(&e.kind, Kind::Call(n, _) if no(n))));
+    let bad = callers(c, &functions(c, |_| false, |e| matches!(&e.kind, Kind::Call(n, _) if no(n))));
     let ours = |file: u32| !c.program().included[file as usize];
     let mut at = None;
     for i in 0..c.insts.len() {
-        look(c, i, |e| {
+        look(c, i, |n| {
+            let Node::Expr(e) = n else { return };
             for called in c.insts[i].called(e.id) {
                 let theirs = matches!(&c.insts[called].code, Code::Func(f) if !ours(f.at.file));
                 if at.is_none() && ours(e.at.file) && theirs && bad.contains(&called) {

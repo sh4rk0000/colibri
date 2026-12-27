@@ -14,7 +14,7 @@ if 3 > 2
 print("x")
 ---
 line 1: `if` needs something inside
-Hint: put the lines below it 4 spaces to the right
+Hint: put the lines below it 4 spaces to the right, or `pass` when there is nothing to do
 ===
 x = 5
 if x = 5
@@ -985,3 +985,24 @@ print(a())
 ---
 line 2: `hello` is not a function
 Hint: remove the ( )
+===
+func pass()
+    print(1)
+if true
+    pass
+---
+line 4: this line does nothing
+Hint: to use a function, add ( ): pass()
+===
+pass = 1
+if true
+    pass
+---
+line 3: this line does nothing
+Hint: to use a function, add ( ): pass()
+===
+if true
+    pass 3
+---
+line 2: I didn't expect `3` here
+Hint: to use a function, add ( ): pass(...)

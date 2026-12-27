@@ -11,10 +11,10 @@ ligne 2 : `age` est un nombre, ça ne peut pas devenir un texte
 Conseil : prends un autre nom pour la nouvelle valeur
 ===
 line 1: `if` needs something inside
-Hint: put the lines below it 4 spaces to the right
+Hint: put the lines below it 4 spaces to the right, or `pass` when there is nothing to do
 ---
 ligne 1 : il manque quelque chose dans `if`
-Conseil : décale les lignes du dessous de 4 espaces vers la droite
+Conseil : décale les lignes du dessous de 4 espaces vers la droite, ou écris `pass` s'il n'y a rien à faire
 ===
 line 2: `=` gives a value to a name
 Hint: to compare two values, use ==
@@ -744,3 +744,21 @@ Hint: remove the ( )
 ---
 ligne 2 : `hello` n'est pas une fonction
 Conseil : enlève les ( )
+===
+line 4: this line does nothing
+Hint: to use a function, add ( ): pass()
+---
+ligne 4 : cette ligne ne fait rien
+Conseil : pour utiliser une fonction, ajoute ( ) : pass()
+===
+line 3: this line does nothing
+Hint: to use a function, add ( ): pass()
+---
+ligne 3 : cette ligne ne fait rien
+Conseil : pour utiliser une fonction, ajoute ( ) : pass()
+===
+line 2: I didn't expect `3` here
+Hint: to use a function, add ( ): pass(...)
+---
+ligne 2 : je ne m'attendais pas à `3` ici
+Conseil : pour utiliser une fonction, ajoute ( ) : pass(...)

@@ -105,7 +105,7 @@ fn read(src: &[char], words: &[(Tok, usize, usize)]) -> (Vec<Row>, Vec<Bracket>)
     let mut before: Option<&Tok> = None;
     let mut value = false; // is there a value just before? then `-` is a subtraction, and `(` a call
     let mut glue = false; // after the `-` of -5
-    let own_match = syntax::has_func_match(words.iter().map(|w| &w.0));
+    let own_match = syntax::has_func(words.iter().map(|w| &w.0), "match");
     for (i, (tok, from, to)) in words.iter().enumerate() {
         while pos < *from {
             match src[pos] {

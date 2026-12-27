@@ -266,8 +266,8 @@ to compare two values, use ==
     `=` donne une valeur à un nom
 {what} needs something inside
     il manque quelque chose dans {what}
-put the lines below it 4 spaces to the right
-    décale les lignes du dessous de 4 espaces vers la droite
+put the lines below it 4 spaces to the right, or `pass` when there is nothing to do
+    décale les lignes du dessous de 4 espaces vers la droite, ou écris `pass` s'il n'y a rien à faire
 a function needs ( ) after its name
     une fonction a besoin de ( ) après son nom
 `{name}` is there twice

@@ -226,3 +226,11 @@ func inside(f)
         return "{error} {kept}"
     return "no"
 print(inside(later))
+
+# an empty loop gives its turn back to the page
+func until(t)
+    kept = ["{t}"]
+    while time() < t
+        pass
+    return kept
+print(len(until(time() + 0.02)))

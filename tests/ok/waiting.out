@@ -13,3 +13,17 @@ t t1 t11 t111 t112 t12 t121 t122 t2 t21 t211 t212 t22 t221 t222
 2184 100
 [2, 4, 6, 8]
 Zoé[1, 1, 2] DEEP @frame fn1(
+p 1 one asked end
+p 5 turn 1
+more ["p", "4"]
+more ["p", "30"]
+020 120 kept 0
+1! 2! kept 1
+a,true 2 a,false 3 kept 2
+b,true 3 b,false 4 kept 3
+more ["p", "4"] p 5 turn 1 kept 4
+["x20", "x!"] 120 2! [Lamp(name="a", on=false, act=later), Lamp(name="b", on=false, act=quick)]
+["fig", "pear", "apple", "banana"]
+["apple", "banana", "fig", "pear"]
+stop ["kept", "kept20", "b,true 3"]
+1

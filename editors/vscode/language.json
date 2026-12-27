@@ -13,6 +13,8 @@
   "folding": {"offSide": true},
   "onEnterRules": [
     {"beforeText": "^\\s*(?:if|else|elif|while|repeat|for|func|thing|try|catch)\\b(?:\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|\\{[^{}]*\\}|[^\\\"'#:{])*:?\\s*(?:#.*)?$", "action": {"indent": "indent"}},
-    {"beforeText": "^\\s*(?:break|continue|return|return\\s.*[^\\s,(\\[{])\\s*$", "action": {"indent": "outdent"}}
+    {"beforeText": "^\\s*match(?=\\s+(?:[\"'\\[({]|-[\\w(]|(?!(?:and|or|in|is|if|else|to|step)\\b)[\\w]))(?:\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|\\{[^{}]*\\}|[^\\\"'#:{])*:?\\s*(?:#.*)?$", "action": {"indent": "indent"}},
+    {"beforeText": "^\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|-?\\d[\\d_.]*(?:\\s+to\\s+-?\\d[\\d_.]*)?|true|false)(?:\\s*,\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|-?\\d[\\d_.]*(?:\\s+to\\s+-?\\d[\\d_.]*)?|true|false))*\\s*:?\\s*(?:#.*)?$", "previousLineText": "^\\s*$|[^\\s,(\\[{]\\s*$", "action": {"indent": "indent"}},
+    {"beforeText": "^\\s*(?:break|continue|pass|return|return\\s.*[^\\s,(\\[{])\\s*$", "action": {"indent": "outdent"}}
   ]
 }

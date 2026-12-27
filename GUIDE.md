@@ -249,9 +249,59 @@ func pay(money, price)
     return money - price
 ```
 
-When a line of the `try` fails, the program jumps to the `catch`. `fail(...)` makes your own error. Without a `try`, an error stops the program with a clear message.
+When a line of the `try` fails, the program jumps to the `catch`. To do nothing there, write `pass`: it is a line that does nothing, useful wherever something will come later. `fail(...)` makes your own error. Without a `try`, an error stops the program with a clear message.
 
 The errors of Colibri are in the language of the computer where the program runs, and their words can change from one version to the next: show them, but don't compare them. `if error == "can't divide by zero"` would work on your computer and not on the one of a friend. Check before instead, with `is_number(...)`, `file_exists(...)` or `if b != 0`. The text that you give to `fail` never changes: you can compare that one.
+
+## Many choices: `match`
+
+```python coli
+key = "a"
+x = 100
+match key
+    "left", "a"                  # one of these
+        x -= 5
+    "right", "d"
+        x += 5
+    else                         # all the others; it can be left out
+        print("?")
+
+for age in [2, 9, 40]
+    match age
+        0 to 3: print("baby")    # the end is included, and short lines can stay together
+        4 to 17: print("child")
+        else: print("adult")
+```
+
+The first value that fits wins, and only its lines are done. There is nothing to stop at the end: a `break` leaves the loop around, like in an `if`. For other tests, like `x > 10`, use `if`.
+
+## Functions as values
+
+The name of a function without ( ) is the function itself. It can be given to another function, or kept in a variable, a list, a map or a thing. With ( ), it is called.
+
+```python coli
+func double(x)
+    return x * 2
+
+func each(list, f)
+    return [f(x) for x in list]
+print(each([1, 2, 3], double), each(["one", "three"], len))
+
+func jump()
+    print("up!")
+func crouch()
+    print("down!")
+actions = {"up": jump, "down": crouch}
+actions["up"]()
+
+func size(word)
+    return -len(word)
+words = ["fig", "banana", "kiwi"]
+words.sort_by(size)              # sorts with what the function gives for each one
+print(words)
+```
+
+`player.hit` works too, and remembers which player. When several functions can come at the same place and you use their result, they must all give the same kind of value.
 
 ## Several files
 
@@ -447,6 +497,8 @@ site = web.serve_https(443, certificate = "site.crt", key = "site.key", everybod
 3. Start it again with `certificate = "/etc/letsencrypt/live/example.com/fullchain.pem"` and `key = "/etc/letsencrypt/live/example.com/privkey.pem"`. certbot renews them, the site follows.
 
 On Linux, the ports 80 and 443 and these files are only for the administrator (`sudo`): one more reason to prefer Caddy.
+
+Colibri is young: before a site handles money, health or the data of many people, have it looked at by a security expert, or put it behind a known server such as Caddy.
 
 `https` uses [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), with TLS 1.2 and 1.3. It is only in the programs that use `serve_https` (about 250 KB). If you give such a program to others, give [`LICENSES.txt`](LICENSES.txt) with it.
 

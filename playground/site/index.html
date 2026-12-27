@@ -229,7 +229,7 @@ $("language").onchange = e => {
   speak(e.target.value);
 };
 
-const KEYS = new Set("if else elif while repeat for in func thing return break continue and or not true false global self try catch to step import use as parallel".split(" "));
+const KEYS = new Set("if else elif while repeat for in func thing return break continue and or not true false global self try catch to step import use as parallel match pass".split(" "));
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 function paint(t) {
   return t.replace(/("(?:\\[^]|\{[^}\n]*\}|[^"\\\n])*"?)|(#.*)|(\b\d[\d.]*)|([\p{L}_][\p{L}\p{N}_]*)(?=(\s*\()?)|([&<])/gu, (m, s, c, n, w, call, x) =>
@@ -245,7 +245,7 @@ code.addEventListener("keydown", e => {
   if (e.key === "Tab" && !e.shiftKey && !e.altKey && a === b) put("    ");
   else if (e.key === "Tab" && e.shiftKey && a === b && v.slice(from).startsWith("    ")) { e.preventDefault(); code.setSelectionRange(from, from + 4); document.execCommand("delete"); code.setSelectionRange(Math.max(from, a - 4), Math.max(from, a - 4)); }
   else if (e.key === "Enter") {
-    const line = v.slice(from, a), more = /^\s*(if|else|elif|while|repeat|for|func|thing|try|catch)\b/.test(line) ? "    " : "";
+    const line = v.slice(from, a), more = /^\s*((if|else|elif|while|repeat|for|func|thing|try|catch)\b|match\s+["'\w])/.test(line) ? "    " : "";
     put("\n" + line.match(/^ */)[0] + more);
   } else if (e.key === "Backspace" && a === b && a > from && /^( {4})+$/.test(v.slice(from, a))) { e.preventDefault(); code.setSelectionRange(a - 4, a); document.execCommand("delete"); }
   else if (e.key === "Escape") $("run").focus(); // so that Tab can also leave the program

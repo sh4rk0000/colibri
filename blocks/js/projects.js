@@ -3,6 +3,7 @@
 
 import { onComputer } from "./engine.js";
 import { $, askName, el, icon, keep, kept, menu, t, toast } from "./ui.js";
+import * as tour from "./tour.js";
 
 export const STARTS = ["hello", "guess", "flower", "fruits", "race", "quiz", "calculator", "music"];
 /** The small pictures of the ready projects: shapes in a square of 48. */
@@ -99,6 +100,7 @@ export class Projects {
     $("dirty").title = t("unsaved");
   }
   async show(name, text, id = "") {
+    tour.stop(); // its steps were about the other program
     this.now = { id, name };
     this.saved ??= "";
     await this.app.load(text);

@@ -57,7 +57,7 @@ fn the_extension_knows_every_word() {
         bad.extend(extra.map(|h| format!("{section}: {h} is in words.json, but doesn't exist")));
     };
     compare("functions", &builtins, &["pi"]);
-    compare("language", &keywords, &["parallel", "import", "use"]);
+    compare("language", &keywords, &["parallel", "import", "use", "match", "pass"]);
     compare("list", &quoted(methods, "Ty::List(_) => &[", "]"), &[]);
     compare("text", &quoted(methods, "Ty::Text => &[", "]"), &[]);
     compare("map", &quoted(methods, "Ty::Map(..) => &[", "]"), &[]);

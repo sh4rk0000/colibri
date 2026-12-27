@@ -216,12 +216,15 @@ fn plain(p: PathBuf) -> PathBuf {
 }
 
 /// Apple's compiler, if it is really installed: /usr/bin/clang always exists, but without the
-/// tools it only opens a window that offers to install them.
+/// tools it only opens a window that offers to install them. They can also be there and not start: for
+/// the Intel `coli` when they are only for Apple chips, or before their license is accepted.
 fn apple_clang() -> Option<&'static Path> {
+    static STARTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !cfg!(target_os = "macos") || std::env::var_os("COLIBRI_ZIG").is_some() {
         return None;
     }
     ["/Library/Developer/CommandLineTools/usr/bin/clang", "/Applications/Xcode.app/Contents/Developer/usr/bin/clang"].iter().map(Path::new).find(|p| p.exists())
+        .filter(|_| *STARTS.get_or_init(|| Command::new("/usr/bin/clang").arg("--version").output().is_ok_and(|o| o.status.success())))
 }
 
 fn cache_dir() -> PathBuf {

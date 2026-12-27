@@ -2,7 +2,7 @@
 //! called `area`, everybody else says `shapes.area`. This pass runs right after reading the
 //! files, and writes the long name everywhere, so that the rest of the compiler sees one program.
 
-use crate::check::{closest, collect};
+use crate::check::{closest, collect, BUILTINS};
 use crate::syntax::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -11,6 +11,7 @@ use std::rc::Rc;
 #[derive(Default)]
 struct Own {
     calls: HashSet<String>, // functions and things
+    things: HashSet<String>,
     vars: HashSet<String>,
 }
 
@@ -36,6 +37,7 @@ pub fn separate(files: &Files, prog: &mut Program) -> Res<()> {
     }
     for t in &prog.things {
         own[of(t.at)].calls.insert(t.name.clone());
+        own[of(t.at)].things.insert(t.name.clone());
     }
     for s in &prog.main {
         collect(std::slice::from_ref(s), &mut own[of(s.at)].vars, &mut HashSet::new(), &mut false);
@@ -162,6 +164,14 @@ impl Renamer<'_> {
                 self.block(a)?;
                 self.inside(name.as_slice(), b)
             }
+            Do::Match(e, cases, other) => {
+                self.expr(e)?;
+                for c in cases {
+                    c.values.iter_mut().try_for_each(|e| self.expr(e))?;
+                    self.block(&mut c.body)?;
+                }
+                other.iter_mut().try_for_each(|b| self.block(b))
+            }
             Do::Return(e) => e.iter_mut().try_for_each(|e| self.expr(e)),
             Do::Global(names) => {
                 for n in names {
@@ -169,7 +179,7 @@ impl Renamer<'_> {
                 }
                 Ok(())
             }
-            Do::Break | Do::Continue => Ok(()),
+            Do::Break | Do::Continue | Do::Pass => Ok(()),
         }
     }
     fn args(&mut self, a: &mut Args) -> Res<()> {
@@ -196,7 +206,8 @@ impl Renamer<'_> {
         match &mut e.kind {
             Kind::Int(_) | Kind::Dec(_) | Kind::Bool(_) | Kind::Text(_) | Kind::SelfRef => Ok(()),
             Kind::Name(n) => {
-                if self.globals.contains(n) || !self.is_local(n) && self.own[self.here].vars.contains(n) {
+                let own = &self.own[self.here];
+                if self.globals.contains(n) || !self.is_local(n) && (own.vars.contains(n) || own.calls.contains(n) && !self.methods.contains(n)) {
                     *n = self.long(n);
                 } else if !self.is_local(n) && self.modules[self.here].imports.contains_key(n) {
                     return err_hint(at, format!("`{n}` is a file of functions, not a value"), format!("use something inside it, like {n}.name(...)"));
@@ -230,9 +241,16 @@ impl Renamer<'_> {
                 Ok(())
             }
             Kind::Call(n, a) => {
-                if !self.methods.contains(n) && self.own[self.here].calls.contains(n) {
+                let own = &self.own[self.here];
+                // a variable can hold a function
+                let var = self.globals.contains(n) || !self.is_local(n) && own.vars.contains(n) && !BUILTINS.contains(&n.as_str());
+                if !self.methods.contains(n) && (own.calls.contains(n) || var) {
                     *n = self.long(n);
                 }
+                self.args(a)
+            }
+            Kind::CallIt(f, a) => {
+                self.expr(f)?;
                 self.args(a)
             }
             Kind::Method(o, x, a) => {
@@ -241,12 +259,9 @@ impl Renamer<'_> {
                 if self.hidden(m, x) {
                     return self.nothing(m, &name, x, at);
                 }
-                if self.own[m].calls.contains(x) {
+                if self.own[m].calls.contains(x) || self.own[m].vars.contains(x) {
                     e.kind = Kind::Call(self.long_in(m, x), std::mem::take(a));
                     return Ok(());
-                }
-                if self.own[m].vars.contains(x) {
-                    return err_hint(at, format!("`{name}.{x}` is not a function"), "remove the ( )");
                 }
                 self.nothing(m, &name, x, at)
             }
@@ -255,12 +270,12 @@ impl Renamer<'_> {
                 if self.hidden(m, x) {
                     return self.nothing(m, &name, x, at);
                 }
-                if self.own[m].vars.contains(x) {
+                if self.own[m].things.contains(x) {
+                    return err_hint(at, format!("`{name}.{x}` needs ( ) to be used"), format!("{name}.{x}(...)"));
+                }
+                if self.own[m].vars.contains(x) || self.own[m].calls.contains(x) {
                     e.kind = Kind::Name(self.long_in(m, x));
                     return Ok(());
-                }
-                if self.own[m].calls.contains(x) {
-                    return err_hint(at, format!("`{name}.{x}` needs ( ) to be used"), format!("{name}.{x}(...)"));
                 }
                 self.nothing(m, &name, x, at)
             }

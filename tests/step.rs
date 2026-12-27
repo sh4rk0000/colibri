@@ -83,6 +83,30 @@ fn the_same_things_happen_again() {
     assert!(!dir.0.join("new.txt").exists() && std::fs::read_to_string(dir.0.join("old.txt")).unwrap() == "old");
 }
 #[test]
+fn functions_as_values_and_match() {
+    let program = "func age(p)
+    return p[1]
+func twice(n)
+    return n * 2
+list = [[1, 9], [2, 3]]
+list.sort_by(age)
+f = twice
+match f(4)
+    7
+        print(\"no\")
+    8, 9
+        print(\"yes\")
+    else
+        pass
+print(list)
+";
+    let all = step("values", program, "iiiiiiiiiiig", "en");
+    assert_eq!(places(&all), "5 6 2 2 7 8 4 12 15", "{all}");
+    for want in ["in age, called on line 6", "* p = [2, 3]", "* f = twice", "in twice, called on line 8", "  yes\n  [[2, 3], [1, 9]]\n"] {
+        assert!(all.contains(want), "{want}\n{all}");
+    }
+}
+#[test]
 fn what_cant_be_done_is_said() {
     let t = step("serve", "import web\nsite = web.serve(0)\nsite.next()\n", "q", "en");
     assert!(t.starts_with("Error: `web.serve` doesn't work step by step\nHint: "), "{t}");

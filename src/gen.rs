@@ -4,6 +4,7 @@
 use crate::check::*;
 use crate::ranges::{self, hull, meet, Range, Ranges, ALL};
 use crate::syntax::*;
+pub use crate::syntax::{walk, walk_expr, Node};
 use crate::web;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -18,6 +19,8 @@ struct Gen<'a> {
     text_defs: String,
     descs: HashMap<String, usize>,
     desc_defs: String,
+    /// The functions that are values: each one has a number, in the C variable `N1`, `N2`...
+    funs: Vec<Fun>,
     inst: usize,
     /// The copy of this function that it calls instead of itself, or 0.
     copy: u32,
@@ -95,6 +98,7 @@ fn ctype(t: &Ty) -> String {
         Ty::List(e) => format!("List{} *", kind_letter(e)),
         Ty::Map(..) => "Map *".into(),
         Ty::Thing(n) => format!("struct Thing{n} *"),
+        Ty::Func(_) => "Fn *".into(),
     }
 }
 fn is_ptr(t: &Ty) -> bool {
@@ -161,6 +165,7 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool, lines: 
         text_defs: String::new(),
         descs: HashMap::new(),
         desc_defs: String::new(),
+        funs: vec![],
         inst: 0,
         copy: 0,
         tmp: 0,
@@ -221,6 +226,9 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool, lines: 
     let name = |(f, inside): (&String, bool)| if inside { "NULL".into() } else { c_text(&f.replace('\\', "/")) };
     let names: Vec<String> = files.iter().zip(included).map(name).collect();
     let _ = writeln!(head, "static const char *const all_files[] = {{{}}};", names.join(", "));
+    for (n, f) in g.funs.iter().enumerate() {
+        let _ = writeln!(g.text_defs, "static Fn N{n} = {{{n}, {}, NULL}};", c_text(f.name.rsplit('.').next().unwrap()));
+    }
     let threads = if g.loops > 0 { "#define THREADS 1\n" } else { "" };
     if web {
         let tries = if g.loops > 0 || g.tries { web::TRIES } else { "" };
@@ -541,6 +549,7 @@ impl Gen<'_> {
             Ty::Dec => return "(&T_DEC)".into(),
             Ty::Bool => return "(&T_BOOL)".into(),
             Ty::Text => return "(&T_TEXT)".into(),
+            Ty::Func(_) => return "(&T_FUNC)".into(),
             _ => {}
         }
         if let Some(n) = self.descs.get(&key) {
@@ -774,8 +783,8 @@ impl Gen<'_> {
                 Node::Expr(e) => {
                     see(e.id, false);
                     simple &= !matches!(e.kind, Kind::Parallel(_));
-                    if let Some(i) = inst.calls.get(&e.id) {
-                        far.extend(&self.uses[*i]);
+                    for i in inst.called(e.id) {
+                        far.extend(&self.uses[i]);
                     }
                 }
                 _ => {}
@@ -798,7 +807,7 @@ impl Gen<'_> {
             Do::Expr(e) => {
                 self.any(e);
                 let stops = matches!(&e.kind, Kind::Call(n, _) if n == "fail" || n == "quit");
-                self.dead |= stops && !self.c.insts[self.inst].calls.contains_key(&e.id);
+                self.dead |= stops && self.c.insts[self.inst].called(e.id).next().is_none();
             }
             Do::Assign(l, r) if l.len() == 1 => {
                 // the value first, then the place
@@ -854,11 +863,13 @@ impl Gen<'_> {
                 self.line("}");
                 self.join(after, dead);
             }
+            Do::Match(what, cases, other) => self.match_stmt(what, cases, other),
             Do::While(c, b) => {
                 self.enter_loop(b, None);
                 self.open_loop("for (;;) {");
                 let test = self.expr(c);
                 self.line(&format!("if (!{test}) break;"));
+                self.idle(b);
                 let start = self.now.clone();
                 self.learn(c, true);
                 self.turn(Body::Lines(b));
@@ -868,6 +879,7 @@ impl Gen<'_> {
             Do::Repeat(None, b) => {
                 self.enter_loop(b, None);
                 self.open_loop("for (;;) {");
+                self.idle(b);
                 let start = self.now.clone();
                 self.turn(Body::Lines(b));
                 self.close_loop();
@@ -940,8 +952,99 @@ impl Gen<'_> {
                 self.line(if matches!(s.kind, Do::Break) { "break;" } else { "continue;" });
                 self.dead = true;
             }
-            Do::Global(_) => {}
+            Do::Global(_) | Do::Pass => {}
         }
+    }
+
+    /// A loop that only waits for something: the page must get its turn back.
+    fn idle(&mut self, b: &[Stmt]) {
+        if self.web && web::idle(b) {
+            self.call_c(true, "wait_seconds(0)", None);
+        }
+    }
+    /// Numbers and letters written in the program are simple tests, that the C compiler puts together.
+    /// For the others, the first value that fits jumps to the lines of its case.
+    fn match_stmt(&mut self, what: &Expr, cases: &[Case], other: &Option<Vec<Stmt>>) {
+        let t = self.ty_of(what);
+        let x = self.expr(what);
+        let x = self.hold(&t, &x);
+        let values = || cases.iter().enumerate().flat_map(|(i, c)| c.values.iter().map(move |v| (i, v)));
+        let text = |v: &Expr| if let Kind::Text(s) = &v.kind { Some(s.clone()) } else { None };
+        let byte = self.letter(what).cloned().filter(|_| values().all(|(_, v)| text(v).is_some_and(|s| s.len() == 1 && s.is_ascii())));
+        let m = format!("m{}", self.new_tmp());
+        let simple: Option<Box<dyn Fn(&Expr) -> String>> = if t == Ty::Int && values().all(|(_, v)| whole(v).is_some()) {
+            Some(Box::new(|v| match whole(v).unwrap() {
+                (a, z) if a == z => format!("{x} == INT64_C({a})"),
+                (a, z) => format!("{x} >= INT64_C({a}) && {x} <= INT64_C({z})"),
+            }))
+        } else {
+            byte.map(|b| Box::new(move |v: &Expr| format!("{b} == {}", text(v).unwrap().as_bytes()[0])) as _)
+        };
+        if simple.is_none() {
+            if t == Ty::Text && values().all(|(_, v)| text(v).is_some()) {
+                self.text_match(&x, values().map(|(i, v)| (i, text(v).unwrap())).collect(), &m);
+            } else {
+                for (i, v) in values() {
+                    let test = if let Kind::Range(a, b, _) = &v.kind {
+                        let (a, b) = (self.expr(a), self.expr(b));
+                        format!("{x} >= {a} && {x} <= {b}")
+                    } else {
+                        let y = self.expr(v);
+                        self.equal(&x, &t, &y)
+                    };
+                    self.line(&format!("if ({test}) goto {m}_{i};"));
+                }
+            }
+            self.line(&format!("goto {m}_else;"));
+        }
+        let before = self.now.clone();
+        // what is true after the ways already written, and whether they all stop before
+        let (mut after, mut dead) = (HashMap::new(), true);
+        for (i, c) in cases.iter().enumerate() {
+            self.now = before.clone();
+            if let (Ty::Int, Some(all)) = (&t, c.values.iter().map(whole).reduce(|a, b| Some(hull(a?, b?))).flatten()) {
+                self.compare(what, Op::Ge, all);
+                self.compare(what, Op::Le, all);
+            }
+            match &simple {
+                Some(test) => {
+                    let tests: Vec<String> = c.values.iter().map(test).collect();
+                    self.line(&format!("{} ({}) {{", if i > 0 { "} else if" } else { "if" }, tests.join(" || ")));
+                }
+                None => self.line(&format!("{m}_{i}: {{")),
+            }
+            self.block(&c.body);
+            if simple.is_none() {
+                self.line(&format!("goto {m}_end;\n}}"));
+            }
+            self.join(after, dead);
+            (after, dead) = (std::mem::take(&mut self.now), std::mem::replace(&mut self.dead, false));
+        }
+        self.now = before;
+        self.line(&if simple.is_some() { "} else {".into() } else { format!("{m}_else: {{") });
+        if let Some(b) = other {
+            self.block(b);
+        } else if complete(cases, other) {
+            self.line("__builtin_unreachable();");
+            self.dead = true;
+        }
+        self.line(&if simple.is_some() { "}".into() } else { format!("}}\n{m}_end: ;") });
+        self.join(after, dead);
+    }
+    /// Goes to the case of the first text that is equal to `x`: looks at the length first.
+    fn text_match(&mut self, x: &str, all: Vec<(usize, String)>, m: &str) {
+        let mut sizes: Vec<usize> = all.iter().map(|(_, s)| s.len()).collect();
+        sizes.sort();
+        sizes.dedup();
+        self.line(&format!("switch ({x}->len) {{"));
+        for n in sizes {
+            self.line(&format!("case {n}:"));
+            for (i, s) in all.iter().filter(|(_, s)| s.len() == n) {
+                self.line(&format!("if (!memcmp({x}->data, {}, {n})) goto {m}_{i};", c_text(s)));
+            }
+            self.line("break;");
+        }
+        self.line("}");
     }
 
     /// What was true at the start of every turn is true after the loop.
@@ -1380,6 +1483,7 @@ impl Gen<'_> {
                     self.growth(a, Some(1), &mut inner);
                     self.growth(b, Some(1), &mut inner);
                 }
+                Do::Match(_, cases, other) => cases.iter().map(|c| &c.body).chain(other).for_each(|b| self.growth(b, Some(1), &mut inner)),
                 Do::While(_, b) | Do::Repeat(None, b) => self.growth(b, None, &mut inner),
                 Do::Repeat(Some(n), b) => self.growth(b, Some(self.ranges.of(self.c, self.inst, n).1.max(0) as i128), &mut inner),
                 Do::For(names, list, b) => {
@@ -1401,10 +1505,10 @@ impl Gen<'_> {
     fn can_resize(&self, b: Body) -> bool {
         let mut yes = false;
         let mut look = |n: Node| match n {
-            Node::Expr(e) => match self.c.insts[self.inst].calls.get(&e.id) {
-                Some(i) => yes |= self.movers.contains(i),
-                None => yes |= matches!(&e.kind, Kind::Method(_, m, _) if RESIZE.contains(&m.as_str())),
-            },
+            Node::Expr(e) => {
+                yes |= matches!(&e.kind, Kind::Method(_, m, _) if RESIZE.contains(&m.as_str())) && !self.c.insts[self.inst].calls.contains_key(&e.id);
+                yes |= self.c.insts[self.inst].called(e.id).any(|i| self.movers.contains(&i));
+            }
             Node::Stmt(_) => {}
         };
         match b {
@@ -1426,7 +1530,7 @@ impl Gen<'_> {
         let mut simple = !self.can_resize(body);
         walk(b, &mut |n| match n {
             Node::Stmt(s) => simple &= !matches!(s.kind, Do::For(..) | Do::While(..) | Do::Repeat(..) | Do::Try(..)),
-            Node::Expr(e) => simple &= !matches!(e.kind, Kind::Each(..)) && !self.c.insts[self.inst].calls.contains_key(&e.id),
+            Node::Expr(e) => simple &= !matches!(e.kind, Kind::Each(..)) && self.c.insts[self.inst].called(e.id).next().is_none(),
         });
         if !simple {
             return vec![];
@@ -1673,6 +1777,9 @@ impl Gen<'_> {
                 self.hold(&Ty::Text, &format!("t_build({}, {a})", vals.len()))
             }
             Kind::Name(n) if !self.c.insts[self.inst].vars.contains_key(&e.id) => {
+                if let Ty::Func(f) = self.ty_of(e) {
+                    return Some(self.fun(&f[0], "self"));
+                }
                 debug_assert_eq!(n, "pi");
                 "3.141592653589793".into()
             }
@@ -1814,12 +1921,7 @@ impl Gen<'_> {
                     (Ty::Text, Kind::Text(s), _) if s.len() == 1 => format!("0 {c} t_cmp_letter({y}, {})", s.as_bytes()[0]),
                     (Ty::Text, ..) if equal => format!("{not}t_eq({x}, {y})"),
                     (Ty::Text, ..) => format!("t_cmp({x}, {y}) {c} 0"),
-                    (Ty::List(_) | Ty::Map(..), ..) => {
-                        let p = self.new_tmp();
-                        self.line(&format!("void *{p}[2] = {{{x}, {y}}};"));
-                        let d = self.desc(&at);
-                        format!("{not}slot_eq(&{p}[0], &{p}[1], {d}, 0)")
-                    }
+                    (Ty::List(_) | Ty::Map(..) | Ty::Func(_), ..) => format!("{not}{}", self.equal(&x, &at, &y)),
                     _ => format!("{x} {c} {y}"),
                 };
                 self.hold(&Ty::Bool, &s)
@@ -1858,8 +1960,11 @@ impl Gen<'_> {
             Kind::Field(o, n) => {
                 let ot = self.ty_of(o);
                 let v = self.expr(o);
-                if let Ty::Thing(_) = ot {
+                if let Ty::Thing(k) = ot {
                     let t = self.ty_of(e);
+                    if let (Ty::Func(f), false) = (&t, self.c.things[k].fields.iter().any(|f| f.0 == *n)) {
+                        return Some(self.fun(&f[0], &v));
+                    }
                     return Some(self.hold(&t, &format!("{v}->f_{n}")));
                 }
                 self.length(&v, &ot)
@@ -1871,11 +1976,33 @@ impl Gen<'_> {
                 if let Some(&i) = self.c.insts[self.inst].calls.get(&e.id) {
                     return self.call_inst(i, Some(v), n, a, e);
                 }
+                if let Ty::Thing(_) = ot {
+                    let f = self.hold(&Ty::Func(vec![]), &format!("{v}->f_{n}"));
+                    return self.call_value(e, &f, a);
+                }
                 return self.method(e, &v, &ot, n, a);
+            }
+            Kind::CallIt(f, a) => {
+                let f = self.expr(f);
+                return self.call_value(e, &f, a);
             }
         })
     }
 
+    /// Two values of the same kind.
+    fn equal(&mut self, x: &str, t: &Ty, y: &str) -> String {
+        match t {
+            Ty::Text => format!("t_eq({x}, {y})"),
+            Ty::Func(_) => format!("fn_eq({x}, {y})"),
+            Ty::List(_) | Ty::Map(..) => {
+                let p = self.new_tmp();
+                self.line(&format!("void *{p}[2] = {{{x}, {y}}};"));
+                let d = self.desc(t);
+                format!("slot_eq(&{p}[0], &{p}[1], {d}, 0)")
+            }
+            _ => format!("{x} == {y}"),
+        }
+    }
     /// See `letters`.
     fn letter(&self, e: &Expr) -> Option<&String> {
         self.letters.get(self.c.insts[self.inst].vars.get(&e.id).filter(|_| matches!(e.kind, Kind::Name(_)))?)
@@ -1944,7 +2071,7 @@ impl Gen<'_> {
                 if let Kind::Each(_, names, ..) = &e.kind {
                     inner.extend(names.iter().map(|n| inst.vars[&n.1]));
                 }
-                if let (Kind::Name(name), Some(v @ VarRef::Local(_))) = (&e.kind, inst.vars.get(&e.id)) {
+                if let (Kind::Name(name) | Kind::Call(name, _), Some(v @ VarRef::Local(_))) = (&e.kind, inst.vars.get(&e.id)) {
                     used.push((*v, e.id, name.clone()));
                 }
             }
@@ -2029,6 +2156,33 @@ impl Gen<'_> {
         r
     }
 
+    /// Calls the function for each item, then sorts the list with what it gave.
+    fn sort_with(&mut self, e: &Expr, v: &str, x: &Ty, f: &Expr) {
+        let line = e.at.code();
+        let key = self.ty_of(e);
+        let k = kind_letter(&key);
+        let f = self.expr(f);
+        let keys = self.hold(&Ty::List(Box::new(key.clone())), &format!("l{k}_new({v}->len)"));
+        let i = self.new_tmp();
+        let (new, i) = self.var("int64_t ", &i);
+        self.open_loop(&format!("for ({new}{i} = 0; {i} < {v}->len; {i}++) {{"));
+        if self.web {
+            self.line("@poll");
+        }
+        let item = self.hold(x, &format!("({}){v}->data[{i}]", ctype(x)));
+        let args = Args { list: vec![Expr { id: e.id, at: e.at, kind: Kind::SelfRef }], named: vec![] };
+        let got = self.call_each(e, &f, &args, &HashMap::from([(e.id, item)])).expect("a value");
+        self.line(&format!("l{k}_add({keys}, {got});"));
+        self.close_loop();
+        let kind = match key {
+            Ty::Dec => "K_DEC",
+            Ty::Bool => "K_BOOL",
+            Ty::Text => "K_TEXT",
+            _ => "K_INT",
+        };
+        self.line(&format!("sort_with({v}, sizeof *{v}->data, {keys}, {kind}, {line});"));
+    }
+
     fn length(&mut self, v: &str, t: &Ty) -> String {
         let s = if *t == Ty::Text { format!("t_len({v})") } else { format!("{v}->len") };
         self.hold(&Ty::Int, &s)
@@ -2046,6 +2200,66 @@ impl Gen<'_> {
             let v = self.coerced(x, &self.c.ty(&inst.args[k]));
             done.insert(x.id, v);
         }
+        let copy = if i == self.inst && self.copy > 0 { format!("_{}", self.copy) } else { String::new() };
+        self.call_with(i, this, a, &done, e, &copy)
+    }
+    fn fun_number(&mut self, f: &Fun) -> usize {
+        self.funs.iter().position(|x| x == f).unwrap_or_else(|| {
+            self.funs.push(f.clone());
+            self.funs.len() - 1
+        })
+    }
+    /// The C value of a function. `this` is the thing that it is in, if it is in one.
+    fn fun(&mut self, f: &Fun, this: &str) -> String {
+        let n = self.fun_number(f);
+        if f.thing.is_none() {
+            return format!("(&N{n})");
+        }
+        self.hold(&Ty::Func(vec![]), &format!("fn_bind(&N{n}, {this})"))
+    }
+    /// Calls the function that is in `f`.
+    fn call_value(&mut self, e: &Expr, f: &str, a: &Args) -> Option<String> {
+        let done = a.list.iter().chain(a.named.iter().map(|x| &x.1)).map(|x| (x.id, self.expr(x))).collect();
+        self.call_each(e, f, a, &done)
+    }
+    /// One function: a normal call. Several: looks which one it is.
+    fn call_each(&mut self, e: &Expr, f: &str, a: &Args, done: &HashMap<u32, String>) -> Option<String> {
+        let c = self.c;
+        let all = &c.insts[self.inst].values[&e.id];
+        let this = |x: &Fun| x.thing.map(|t| format!("((struct Thing{t} *){f}->self)"));
+        if let [(x, i)] = &all[..] {
+            return self.call_with(*i, this(x), a, done, e, "");
+        }
+        let r = c.insts[self.inst].types.get(&e.id).map(|t| (c.ty(t), self.new_tmp()));
+        let r = r.map(|(t, r)| {
+            let (new, r) = self.var(&ctype(&t), &r);
+            if !new.is_empty() {
+                self.line(&format!("{new}{r};"));
+            }
+            (t, r)
+        });
+        self.line(&format!("switch ({f}->f) {{"));
+        for (x, i) in all {
+            let n = self.fun_number(x);
+            self.line(&format!("case {n}: {{"));
+            let v = self.call_with(*i, this(x), a, done, e, "");
+            if let (Some((t, r)), Some(v)) = (&r, v) {
+                let from = c.ty(c.insts[*i].ret.as_ref().unwrap());
+                let v = self.convert(&v, &from, t, e.at.code());
+                self.line(&format!("{r} = {v};"));
+                self.def(r, t);
+            }
+            self.line("break;\n}");
+        }
+        self.line("default: __builtin_unreachable();\n}");
+        r.map(|r| r.1)
+    }
+    /// `done`: the values, already computed. `copy`: see `copies`.
+    fn call_with(&mut self, i: usize, this: Option<String>, a: &Args, done: &HashMap<u32, String>, e: &Expr, copy: &str) -> Option<String> {
+        let inst = &self.c.insts[i];
+        let Code::Func(f) = &inst.code else { unreachable!() };
+        let names: Vec<(&str, bool)> = f.params.iter().map(|p| (p.name.as_str(), p.default.is_some())).collect();
+        let vals = match_args(&f.name, &names, a, e.at).unwrap();
         let mut args: Vec<String> = this.into_iter().collect();
         for (k, v) in vals.iter().enumerate() {
             args.push(match v {
@@ -2064,7 +2278,6 @@ impl Gen<'_> {
         if included[f.at.file as usize] && !included[e.at.file as usize] {
             self.line(&format!("at_line = {};", e.at.code())); // where to show the errors
         }
-        let copy = if i == self.inst && self.copy > 0 { format!("_{}", self.copy) } else { String::new() };
         let s = format!("fn{i}{copy}({})", args.join(", "));
         self.call_c(self.can_wait(i), &s, inst.ret.as_ref().map(|t| self.c.ty(t)))
     }
@@ -2111,6 +2324,11 @@ impl Gen<'_> {
             }
             let this = inst.thing.map(|_| "self".to_string());
             return self.call_inst(i, this, n, a, e);
+        }
+        if self.c.insts[self.inst].values.contains_key(&e.id) {
+            let (place, t) = self.var_ref(e.id, n);
+            let f = self.hold(&t, &place);
+            return self.call_value(e, &f, a);
         }
         if n == "print" || n == "write" {
             // everything is computed first, then shown
@@ -2322,7 +2540,9 @@ impl Gen<'_> {
                         return None;
                     }
                     "sort_by" => {
-                        if let (Ty::Thing(t), Kind::Text(f)) = (&**x, &a.list[0].kind) {
+                        if self.c.insts[self.inst].values.contains_key(&e.id) {
+                            self.sort_with(e, v, x, &a.list[0]);
+                        } else if let (Ty::Thing(t), Kind::Text(f)) = (&**x, &a.list[0].kind) {
                             let ft = self.c.ty(&self.c.things[*t].fields.iter().find(|y| y.0 == *f).unwrap().1);
                             let kind = match ft {
                                 Ty::Dec => "K_DEC",
@@ -2476,78 +2696,4 @@ struct SafeList<'a> {
     low: i64,
     high: i64,
     uses: Vec<(u32, i64)>,
-}
-
-pub enum Node<'a> {
-    Stmt(&'a Stmt),
-    Expr(&'a Expr),
-}
-/// Visits every line and every value.
-pub fn walk<'a>(b: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
-    for s in b {
-        f(Node::Stmt(s));
-        match &s.kind {
-            Do::Expr(e) | Do::Return(Some(e)) => walk_expr(e, f),
-            Do::Assign(l, r) => l.iter().chain(r).for_each(|e| walk_expr(e, f)),
-            Do::Change(a, _, b) => {
-                walk_expr(a, f);
-                walk_expr(b, f);
-            }
-            Do::If(c, x, y) => {
-                walk_expr(c, f);
-                walk(x, f);
-                walk(y, f);
-            }
-            Do::While(e, x) | Do::Repeat(Some(e), x) | Do::For(_, e, x) => {
-                walk_expr(e, f);
-                walk(x, f);
-            }
-            Do::Repeat(None, x) => walk(x, f),
-            Do::Try(x, _, y) => {
-                walk(x, f);
-                walk(y, f);
-            }
-            Do::Return(None) | Do::Break | Do::Continue | Do::Global(_) => {}
-        }
-    }
-}
-pub fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
-    f(Node::Expr(e));
-    match &e.kind {
-        Kind::Interp(v) | Kind::List(v) => v.iter().for_each(|e| walk_expr(e, f)),
-        Kind::Map(v) => v.iter().for_each(|(a, b)| {
-            walk_expr(a, f);
-            walk_expr(b, f);
-        }),
-        Kind::Neg(a) | Kind::Not(a) | Kind::Field(a, _) | Kind::Parallel(a) => walk_expr(a, f),
-        Kind::And(a, b) | Kind::Or(a, b) | Kind::In(a, b) | Kind::Bin(_, a, b) | Kind::Index(a, b) => {
-            walk_expr(a, f);
-            walk_expr(b, f);
-        }
-        Kind::Range(a, b, c) => {
-            walk_expr(a, f);
-            walk_expr(b, f);
-            if let Some(c) = c {
-                walk_expr(c, f);
-            }
-        }
-        Kind::Pick(a, b, c) => {
-            walk_expr(a, f);
-            walk_expr(b, f);
-            walk_expr(c, f);
-        }
-        Kind::Each(a, _, b, c) => {
-            walk_expr(a, f);
-            walk_expr(b, f);
-            if let Some(c) = c {
-                walk_expr(c, f);
-            }
-        }
-        Kind::Call(_, a) => a.list.iter().chain(a.named.iter().map(|x| &x.1)).for_each(|e| walk_expr(e, f)),
-        Kind::Method(o, _, a) => {
-            walk_expr(o, f);
-            a.list.iter().chain(a.named.iter().map(|x| &x.1)).for_each(|e| walk_expr(e, f));
-        }
-        Kind::Int(_) | Kind::Dec(_) | Kind::Bool(_) | Kind::Text(_) | Kind::Name(_) | Kind::SelfRef => {}
-    }
 }

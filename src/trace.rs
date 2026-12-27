@@ -138,6 +138,7 @@ pub fn kind_name(v: &V) -> &'static str {
         K::L => "list",
         K::M => "map",
         K::O => "thing",
+        K::N => "function",
     }
 }
 fn variables<W: World>(run: &Run<W>, call: usize, s: &mut String) {

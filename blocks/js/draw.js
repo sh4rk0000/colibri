@@ -4,7 +4,7 @@ import { familyOf, gives, isLine, keyOf, paramAt, takes, COLORS, SHADES } from "
 import { names } from "./model.js";
 import { el } from "./ui.js";
 
-const CAN_HOLD = new Set(["if", "elif", "else", "while", "repeat", "for", "func", "thing", "try", "catch"]);
+const CAN_HOLD = new Set(["if", "elif", "else", "while", "repeat", "for", "func", "thing", "try", "catch", "case"]);
 export const holds = n => CAN_HOLD.has(n.kind);
 /** The colors of `game`, as it paints them. */
 export const PAINT = { black: "#000000", white: "#ffffff", red: "#ff4d4d", green: "#2ecc71", blue: "#3b82f6", yellow: "#ffd93d", orange: "#ff9f43", pink: "#ff6bb5", purple: "#9b5de5", cyan: "#22d3ee", gray: "#8b949e", brown: "#8d5a34" };
@@ -54,16 +54,17 @@ function line(n) {
     if (n.kind === "code") return el("div.line.f-code", { data: { id: n.id, line: 1 }, role: "treeitem", id: "b" + n.id }, bar(n, el("span.word", {}, words.blocks.code), el("pre.raw", { data: { act: "code" } }, n.text || " ")));
     const e = el("div.line.f-" + familyOf(n), { data: { id: n.id, line: 1 }, role: "treeitem", id: "b" + n.id });
     if (n.gap) e.classList.add("gap");
-    if (!holds(n)) { e.append(bar(n, ...label(n))); return e; }
+    if (!holds(n) && n.kind !== "match") { e.append(bar(n, ...label(n))); return e; }
     e.classList.add("holds");
     for (const part of [n, ...n.next ?? []]) {
       const head = bar(part, ...label(part));
       if (part !== n) { head.dataset.id = part.id; head.id = "b" + part.id; }
+      if (part.kind === "match") { e.append(head); continue; } // its lines are under its values
       const list = el("div.list", { data: { of: part.id }, role: "group" }, ...(part.body ?? []).map(line));
       if (!part.body) list.append(el("span.hint", { "aria-hidden": "true" }, words.ui.empty));
       e.append(head, el("div.mid", {}, list));
     }
-    e.append(el("div.foot", {}, ...n.kind === "if" && n.next?.at(-1)?.kind !== "else" ? [plus(n, "else", "+ " + words.blocks.else)] : []));
+    e.append(el("div.foot", {}, ...n.kind === "match" ? [plus(n, "case", "+ " + words.blocks.case)] : [], ...["if", "match"].includes(n.kind) && n.next?.at(-1)?.kind !== "else" ? [plus(n, "else", "+ " + words.blocks.else)] : []));
     return e;
   });
 }
@@ -73,7 +74,7 @@ function bar(n, ...inside) {
   return el("div.row", {}, b, says && el("span.said", { data: { act: "said", id: n.id } }, says));
 }
 const word = t => el("span.word" + (t.startsWith(",") ? ".tight" : ""), {}, t);
-const plus = (n, what, text = "+") => el("button.plus", { type: "button", tabindex: -1, data: { act: "plus", what, for: n.id }, "aria-label": what === "else" ? words.ui.addElse : words.ui.addValue }, text);
+const plus = (n, what, text = "+") => el("button.plus", { type: "button", tabindex: -1, data: { act: "plus", what, for: n.id }, "aria-label": { else: words.ui.addElse, case: words.ui.addCase }[what] ?? words.ui.addValue }, text);
 const chip = (text, act, data = {}) => el("span.chip", { data: { act, ...data } }, text);
 
 // ---- what is written on a block
@@ -88,6 +89,7 @@ function label(n) {
     case "swap": return [word(w.swap), ...comma(n, args.slice(0, args.length / 2), 0), word("="), ...comma(n, args.slice(args.length / 2), args.length / 2)];
     case "op": return [place(n, 0), sign(n, n.text), place(n, 1)];
     case "chain": return args.flatMap((_, i) => [i > 0 && sign(n, n.names[i - 1], i - 1), place(n, i)]);
+    case "case": return [word(w.case), ...comma(n, args, 0), plus(n, "arg")];
     case "list": return [word(w.list), ...comma(n, args, 0), plus(n, "arg")];
     case "map": return [word(w.map), ...pairs(n), plus(n, "arg")];
     case "name": return [word(n.text)];
@@ -112,7 +114,7 @@ function label(n) {
     }
   };
   go(text);
-  if (n.kind === "call" || n.kind === "method") {
+  if (["call", "method", "invoke"].includes(n.kind)) {
     const more = [...at.values()].sort((a, b) => a - b);
     out.push(...more.flatMap(i => [word(n.names?.[i] || ","), place(n, i)]));
     if (key === "print" || key === "write") out.push(plus(n, "arg"));
@@ -165,7 +167,8 @@ export function value(n, type) {
     if (n.kind === "join") return el("span.slot.join", about, ...letters(n.args));
     if (n.kind === "name" && type === "target") return el("span.value.var.f-variables", { ...about, data: { ...data, act: "variable" } }, word(n.text));
     const shape = gives(n) === "yes" ? "leaf" : "pill";
-    return el(`span.value.${shape}.f-${familyOf(n)}${n.kind === "name" ? ".var" : ""}`, { ...about, data: { ...data, ...n.kind === "name" && { act: "variable" } } }, ...label(n));
+    const family = n.kind === "name" && defined?.functions.has(n.text) && !defined.variables.has(n.text) ? "functions" : familyOf(n); // a function given as a value
+    return el(`span.value.${shape}.f-${family}${n.kind === "name" ? ".var" : ""}`, { ...about, data: { ...data, ...n.kind === "name" && { act: "variable" } } }, ...label(n));
   });
 }
 

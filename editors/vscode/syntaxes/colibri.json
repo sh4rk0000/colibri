@@ -168,6 +168,22 @@
           "match": "\\b(if|else|elif|while|repeat|for|func|thing|return|break|continue|try|catch|global)\\b"
         },
         {
+          "match": "^\\s*(match)(?=\\s+(?:[\"'\\[({]|-[\\w(]|(?!(?:and|or|in|is|if|else|to|step)\\b)[\\w]))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.colibri"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(pass)(?=\\s*(?:#|$))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.colibri"
+            }
+          }
+        },
+        {
           "name": "keyword.control.colibri",
           "match": "\\bparallel\\b(?=\\s*\\[)"
         },

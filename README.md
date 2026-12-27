@@ -182,6 +182,7 @@ pages = parallel [web.get(a) for a in addresses]            # on every core of t
 - **`game`** has pictures, animations, music, gamepads and full screen. Play [Nectar](examples/nectar/nectar.coli), the 3D one, or [a smaller game](examples/flappy.coli) to learn from.
 - **`ui`** makes windows with buttons, fields, lists and sliders in a few lines, like [the calculator](examples/calculator.coli).
 - **`web.serve`** makes a web site in five lines, and **`store`** keeps scores, texts or whole things between two runs: nothing to install, no database. Together they make [a guest book](examples/site.coli).
+- **Functions are values.** Give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn, and no speed lost.
 - **`web.serve`** also takes the files that visitors send (`page.file("photo").save(...)`), and **`web.serve_https`** makes the same site with https: [a photo album](examples/photos.coli).
 
 Use every core with one word: `parallel`. Starting it costs a few millionths of a second, so even a game can do it in every picture.

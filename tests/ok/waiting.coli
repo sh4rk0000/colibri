@@ -155,3 +155,82 @@ thing Élève
             été.add(é)
         return "{prénom}{été}"
 print(Élève("Zoé").répéter(2), "DEEP @frame fn1(")
+
+# a match, and functions that are values
+func later(n)
+    wait(0)
+    return "{n}" + ask("")
+func quick(n)
+    return "{n}!"
+func pause(n)
+    text = ["p", "{n}"]
+    match n
+        1, 2
+            wait(0)
+            text.add("one")
+            match ask("")
+                "no": text.add("no")
+                "20"
+                    wait(0)
+                    text.add("asked")
+            text.add("end")
+        number(ask("")) - 15 to number(ask("")) + 1
+            for i in 1 to 2
+                match i
+                    1: wait(0)
+                    2: break
+                text.add("turn {i}")
+        else
+            wait(0)
+            return "more {text}"
+    return text.join(" ")
+for n in [1, 5, 4, 30]
+    print(pause(n))
+thing Lamp
+    name = "?"
+    on = false
+    act = later
+    func switch(n)
+        before = ["{name}"]
+        wait(0)
+        on = not on
+        before.add("{on} {n}")
+        return before.join(",")
+lamps = [Lamp("a"), Lamp("b", act = quick)]
+all = [later, quick, lamps[0].switch, lamps[1].switch, pause]
+for k, f in all
+    before = "kept {k}"
+    print(f(k), all[k](k + 1), before)
+print([f("x") for f in [later, quick]], lamps[0].act(1), lamps[1].act(2), lamps)
+words = ["pear", "fig", "banana", "apple"]
+func slow_len(t)
+    wait(0)
+    extra = ["{t}"]
+    ask("")
+    return len(extra[0])
+words.sort_by(slow_len)
+print(words)
+words.sort_by(later)
+print(words)
+func inside(f)
+    kept = ["kept"]
+    try
+        x = f(kept[0])
+        kept.add(x)
+        f = lamps[1].switch
+        kept.add(f(3))
+        match f(4)
+            "b,false 4", "b,true 4": fail("stop")
+    catch error
+        wait(0)
+        return "{error} {kept}"
+    return "no"
+print(inside(later))
+
+# an empty loop gives its turn back to the page
+func until(t)
+    kept = ["{t}"]
+    while time() < t
+        pass
+    return kept
+print(len(until(time() + 0.02)))

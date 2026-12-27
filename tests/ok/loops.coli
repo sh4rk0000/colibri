@@ -221,3 +221,34 @@ try
     print(turns_to(9223372036854775806, 9223372036854775807))
 catch e
     print(e)
+
+# pass: nothing to do
+func later()
+    pass
+func wait_for(n)
+    while n > 0 and later_too()
+        pass
+    try
+        fail("no")
+    catch: pass
+    match n
+        1: pass
+        2, 3
+            pass   # not yet
+    return n
+func later_too()
+    global tries
+    tries += 1
+    return tries < 5
+tries = 0
+later()
+for i in 1 to 3
+    pass
+while later_too()
+    pass
+if tries == 5
+    pass
+else
+    print("never")
+tries = 0
+print(wait_for(2), tries, [wait_for(i) for i in 1 to 2])

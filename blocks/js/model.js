@@ -84,7 +84,7 @@ export function filler(parent, index) {
 export function remove(root, id) {
   const p = place(root, id);
   if (!p?.parent) return root;
-  if (p.key !== "args" || p.parent.kind === "list") return change(root, id, () => []);
+  if (p.key !== "args" || p.parent.kind === "list" || p.parent.kind === "case" && p.parent.args.length > 1) return change(root, id, () => []);
   const fill = filler(p.parent, p.index);
   if (fill) return change(root, id, () => fill);
   return set(root, p.parent.id, { args: joined(p.parent.args.filter(a => a.id !== id)) });
@@ -134,6 +134,7 @@ export function names(root) {
 }
 /** Changes a name everywhere. `what`: "variable", "function" (or thing), "field" (a value of a thing). */
 export function rename(root, what, from, to) {
+  const value = what === "function" && !names(root).variables.has(from); // its name without ( )
   const go = n => {
     let parts = null;
     const put = p => { parts = { ...parts, ...p }; };
@@ -141,7 +142,7 @@ export function rename(root, what, from, to) {
       const now = n[k]?.map(go);
       if (now?.some((c, i) => c !== n[k][i])) put({ [k]: now });
     }
-    const mine = n.text === from && (what === "variable" ? n.kind === "name" || n.kind === "catch" : what === "field" ? ["has", "dot", "name"].includes(n.kind) : ["call", "func", "thing"].includes(n.kind) || n.kind === "method" && !MODULES.includes(n.args[0].text));
+    const mine = n.text === from && (what === "variable" ? n.kind === "name" || n.kind === "catch" : what === "field" ? ["has", "dot", "name"].includes(n.kind) : ["call", "func", "thing"].includes(n.kind) || value && n.kind === "name" || n.kind === "method" && !MODULES.includes(n.args[0].text));
     if (mine) put({ text: to });
     if (what === "variable" && ["for", "each", "func", "global"].includes(n.kind) && n.names?.includes(from)) put({ names: n.names.map(x => x === from ? to : x) });
     return parts ? renew(n, parts) : n;

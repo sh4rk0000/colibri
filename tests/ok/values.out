@@ -1,0 +1,57 @@
+[2, 4, 6] ["aa", "bb"] [0.5, 1]
+[1, 2] [1.5, 2] [3, 5] [1, 2.5] [2, 3]
+[[2, 3, -3], [1, 2, -3], [2, 3, -3]]
+8 4
+2 true false false
+11
+3.5
+[6, 1.5] [double, half] 2 0.5 42
+11 0 3 -4 10
+4 7 ["min", "max", "add"]
++ 17 - -1 
+{"+": add, "-": less}
+hello
+number 1 
+number 2 
+hello
+hello
+Button(text="ok", action=hello, clicks=2) 2
+49 48 48
+65 65 true false
+45 [44, 64, 43] true
+["bye", "beep"] true
+["zoe", "al", "max", "bob"]
+["al", "bob", "max", "zoe"]
+["bob", "al", "max", "zoe"]
+["a", "the", "fox", "dog", "over", "lazy", "quick", "brown", "jumps"]
+[0, -0.5, 2.5, 3, -10]
+[true, true, false]
+190 729 5
+[]
+[21, 5, 7, 19]
+[5, 7, 19, 21]
+2 0 [five, five]
+100
+true false
+10
+1
+2
+3
+-1 10
+9223372036854775001
+this whole number is too big (the limit is about 9 billion billion)
+caught: bad one
+one
+can't take the square root of a negative number
+stopped
+[297, 200, 100] [0.5, 1, 1.5, 2]
+60094
+still walk 1 run run 105 cm2
+walk 4 still 4 6 cm2 [2, 4]
+[2, 3] ["run", "1", "2"]
+walk 5 ["run", "1", "2"]
+["run", "still"] [run, still]
+4
+4 6 8
+said 1
+said 1

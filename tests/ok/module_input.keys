@@ -12,4 +12,8 @@
 15 pad 1 stick 0.1
 16 key ctrl c
 18 drag 5 5 60 50
+26 tap space
+27 tap 30 40
+28 pad 3 b 1
+28 pad 3 b 0
 22 size 300 200

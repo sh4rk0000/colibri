@@ -4,14 +4,20 @@
    (`coli tidy` must not crash either, nor change what they do)
 2. writes random programs in Colibri and in Python: both must print the same thing
    (with `web`, also as a web page that waits at random places and cleans its memory all the time)"""
-import glob, os, random, re, shutil, subprocess, sys, tempfile
+import atexit, glob, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__))
 coli = os.path.join(here, "..", "target", "release", "coli")
 rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(10**9)
 print("seed", seed)
+os.environ["COLIBRI_LANG"] = "en"
 tmp = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+# a cache of its own, whose programs are forgotten at the end
+cache = os.environ["COLIBRI_CACHE"] = os.path.abspath(os.path.join(here, "..", "target", "tmp", "fuzz"))
+atexit.register(shutil.rmtree, os.path.join(cache, "run"), ignore_errors=True)
+subprocess.run([coli, "run", os.path.join(here, "ok", "try.coli")], capture_output=True)  # the first one is slow
 # what the programs import and use
 for d in ("../packages", "ok/packages", "ok/parts"): shutil.copytree(os.path.join(here, d), os.path.join(tmp, os.path.basename(d)), dirs_exist_ok=True)
 bad = 0

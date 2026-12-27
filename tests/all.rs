@@ -6,7 +6,23 @@ use std::path::{Path, PathBuf};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+/// Programs made by another version of coli will never be used again.
+fn fresh_cache() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let cache = PathBuf::from(std::env::var_os("COLIBRI_CACHE").expect("set in .cargo/config.toml"));
+        let version = format!("{:?}", std::fs::metadata(env!("CARGO_BIN_EXE_coli")).unwrap().modified().unwrap());
+        let mark = cache.join("version");
+        if std::fs::read_to_string(&mark).ok().as_ref() != Some(&version) {
+            let _ = std::fs::remove_dir_all(cache.join("run"));
+            std::fs::create_dir_all(&cache).unwrap();
+            std::fs::write(mark, version).unwrap();
+        }
+    });
+}
+
 fn coli(args: &[&str], cflags: Option<&str>) -> (String, String, Option<i32>) {
+    fresh_cache();
     let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
     // 3 images without a window, or what the user does in it (see game_play in included/game.c)
     let keys = Path::new(args[1]).with_extension("keys");
@@ -61,13 +77,101 @@ fn programs_work_under_torture() {
 }
 
 #[test]
+fn parallel_works_with_any_number_of_cores() {
+    fresh_cache();
+    for name in ["parallel", "parallel_often"] {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok").join(name);
+        for cores in ["1", "2", "3", "64"] {
+            let o = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(file.with_extension("coli")).env("COLIBRI_CORES", cores).output().unwrap();
+            assert!(o.status.success(), "{name}, {cores} cores: {}", String::from_utf8_lossy(&o.stderr));
+            assert!(o.stdout == std::fs::read(file.with_extension("out")).unwrap(), "{name}, {cores} cores");
+        }
+    }
+}
+
+/// A game makes a few of them in every picture: the memory of one must serve for the next.
+#[cfg(unix)]
+#[test]
+fn parallel_does_not_eat_the_memory() {
+    extern "C" {
+        fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut [i64; 32]) -> i32;
+    }
+    let f = Path::new(env!("CARGO_TARGET_TMPDIR")).join("memory.coli");
+    let program = "\
+func band(n)
+    l = [n] * 3000
+    words = [\"{n + k}\" for k in 1 to 20]
+    return l + [len(words)]
+func big(n)
+    return len([n * k for k in 1 to 20000])
+for i in 1 to 3000
+    a = parallel [\"{i} {n}\" for n in 1 to 10]
+    b = parallel [band(n) for n in 1 to 8]
+    c = parallel [big(n) for n in 1 to 8]
+";
+    std::fs::write(&f, program).unwrap();
+    assert_eq!(coli(&["run", f.to_str().unwrap()], None), (String::new(), String::new(), Some(0)));
+    for cores in ["1", "8", "32"] {
+        // it is compiled already, so this process becomes the program itself
+        let p = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(&f).env("COLIBRI_CORES", cores).spawn().unwrap();
+        let (mut status, mut usage) = (0, [0; 32]);
+        assert_eq!(unsafe { wait4(p.id() as i32, &mut status, 0, &mut usage) }, p.id() as i32);
+        // after two times: the most memory that it had, in bytes on a Mac, in KB elsewhere
+        let mb = usage[4] / if cfg!(target_os = "macos") { 1 << 20 } else { 1 << 10 };
+        println!("{cores} cores: {mb} MB");
+        assert!(status == 0 && mb > 0 && mb < 300, "{cores} cores: {mb} MB, status {status}");
+    }
+    std::fs::remove_file(&f).unwrap();
+}
+
+/// Not on Windows, where zig would prepare its C libraries again for this empty cache.
+#[cfg(not(windows))]
+#[test]
+fn the_cache_survives_everything() {
+    let dir = std::env::temp_dir().join(format!("colibri-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |n: usize| {
+        let f = dir.join(format!("{n}.coli"));
+        std::fs::write(&f, format!("print(\"number {n}\")")).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(&f).env("COLIBRI_CACHE", dir.join("cache")).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stderr), "");
+        assert_eq!(String::from_utf8_lossy(&o.stdout), format!("number {n}\n"));
+    };
+    let files = |sub: &str| -> Vec<PathBuf> { std::fs::read_dir(dir.join("cache").join(sub)).unwrap().map(|f| f.unwrap().path()).collect() };
+    // many at the same time, some with the same program, from an empty cache
+    std::thread::scope(|s| {
+        for i in 0..16 {
+            s.spawn(move || run(i % 6));
+        }
+    });
+    assert_eq!((files("run").len(), files("work").len()), (6, 0));
+    // files cut in the middle, empty, or gone
+    let parts = files("runtime");
+    assert!(parts.iter().any(|p| p.extension().is_some_and(|e| e == "pch")), "{parts:?}");
+    for (n, p) in parts.iter().enumerate() {
+        std::fs::write(p, &std::fs::read(p).unwrap()[..3000]).unwrap();
+        run(10 + n);
+        std::fs::write(p, "").unwrap();
+        run(20 + n);
+        let _ = std::fs::remove_file(p);
+        run(30 + n);
+    }
+    for p in files("run") {
+        std::fs::write(p, "").unwrap();
+    }
+    run(0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn mistakes_are_explained() {
     let all = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/errors.txt")).unwrap();
     let ok = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok").to_str().unwrap().replace('\\', "/");
     let mut bad = vec![];
     for (i, case) in all.split("===\n").enumerate() {
         let (src, want) = case.split_once("---\n").unwrap();
-        let f = std::env::temp_dir().join(format!("colibri-err-{}-{i}.coli", std::process::id()));
+        let f = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("err-{i}.coli"));
         std::fs::write(&f, src.replace("TESTS", &ok)).unwrap();
         let (_, err, code) = coli(&["run", f.to_str().unwrap()], None);
         std::fs::remove_file(&f).unwrap();
@@ -92,11 +196,11 @@ fn mistakes_are_explained() {
 fn examples_of_the_docs_work() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut n = 0;
-    for doc in ["README.md", "GUIDE.md", "GUIDE.fr.md"] {
+    for doc in ["README.md", "README.fr.md", "GUIDE.md", "GUIDE.fr.md"] {
         let text = std::fs::read_to_string(root.join(doc)).unwrap();
         for part in text.split("```python coli\n") /* GitHub colors it like Python */.skip(1) {
             n += 1;
-            let f = std::env::temp_dir().join(format!("colibri-doc-{}-{n}.coli", std::process::id()));
+            let f = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("doc-{n}.coli"));
             let code = part.split("```").next().unwrap();
             std::fs::write(&f, code).unwrap();
             let (_, err, exit) = coli(&["run", f.to_str().unwrap()], None);

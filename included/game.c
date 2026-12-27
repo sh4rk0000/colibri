@@ -13,7 +13,7 @@ enum { PAD_BUTTONS = 16 };
 static const char *const pad_names[PAD_BUTTONS] = {"a", "b", "x", "y", "l", "r", "l2", "r2", "l3", "r3", "select", "start", "left", "right", "up", "down"};
 typedef struct {
     int here;           // plugged in
-    uint32_t down, hit; // one bit for each button
+    uint32_t down, hit; // one bit for each button: is it down, did it go down since the last image
     double stick[4];    // x, y, x2, y2: from -1 to 1, down is 1
 } Pad;
 typedef struct { // a letter, or the name of a key that edits a text, like "shift left"
@@ -95,6 +95,8 @@ static void game_event_text(const char *t) {
         t += n;
     }
 }
+// Keys, buttons and gamepads: what goes down and up again between two images is not lost, the next
+// image sees it down.
 static void game_event_key(int k, int down) { // also each time that a key repeats
     game.news = 1;
     if (k < 0) return;
@@ -134,6 +136,11 @@ static void game_event_away(void) { // the user looks at another window: nothing
     memset(game.down, 0, sizeof game.down);
     memset(game.button, 0, sizeof game.button);
     game.shortcut = 0;
+}
+
+static void pad_event(Pad *p, int button, int down) {
+    if (down && !(p->down >> button & 1)) p->hit |= 1u << button;
+    p->down = down ? p->down | 1u << button : p->down & ~(1u << button);
 }
 
 static void game_clip(double x, double y, double w, double h, int line);
@@ -188,7 +195,8 @@ static void game_play(void) {
         int step = game.image - at; // 0, then 1 for what ends one image later
         double x = 0, y = 0, x2 = 0, y2 = 0, s = game.scale;
         if (step < 0 || step > 2) continue;
-        if (!strcmp(what, "key")) {
+        int tap = !strcmp(what, "tap"); // down and up during the same image
+        if (!strcmp(what, "key") || (tap && !strchr(rest, ' '))) {
             int shift = !strncmp(rest, "shift ", 6), ctrl = !strncmp(rest, "ctrl ", 5);
             rest += shift ? 6 : ctrl ? 5 : 0;
             for (int k = 0; k < KEYS && step < 2; k++) {
@@ -197,6 +205,7 @@ static void game_play(void) {
                 if (ctrl) game_event_key(KEY_CTRL, !step);
                 game.shortcut = (uint8_t)(ctrl && !step);
                 game_event_key(k, !step);
+                if (tap) game_event_key(k, 0);
             }
         } else if (!strcmp(what, "type") && !step) game_event_text(rest);
         else if (!strcmp(what, "wheel") && !step) game_event_wheel(atof(rest));
@@ -208,15 +217,16 @@ static void game_play(void) {
             Pad *p = &game.raw[k - 1];
             p->here = 1;
             for (int i = 0; i < PAD_BUTTONS; i++)
-                if (!strcmp(name, pad_names[i])) p->down = x > 0 ? p->down | 1u << i : p->down & ~(1u << i);
+                if (!strcmp(name, pad_names[i])) pad_event(p, i, x > 0);
             if (!strcmp(name, "stick")) p->stick[0] = x;
         } else if (sscanf(rest, "%lf %lf %lf %lf", &x, &y, &x2, &y2) >= 2) {
             int right = !strcmp(what, "right"), drag = !strcmp(what, "drag");
-            if (!right && !drag && strcmp(what, "click") && strcmp(what, "move")) continue;
-            if (step == 0) game_event_mouse(x * s + .5, y * s + .5);
+            if (!right && !drag && !tap && strcmp(what, "click") && strcmp(what, "move")) continue;
+            if (step == 0) game_event_mouse(game.px_x + x * s + .5, game.px_y + y * s + .5);
             if (!strcmp(what, "move")) continue;
             if (step == 0) game_event_button(right, 1);
-            if (step == 1 && drag) game_event_mouse(x2 * s + .5, y2 * s + .5);
+            if (step == 0 && tap) game_event_button(0, 0);
+            if (step == 1 && drag) game_event_mouse(game.px_x + x2 * s + .5, game.px_y + y2 * s + .5);
             if (step == 1 + drag) game_event_button(right, 0);
         }
     }
@@ -244,6 +254,7 @@ static void game_open(Text *title, int64_t w, int64_t h, uint8_t follow, int lin
     game.next = now_seconds();
 }
 static void pads_read(void) {
+    static uint32_t before[PADS];
     if (!game.hidden) sys_pads();
     for (int i = 0; i < PADS; i++) {
         Pad p = game.raw[i];
@@ -254,7 +265,10 @@ static void pads_read(void) {
         }
         for (int k = 0; k < 4; k++) // the left stick also moves like the arrows
             if ((k % 2 ? 1 : -1) * p.stick[k / 2] > .5) p.down |= 1u << (12 + k);
-        p.hit = p.down & ~game.pads[i].down;
+        p.hit |= p.down & ~before[i];
+        before[i] = p.down;
+        p.down |= p.hit;
+        game.raw[i].hit = 0;
         game.pads[i] = p;
     }
 }
@@ -567,6 +581,11 @@ static const struct {
     {"ß", "~0c 04 00 60 65 35 ~35 87 8c 4c 3c"}, {"²", "~02 00 40 43 04 07 =07 47"}, {"³", "~00 40 43 13 ~13 44 47 07"}, {"µ", "=04 0g ~04 0c 6c 78 =74 7c"},
     {"←", "=a7 07 43 =07 4b"}, {"→", "=07 a7 63 =a7 6b"}, {"↑", "=4c 42 06 =42 86"}, {"↓", "=42 4c 08 =4c 88"}, {"✓", "=07 4b b1"}, {"✕", "03 88 08 83"}, {"−", "07 77"}};
 enum { SIGNS = sizeof game_signs / sizeof *game_signs, GLYPHS = 192 + SIGNS };
+static const char *glyph_accent(char second) { // its place in game_accents, where all the letters start with C3
+    for (const char *a = game_accents; *a; a += 4)
+        if (a[1] == second) return a;
+    return NULL;
+}
 // Reads one letter at *p: below 128 as is, then those with accents, then the signs. 127: we don't have it.
 static int glyph_next(const char **p, const char *end) {
     const char *s = *p, *e = s + 1;
@@ -574,7 +593,7 @@ static int glyph_next(const char **p, const char *end) {
     *p = e;
     unsigned char c = (unsigned char)*s;
     if (e - s == 1) return c < 128 && (c > 31 || c == '\t') ? c : 127;
-    if (e - s == 2 && c == 0xC3 && strstr(game_accents, (char[]){s[0], s[1], 0})) return 128 + (s[1] & 63);
+    if (e - s == 2 && c == 0xC3 && glyph_accent(s[1])) return 128 + (s[1] & 63);
     if (e - s == 2 && c == 0xC2 && s[1] == '\xA0') return ' ';
     for (int i = 0; i < SIGNS; i++)
         if (strlen(game_signs[i].sign) == (size_t)(e - s) && !memcmp(game_signs[i].sign, s, (size_t)(e - s))) return 192 + i;
@@ -588,7 +607,7 @@ static Glyph glyph_read(int c) {
         return g;
     }
     if (c >= 128 && c < 192) {
-        const char *a = strstr(game_accents, (char[]){'\xC3', (char)(0x80 | (c - 128)), 0});
+        const char *a = glyph_accent((char)(0x80 | (c - 128)));
         c = (unsigned char)a[2], over = a[3];
     }
     glyph_add(&g, c >= 192 ? game_signs[c - 192].draw : c == 127 ? "=00 70 7c 0c 00" : c == 'i' && over ? "04 0c" : game_letters[c - 32], 0, 0);
@@ -716,7 +735,7 @@ static uint8_t game_key(Text *name, int64_t how, int line) { // 0: is it down, 1
 #ifdef __wasm__
     asked |= 1ull << i;
 #endif
-    return how == 0 ? game.down[i] : how == 1 ? game.hit[i] : game.again[i];
+    return how == 0 ? game.down[i] || game.hit[i] : how == 1 ? game.hit[i] : game.again[i];
 }
 static Text *game_typed(int line) {
     game_need(line);
@@ -766,7 +785,7 @@ static uint8_t game_button(Text *name, uint8_t now, int line) {
     game_need(line);
     int i = name_find(names, 3, name);
     if (i < 0) fail(line, "the mouse has no button \"%.*s\" (there are left, right and middle)", short_len(name), name->data);
-    return now ? game.click[i] : game.button[i];
+    return game.click[i] || (!now && game.button[i]);
 }
 static double game_wheel(int line) {
     game_need(line);

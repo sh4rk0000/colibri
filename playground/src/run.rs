@@ -86,7 +86,7 @@ enum Stop {
 }
 type R<T> = Result<T, Stop>;
 fn bad<T>(line: u32, msg: impl Into<String>) -> R<T> {
-    Err(Stop::Fail(line, msg.into()))
+    Err(Stop::Fail(line, crate::language::say(&msg.into())))
 }
 pub enum End {
     Done,
@@ -1319,7 +1319,8 @@ impl<'a, W: World> Run<'a, W> {
             "clear" => return Ok(None),
             "fail" => {
                 let m = self.txt(h, x.unwrap())?;
-                return bad(line, cut(&m, 1000));
+                let ours = self.prog.included[(line >> 20) as usize]; // the others stay as the program says them
+                return if ours { bad(line, cut(&m, 1000)) } else { Err(Stop::Fail(line, cut(&m, 1000).to_string())) };
             }
             "color" => {
                 let v = self.txt(h, x.unwrap())?;

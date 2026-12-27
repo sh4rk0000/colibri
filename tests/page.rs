@@ -47,8 +47,9 @@ fn programs_work_in_a_page() {
     parts.extend(["/tmp/room".into(), "é b".into()]);
     let check = |p: &PathBuf| {
         let name = p.file_stem().unwrap().to_str().unwrap();
-        if ["module_net", "module_site"].contains(&name) {
-            return None; // a page has no connections
+        // a page has no connections, and less room for functions that call themselves
+        if ["module_net", "module_site", "parallel_often"].contains(&name) {
+            return None;
         }
         let page = dir.join(name).with_extension("html");
         // the memory is cleaned each time that it is possible, and what is freed becomes garbage

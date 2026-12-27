@@ -4,7 +4,7 @@ name: page
 on:
   push:
     branches: [main]
-    paths: [playground/**, src/**, included/**, packages/**, assets/**, examples/**, runtime/**, .github/workflows/page.yml]
+    paths: [playground/**, src/**, included/**, packages/**, languages/**, assets/**, examples/**, runtime/**, .github/workflows/page.yml]
 permissions:
   contents: write
 concurrency: page

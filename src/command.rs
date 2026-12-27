@@ -135,7 +135,7 @@ for color_name in [\"red\", \"yellow\", \"green\"]
 # Now change something, and run it again
 "
     );
-    let made = std::fs::create_dir(name).and_then(|_| std::fs::write(&file, text));
+    let made = std::fs::create_dir(name).and_then(|_| std::fs::write(&file, crate::language::lines(&text)));
     if let Err(e) = made {
         stop(&format!("Error: can't make {} ({e})", file.display()));
     }

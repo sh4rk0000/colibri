@@ -9,6 +9,8 @@
         for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
         return btoa(s);
     };
+    const words = WORDS[navigator.language.slice(0, 2)] || {}; // from languages/
+    const say = t => words[t] || t;
     let program;       // see web.js
     let win = null;    // {w, h, follow} when the program has a window
     let wants = null;  // what the program waits for
@@ -67,7 +69,7 @@
                 else localStorage.removeItem(KEY + name);
             }
         } catch (e) {
-            if (!told) written.push(["gray", "(This browser can't keep the files of this program: they will be gone with the page.)\n"]);
+            if (!told) written.push(["gray", say("This browser can't keep what this program saves: it will be gone with the page.") + "\n"]);
             told = true;
         }
         saves.clear();
@@ -125,7 +127,9 @@
         if (document.fullscreenElement) document.exitFullscreen();
         if (!win) $("end").scrollIntoView();
     }
+    $("end").firstChild.textContent = say("Start again");
     $("end").firstChild.onclick = () => location.reload();
+    line.firstChild.setAttribute("aria-label", say("Your answer"));
 
     line.onsubmit = e => {
         e.preventDefault();
@@ -349,6 +353,8 @@
     // ---- what the C code asks for
     const host = {
         out,
+        say,
+        env: { LANG: navigator.language },
         save: (name, b) => saves.set(name, b && b.slice()),
         now: () => (performance.timeOrigin + performance.now()) / 1000,
         page: {
@@ -434,7 +440,7 @@
             work();
         },
         e => {
-            out(2, new TextEncoder().encode("This browser is too old for this page. It needs Chrome or Edge 95, Firefox 100, Safari 15.2, or a newer one.\n\n" + e));
+            out(2, new TextEncoder().encode(say("This browser is too old for this page: it needs Chrome or Edge 95, Firefox 100 or Safari 15.2, or a newer one.") + "\n\n" + e));
             showText();
         },
     );

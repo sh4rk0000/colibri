@@ -12,7 +12,7 @@
 
 use crate::check::{Checker, Code};
 use crate::gen::{walk, walk_expr, Node};
-use crate::syntax::{err_hint, Expr, Kind, Res, Stmt};
+use crate::syntax::{Expr, Kind, Pos, Stmt};
 use std::collections::{HashMap, HashSet};
 
 pub const TRIES: &str = "#define TRIES 1\n";
@@ -83,14 +83,14 @@ pub fn waits(c: &Checker, pausing: &HashSet<usize>, inst: usize, s: &Stmt) -> bo
     yes
 }
 
-/// What can't work in a web page.
-pub fn check(c: Checker) -> Res<Checker> {
+/// Where the program does something that can't work in a web page: a connection, or a site.
+pub fn cannot(c: &Checker) -> Option<Pos> {
     let no = |n: &str| ["_net_", "_udp_", "_site_"].iter().any(|s| n.starts_with(s));
-    let bad = callers(&c, &functions(&c, |e| matches!(&e.kind, Kind::Call(n, _) if no(n))));
+    let bad = callers(c, &functions(c, |e| matches!(&e.kind, Kind::Call(n, _) if no(n))));
     let ours = |file: u32| !c.program().included[file as usize];
     let mut at = None;
     for i in 0..c.insts.len() {
-        look(&c, i, |e| {
+        look(c, i, |e| {
             let Some(called) = c.insts[i].calls.get(&e.id) else { return };
             let theirs = matches!(&c.insts[*called].code, Code::Func(f) if !ours(f.at.file));
             if at.is_none() && ours(e.at.file) && theirs && bad.contains(called) {
@@ -98,10 +98,7 @@ pub fn check(c: Checker) -> Res<Checker> {
             }
         });
     }
-    match at {
-        Some(at) => err_hint(at, "a web page can't open connections, and nobody can visit it", "web.get and web.post work, for the sites that allow it"),
-        None => Ok(c),
-    }
+    at
 }
 struct Function<'a> {
     name: &'a str,

@@ -146,8 +146,8 @@ fn is_text(t: &Ty) -> u8 {
     (*t == Ty::Text) as u8
 }
 
-/// `runtime` goes in front.
-pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> String {
+/// Gives what goes in front (the runtime, the same for many programs) and the program itself.
+pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> (String, String) {
     let mut g = Gen {
         c,
         out: String::new(),
@@ -218,12 +218,13 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> Stri
     if web {
         let tries = if g.loops > 0 || g.out.contains("Try y") { web::TRIES } else { "" };
         let code = web::finish(&(g.workers + &g.out));
-        return format!("{tries}{threads}{runtime}{head}{}{}{code}{}", g.text_defs, g.desc_defs, web::START);
+        return (format!("{tries}{threads}{runtime}"), format!("{head}{}{}{code}{}", g.text_defs, g.desc_defs, web::START));
     }
-    format!(
-        "{threads}{runtime}{head}{}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
+    let program = format!(
+        "{head}{}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
         g.text_defs, g.desc_defs, g.workers, g.out
-    )
+    );
+    (format!("{threads}{runtime}"), program)
 }
 
 fn uses(c: &Checker) -> Vec<HashSet<usize>> {
@@ -1984,15 +1985,15 @@ impl Gen<'_> {
         let r = self.hold(&t, &format!("l{k}_new({count})"));
         let j = self.new_tmp();
         self.line(&format!("{r}->len = {count};\nstruct Seen{n} s{j} = {{{}}};", vals.join(", ")));
-        self.line(&format!("Job j{j} = {{.run = turns{n}, .seen = &s{j}, .out = (char *){r}->data, .count = {count}}};"));
+        self.line(&format!("Job j{j} = {{.run = turns{n}, .seen = &s{j}, .out = (char *){r}->data, .count = {count}, .pointers = {}}};", is_ptr(x) as u8));
         if test.is_some() {
-            self.line(&format!("if (!(j{j}.keep = calloc((size_t){count} + 1, 1))) out_of_memory();"));
+            self.line(&format!("memset(j{j}.keep = gc_alloc((size_t){count} + 1, 1), 0, (size_t){count} + 1);"));
         }
-        self.line(&format!("parallel(&j{j}, in_parallel ? lP_new(0) : NULL);"));
+        self.line(&format!("parallel(&j{j}, {});", if is_ptr(x) { "in_parallel ? lP_new(0) : NULL" } else { "NULL" }));
         if test.is_some() {
-            self.line(&format!("if (j{j}.bad == INT64_MAX) {{\nint64_t n = 0;\nfor (int64_t i = 0; i < {count}; i++) if (j{j}.keep[i]) {r}->data[n++] = {r}->data[i];\n{r}->len = n;\n}}\nfree(j{j}.keep);"));
+            self.line(&format!("if (j{j}.bad == INT64_MAX) {{\nint64_t n = 0;\nfor (int64_t i = 0; i < {count}; i++) if (j{j}.keep[i]) {r}->data[n++] = {r}->data[i];\n{r}->len = n;\n}}\nKEEP(j{j}.keep);"));
         }
-        self.line(&format!("if (j{j}.bad != INT64_MAX) fail(j{j}.bad_line, \"%s\", j{j}.bad_text);\nKEEP({source});"));
+        self.line(&format!("if (j{j}.bad != INT64_MAX) fail_with(j{j}.bad_line, j{j}.bad_text);\nKEEP({source});"));
         r
     }
 

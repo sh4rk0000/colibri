@@ -233,6 +233,8 @@ func pay(money, price)
 
 When a line of the `try` fails, the program jumps to the `catch`. `fail(...)` makes your own error. Without a `try`, an error stops the program with a clear message.
 
+The errors of Colibri are in the language of the computer where the program runs, and their words can change from one version to the next: show them, but don't compare them. `if error == "can't divide by zero"` would work on your computer and not on the one of a friend. Check before instead, with `is_number(...)`, `file_exists(...)` or `if b != 0`. The text that you give to `fail` never changes: you can compare that one.
+
 ## Several files
 
 `use "tools"` at the left edge brings everything from `tools.coli`, in the same folder: its functions, its things and its variables. A file used several times is only added once.
@@ -292,7 +294,7 @@ results = parallel [work(n * 1000) for n in 1 to 100]
 print(sum(results))
 ```
 
-It is worth it when each turn takes some time, or waits for the Internet: `pages = parallel [web.get(a) for a in addresses]`.
+Sharing the work costs only a few millionths of a second, so a game can do it in every picture. It is worth it when all the turns together take longer than that, or wait for the Internet: `pages = parallel [web.get(a) for a in addresses]`.
 
 Inside, a function can read everything, but only change what it made itself. Give the result with `return`. Colibri checks it, so the cores can never disturb each other.
 
@@ -600,4 +602,5 @@ Only spaces and empty lines change, never what the program does. Comments and nu
 - Whole numbers go up to about 9 billion billion. Past that, the program stops with an error instead of giving a wrong result.
 - Decimal numbers show 15 digits at most.
 - A function that nobody calls is not fully checked. `coli check` tells you which ones.
+- Colibri speaks the language of the computer: English or French, and a little Spanish. To choose, put `COLIBRI_LANG=fr` or `COLIBRI_LANG=en` in front of the command: `COLIBRI_LANG=en coli run game.coli`. In PowerShell: `$env:COLIBRI_LANG = "en"`. To add your language, translate a copy of [`languages/fr.txt`](languages/fr.txt).
 - A few errors can't be caught, like a computer with no memory left.

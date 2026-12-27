@@ -103,7 +103,7 @@ En une ligne : `word = "big" if x > 10 else "small"`.
 
 ## Les listes
 
-La première place est la **0**. `-1` est la dernière.
+La première place est **0**. `-1` est la dernière.
 
 ```python coli
 l = [3, 1, 2]
@@ -160,7 +160,7 @@ for letter in t
 print("score: " + 5)
 ```
 
-`split()` sans rien coupe en mots, `lines()` coupe en lignes. Les accents et les emojis comptent pour une lettre.
+`split()` sans rien entre les parenthèses coupe en mots, `lines()` coupe en lignes. Les accents et les emojis comptent pour une lettre.
 
 ## Les fonctions
 
@@ -177,17 +177,17 @@ print(double(4), double("ab"))       # marche avec tout ce qui se multiplie
 
 score = 0
 func win()
-    global score                     # pour changer une variable du programme
+    global score                     # pour changer une variable du programme principal
     score += 10
 win()
 print(score)
 ```
 
-Une fonction peut toujours *lire* les variables du programme. Pour les *changer*, il faut `global`.
+Une fonction peut toujours *lire* les variables du programme principal. Pour les *changer*, il faut `global`.
 
 ## Les things
 
-Une `thing` regroupe des valeurs et des fonctions. Chaque valeur a un départ.
+Une `thing` regroupe des valeurs et des fonctions. Chaque valeur a un point de départ.
 
 ```python coli
 thing Player
@@ -232,6 +232,8 @@ func pay(money, price)
 ```
 
 Quand une ligne du `try` échoue, le programme saute au `catch`. `fail(...)` crée ta propre erreur. Sans `try`, une erreur arrête le programme avec un message clair.
+
+Les erreurs de Colibri sont dans la langue de l'ordinateur où le programme tourne, et leurs mots peuvent changer d'une version à l'autre : affiche-les, mais ne les compare pas. `if error == "can't divide by zero"` marcherait chez toi et pas chez un ami. Vérifie plutôt avant, avec `is_number(...)`, `file_exists(...)` ou `if b != 0`. Le texte que tu donnes à `fail` ne change jamais : lui, tu peux le comparer.
 
 ## Plusieurs fichiers
 
@@ -292,9 +294,9 @@ results = parallel [work(n * 1000) for n in 1 to 100]
 print(sum(results))
 ```
 
-Ça vaut le coup quand chaque tour prend du temps, ou attend Internet : `pages = parallel [web.get(a) for a in addresses]`.
+Partager le travail ne coûte que quelques millionièmes de seconde, donc un jeu peut le faire à chaque image. Ça vaut le coup quand tous les tours ensemble prennent plus de temps que ça, ou attendent Internet : `pages = parallel [web.get(a) for a in addresses]`.
 
-Dedans, une fonction peut tout lire, mais ne peut changer que ce qu'elle a créé. Donne le résultat avec `return`. Colibri le vérifie, donc les cœurs ne peuvent jamais se gêner.
+À l'intérieur, une fonction peut tout lire, mais elle ne peut changer que ce qu'elle a créé. Donne le résultat avec `return`. Colibri le vérifie, donc les cœurs ne peuvent jamais se gêner.
 
 ## Internet : `web`
 
@@ -305,7 +307,7 @@ page = web.get("https://example.com")
 answer = web.post("https://example.com/form", "name=Zoe")
 web.download("https://example.com/cat.png", "cat.png")
 secret = web.get("https://example.com/me", {"Authorization": "Bearer 1234"})
-print(web.encode("two words"))          # pour une adresse : two%20words
+print(web.encode("two words"))          # sans danger dans une adresse : two%20words
 ```
 
 Une page qui ne répond pas est une erreur, que `try` peut rattraper. `web` utilise le programme `curl`, présent sur Windows, Mac et la plupart des Linux.
@@ -331,11 +333,11 @@ Mets toujours ce que les gens écrivent dans `web.escape` : sinon, quelqu'un pou
 | | |
 |---|---|
 | `page.path` `page.method` | `"/score"`, et `"GET"` ou `"POST"` (un formulaire avec `method="post"`) |
-| `page.get(nom, départ)` `page.all(nom)` | une valeur de l'adresse ou d'un formulaire, toutes quand un nom revient plusieurs fois |
+| `page.get(name, start)` `page.all(name)` | une valeur de l'adresse ou d'un formulaire, toutes quand un nom revient plusieurs fois |
 | `page.answer(html)` `page.text(t)` `page.json(x)` | la réponse. Un nombre après, c'est son statut : `page.answer("Désolé", 500)` |
 | `page.redirect("/")` `page.not_found()` | aller à une autre page, cette page n'existe pas |
-| `page.cookie(nom)` `page.set_cookie(nom, valeur, jours)` | un texte que le navigateur du visiteur garde |
-| `page.header(nom)` `page.set_header(nom, valeur)` | les lignes autour de la page |
+| `page.cookie(name)` `page.set_cookie(name, value, days)` | un texte que le navigateur du visiteur garde |
+| `page.header(name)` `page.set_header(name, value)` | les lignes autour de la page |
 | `page.body` `page.host` | ce qui a été envoyé, l'adresse du visiteur |
 | `site.files("public")` | donne tout seul les fichiers d'un dossier : `public/cat.png` est à `/cat.png` |
 | `site.next(0.5)` | attendre une demi-seconde au plus : ensuite, `path` vaut `""` |
@@ -367,7 +369,7 @@ scores.set("zoe", best + 10)
 print(scores.get("zoe", 0))
 ```
 
-Tout peut s'enregistrer : nombres, textes, listes, dictionnaires, things. Ce que donne `get` est du même genre que le départ que tu indiques.
+Tout peut s'enregistrer : nombres, textes, listes, dictionnaires, things. Ce que donne `get` est du même genre que la valeur de départ que tu indiques.
 
 ```python
 thing Player
@@ -386,9 +388,9 @@ for line in scores.list("log", "")      # "" montre ce qu'il y a dans la liste
 
 | | |
 |---|---|
-| `set(nom, valeur)` `get(nom, départ)` | enregistrer, lire |
-| `add(nom, élément)` `list(nom, exemple)` | une liste qui grandit : rapide, même quand elle est longue |
-| `has(nom)` `remove(nom)` | est-ce là, l'oublier |
+| `set(name, value)` `get(name, start)` | enregistrer, lire |
+| `add(name, item)` `list(name, example)` | une liste qui grandit : rapide, même quand elle est longue |
+| `has(name)` `remove(name)` | savoir si c'est là, l'oublier |
 | `names()` `names("player")` | tous les noms, ceux qui commencent par `player` |
 | `close()` | la fin du programme le fait aussi |
 
@@ -411,7 +413,7 @@ if data.has("email")
 thing Save
     level = 3
     items = ["sword"]
-print(json.write(Save()))               # n'importe quelle valeur : listes, dictionnaires, things
+print(json.write(Save()))               # n'importe quelle valeur, même une liste, un dictionnaire ou une thing
 ```
 
 | | |
@@ -458,7 +460,7 @@ c.close()
 | `server.clients` `server.send_all(text)` | tout le monde |
 | `net.server(4000, "127.0.0.1")` | seulement pour cet ordinateur |
 
-Tous les ordinateurs de ton réseau peuvent rejoindre `net.server(4000)` : pratique pour jouer ensemble à la maison, mais n'importe qui sur ce réseau peut lui envoyer n'importe quoi. Pour essayer seul, ou pour un programme qui n'est que pour toi, utilise `net.server(4000, "127.0.0.1")`.
+Tous les ordinateurs de ton réseau peuvent rejoindre `net.server(4000)` : pratique pour jouer ensemble à la maison, mais n'importe qui sur ce réseau peut lui envoyer n'importe quoi. Pour faire des essais dans ton coin, ou pour un programme qui n'est que pour toi, utilise `net.server(4000, "127.0.0.1")`.
 
 UDP est plus rapide, mais un paquet peut se perdre. Bien pour les positions dans un jeu :
 
@@ -502,7 +504,7 @@ while game.running()                    # 60 fois par seconde, jusqu'à la ferme
 | `full_screen()` `full_screen(false)` | le dessin grandit avec l'écran |
 | `open(title, 800, 600, resize = true)` `width()` `height()` | une fenêtre que l'on peut agrandir |
 | `touch(x1, y1, w1, h1, x2, y2, w2, h2)` | deux rectangles se touchent ? |
-| `picture(couleurs, largeur, hauteur)` | une liste de couleurs que tu as calculées, ligne par ligne (rouge \* 65536 + vert \* 256 + bleu), étirée à la fenêtre |
+| `picture(colors, width, height)` | une liste de couleurs que tu as calculées, ligne par ligne (rouge \* 65536 + vert \* 256 + bleu), étirée à la fenêtre |
 | `pixel(x, y)` `close()` | la couleur d'un point, fermer la fenêtre |
 
 (0, 0) est le coin en haut à gauche. Une couleur est un nom, ou `"#ff8800"`, ou `"#ff880080"` pour voir à travers. Regarde [`examples/flappy.coli`](examples/flappy.coli) pour un jeu entier.
@@ -517,7 +519,7 @@ game.image("hero.png", x, y, scale = 4, smooth = false)                      # d
 
 Un fichier avec plusieurs lignes de dessins a aussi `rows` : `columns = 6, rows = 4, part = 13`.
 
-**Les manettes** ont les boutons `a b x y l r l2 r2 l3 r3 select start` et `left right up down` (la croix, ou le stick gauche). `stick("x")` et `stick("y")` vont de -1 à 1, et `x2` et `y2` sont pour le stick droit. Pour un deuxième joueur : `game.pad("a", 2)`. On peut les brancher pendant le jeu.
+**Les manettes** ont les boutons `a b x y l r l2 r2 l3 r3 select start` et `left right up down` (la croix, ou le stick de gauche). `stick("x")` et `stick("y")` vont de -1 à 1, et `x2` et `y2` sont pour le stick de droite. Pour un deuxième joueur : `game.pad("a", 2)`. On peut les brancher pendant le jeu.
 
 ## Boutons et champs : `ui`
 
@@ -550,10 +552,10 @@ Tout est redessiné chaque fois qu'il se passe quelque chose, une chose sous l'a
 | `list(items, chosen)` `menu(items, chosen)` | choisir, dans une liste ou dans un menu qui s'ouvre |
 | `image("cat.jpg", height)` `line()` `space(20)` | une image, un trait, de la place |
 | `columns(4)` `columns("2 1")` `columns(1)` | la suite va côte à côte, avec ces largeurs ; retour à la normale |
-| `sides("1 2")` `next_side()` | deux piles côte à côte : passer à la suivante, et après la dernière, en dessous |
+| `sides("1 2")` `next_side()` | deux piles côte à côte : passer à la suivante ou, après la dernière, revenir en dessous |
 | `look("dark")` | sombre ou `"light"` (clair) |
 
-Tab, Entrée, Espace et les flèches marchent partout, et une page trop longue défile. La fenêtre se repose quand il ne se passe rien. Pour une horloge ou quelque chose qui bouge, `ui.running(0.02)` revient au moins toutes les 0,02 secondes. Regarde [`examples/calculator.coli`](examples/calculator.coli).
+Tab, Entrée, Espace et les flèches marchent partout, et une page trop longue défile. La fenêtre se repose quand il ne se passe rien. Pour une horloge ou quelque chose qui bouge, `ui.running(0.02)` revient au moins toutes les 0,02 seconde. Regarde [`examples/calculator.coli`](examples/calculator.coli).
 
 ## Toutes les fonctions prêtes à l'emploi
 
@@ -579,7 +581,7 @@ Tab, Entrée, Espace et les flèches marchent partout, et une page trop longue d
 
 Seuls les espaces et les lignes vides changent, jamais ce que fait le programme. Les commentaires et les nombres que tu as alignés restent alignés. S'il y a une erreur dans le programme, rien n'est écrit. `coli tidy --check .` dit seulement quels fichiers ne sont pas rangés.
 
-## Donner ton programme
+## Partager ton programme
 
 `coli build game.coli` crée `game-windows.exe`, `game-linux`, `game-linux-arm`, `game-mac` et `game-mac-intel`. Chacun marche seul, sans rien installer.
 
@@ -594,10 +596,11 @@ Seuls les espaces et les lignes vides changent, jamais ce que fait le programme.
 - `web.get` ne lit que les sites qui le permettent. `net` et `web.serve` ne peuvent pas marcher dans une page : `coli build` te le dit.
 - Un `parallel` utilise un seul cœur, et une fonction peut s'appeler elle-même environ 5000 fois de suite. Les navigateurs ne jouent les sons qu'après le premier clic ou la première touche.
 
-## Limites à connaître
+## Bon à savoir
 
 - Les noms comme `web` et `game` viennent avec Colibri : `import game` marche même à côté de ton propre `game.coli`. Pour le tien, écris `import "./game"`.
 - Un nombre entier va jusqu'à environ 9 milliards de milliards. Au-delà, le programme s'arrête avec une erreur au lieu de donner un résultat faux.
 - Les nombres à virgule affichent 15 chiffres au maximum.
 - Une fonction que personne n'appelle n'est pas vérifiée entièrement. `coli check` te dit lesquelles.
+- Colibri parle la langue de l'ordinateur : le français ou l'anglais, et un peu l'espagnol. Pour choisir, mets `COLIBRI_LANG=fr` ou `COLIBRI_LANG=en` devant la commande : `COLIBRI_LANG=en coli run game.coli`. Dans PowerShell : `$env:COLIBRI_LANG = "en"`. Pour ajouter ta langue, traduis une copie de [`languages/fr.txt`](languages/fr.txt).
 - Quelques erreurs ne se rattrapent pas, comme un ordinateur qui n'a plus de mémoire.

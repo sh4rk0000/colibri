@@ -107,5 +107,5 @@ pub fn make(title: &str, code: &[u8], files: &Files) -> String {
         let b = std::fs::read(path).unwrap_or_else(|e| stop(&format!("Error: can't read {} ({e})", path.display())));
         data += &format!("\n<script type=\"text/plain\" data-file=\"{}\">{}</script>", safe(name), base64(&b));
     }
-    PAGE.replacen("TITLE", &safe(title), 1).replacen("SCRIPTS", &SCRIPTS.concat(), 1).replacen("FILES\n", &(data + "\n"), 1)
+    PAGE.replacen("TITLE", &safe(title), 1).replacen("{};\nSCRIPTS", &(crate::language::for_pages() + ";\n" + &SCRIPTS.concat()), 1).replacen("FILES\n", &(data + "\n"), 1)
 }

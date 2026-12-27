@@ -7,7 +7,8 @@
 //   host.now()                 seconds since 1970
 //   host.page                  the functions `page_...` of the C code
 //   host.save(name, bytes)     a file changed; without bytes: it is gone
-//   host.env                   settings for the tests
+//   host.env                   the settings that a program finds with getenv
+//   host.say(text)             the same text in the language of the user
 "use strict";
 
 async function machine(code, files, host) {
@@ -266,8 +267,8 @@ async function machine(code, files, host) {
                 goes = false;
                 if (e !== END) {
                     const deep = e instanceof RangeError || /recursion/.test(e.message);
-                    const why = deep ? "a function calls itself too many times without stopping" : "the program broke (" + e.message + ")";
-                    host.out(2, new TextEncoder().encode("Error: " + why + "\n"));
+                    const why = deep ? host.say("a function calls itself too many times without stopping") : host.say("the program broke:") + " " + e.message;
+                    host.out(2, new TextEncoder().encode(why + "\n"));
                 }
             }
             if (host.save)

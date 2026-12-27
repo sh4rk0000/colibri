@@ -62,7 +62,7 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 </table>
 
 > [!NOTE]
-> Colibri is young. It is great for small services, for tools and for learning, and the language may still change: see [what a server doesn't have yet](#what-a-server-doesnt-have-yet). Something odd? [Tell us](../../issues).
+> Colibri is young. It is good for small services, for tools and for learning, and the language may still change: see [what a server doesn't have yet](#what-a-server-doesnt-have-yet). Something odd? [Tell us](../../issues).
 
 ## Start
 
@@ -164,7 +164,7 @@ WantedBy=multi-user.target
 ### What a server doesn't have yet
 
 - No SQL database: `store` keeps values in one file, for one program at a time.
-- No websockets, and no HTTP/2: a server like Caddy can speak it for you.
+- No websockets. No HTTP/2 either, but a server like Caddy in front can speak it for you.
 - One request after the other: many visitors can be connected at once, but a page that computes for a long time makes the others wait.
 - Nothing to hash passwords or to sign sessions, so no accounts yet. And `random` is not made for secrets.
 

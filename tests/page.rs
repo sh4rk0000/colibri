@@ -2,6 +2,8 @@
 //! in the engine of a browser without a window: node, or the one that every Mac has. Without an
 //! engine or without Zig, these tests do nothing, except on GitHub, that has both.
 
+mod limit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -41,6 +43,7 @@ fn play(mut engine: Command, page: &Path, images: &str, more: &[String]) -> Stri
 
 #[test]
 fn programs_work_in_a_page() {
+    let _limit = limit::start();
     if engine().is_none() {
         return;
     }
@@ -79,6 +82,7 @@ fn programs_work_in_a_page() {
 
 #[test]
 fn the_page_has_the_files_of_the_program() {
+    let _limit = limit::start();
     let dir = folder("files");
     let write = |name: &str, text: &str| {
         let p = dir.join(name);
@@ -113,6 +117,7 @@ print(file_exists(\"best.txt\"), list_files(\"levels\"), list_files(\"extra\"))\
 #[cfg(unix)]
 #[test]
 fn links_are_not_in_the_page() {
+    let _limit = limit::start();
     let dir = folder("links");
     let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, dir.join(name)).unwrap();
     std::fs::create_dir_all(dir.join("game/levels")).unwrap();
@@ -131,6 +136,7 @@ fn links_are_not_in_the_page() {
 
 #[test]
 fn a_folder_can_take_the_place_of_a_file() {
+    let _limit = limit::start();
     let dir = folder("place");
     let program = "write_file(\"a\", 1)\ndelete_file(\"a\")\nmake_folder(\"a\")\nwrite_file(\"a/b\", 2)\nprint(list_files(\".\"), list_files(\"a\"))\n";
     std::fs::write(dir.join("a.coli"), program).unwrap();
@@ -144,6 +150,7 @@ fn a_folder_can_take_the_place_of_a_file() {
 
 #[test]
 fn what_a_page_cannot_do_is_explained() {
+    let _limit = limit::start();
     let dir = folder("no");
     let file = dir.join("talk.coli");
     for (program, line) in [("import net\nprint(1)\nfunc go()\n    return net.connect(\"a\", 1)\ngo()\n", 4), ("import web\nsite = web.serve(8000)\n", 2)] {
@@ -157,6 +164,7 @@ fn what_a_page_cannot_do_is_explained() {
 
 #[test]
 fn deep_calls_and_the_examples() {
+    let _limit = limit::start();
     let Some(_) = engine() else { return };
     let dir = folder("deep");
     let (file, page) = (dir.join("deep.coli"), dir.join("deep.html"));

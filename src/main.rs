@@ -37,6 +37,7 @@ mod speed;
 mod step;
 mod syntax;
 mod tidy;
+mod together;
 mod trace;
 mod tree;
 mod watch;
@@ -515,8 +516,11 @@ fn run(file: &str, args: &[String]) -> ! {
         #[cfg(unix)]
         return std::os::unix::process::CommandExt::exec(&mut cmd);
         #[cfg(not(unix))]
-        match cmd.status() {
-            Ok(s) => exit(s.code().unwrap_or(1)),
+        match cmd.spawn() {
+            Ok(mut p) => {
+                let _job = together::Together::new(&p);
+                exit(p.wait().ok().and_then(|s| s.code()).unwrap_or(1))
+            }
             Err(e) => e,
         }
     };

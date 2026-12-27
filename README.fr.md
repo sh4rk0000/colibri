@@ -119,7 +119,7 @@ WantedBy=multi-user.target
 ### Ce qu'un serveur n'a pas encore
 
 - Pas de base de données SQL : `store` garde des valeurs dans un fichier, pour un seul programme à la fois.
-- Pas de websockets, ni de HTTP/2 : un serveur comme Caddy peut le parler à sa place.
+- Pas de websockets. Pas de HTTP/2 non plus, mais un serveur comme Caddy placé devant peut le parler à sa place.
 - Une demande après l'autre : beaucoup de visiteurs peuvent être connectés en même temps, mais une page qui calcule longtemps fait attendre les autres.
 - Rien pour protéger des mots de passe ou signer des sessions, donc pas encore de comptes. Et `random` n'est pas fait pour des secrets.
 

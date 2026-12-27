@@ -1,6 +1,8 @@
 //! The extension for VS Code in editors/vscode: its words are those of the language, and its
 //! own tests pass (they need a node: without one they are skipped).
 
+mod limit;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -44,6 +46,7 @@ fn names(section: &str) -> Vec<String> {
 
 #[test]
 fn the_extension_knows_every_word() {
+    let _limit = limit::start();
     let check = read("src/check.rs");
     let builtins = quoted(&check, "const BUILTINS: &[&str] = &[", "];");
     let keywords = quoted(&read("src/syntax.rs"), "const KEYWORDS: &[&str] = &[", "];");
@@ -73,6 +76,7 @@ fn the_extension_knows_every_word() {
 
 #[test]
 fn the_extension_knows_the_modules() {
+    let _limit = limit::start();
     let mut bad = vec![];
     let included = read("src/included.rs");
     for f in std::fs::read_dir(root().join("included")).unwrap().map(|f| f.unwrap().path()) {
@@ -110,6 +114,7 @@ fn the_extension_knows_the_modules() {
 
 #[test]
 fn check_for_editors() {
+    let _limit = limit::start();
     let dir = std::env::temp_dir().join(format!("colibri-editor-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (main, tools) = (dir.join("main.coli"), dir.join("tools.coli"));
@@ -149,6 +154,7 @@ fn works(c: &mut Command) -> bool {
 
 #[test]
 fn the_extension_works() {
+    let _limit = limit::start();
     let Some(node) = node() else {
         println!("skipped: there is no node here");
         return;
@@ -160,6 +166,7 @@ fn the_extension_works() {
 
 #[test]
 fn the_extension_can_be_packed() {
+    let _limit = limit::start();
     let Some(python) = ["python3", "python"].into_iter().find(|p| works(Command::new(p).arg("--version"))) else {
         println!("skipped: there is no Python here");
         return;

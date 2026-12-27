@@ -2,6 +2,8 @@
 //! memory is cleaned all the time), and every wrong program of tests/errors.txt.
 //! To accept new results: BLESS=1 cargo test
 
+mod limit;
+
 use std::path::{Path, PathBuf};
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -68,16 +70,19 @@ fn run_all(cflags: Option<&str>) {
 
 #[test]
 fn programs_work() {
+    let _limit = limit::start();
     run_all(None);
 }
 
 #[test]
 fn programs_work_under_torture() {
+    let _limit = limit::start();
     run_all(Some("-DGC_TORTURE=13 -fsanitize=undefined -fno-sanitize-recover=all"));
 }
 
 #[test]
 fn parallel_works_with_any_number_of_cores() {
+    let _limit = limit::start();
     fresh_cache();
     for name in ["parallel", "parallel_often"] {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok").join(name);
@@ -93,6 +98,7 @@ fn parallel_works_with_any_number_of_cores() {
 #[cfg(unix)]
 #[test]
 fn parallel_does_not_eat_the_memory() {
+    let _limit = limit::start();
     extern "C" {
         fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut [i64; 32]) -> i32;
     }
@@ -128,6 +134,7 @@ for i in 1 to 3000
 #[cfg(not(windows))]
 #[test]
 fn the_cache_survives_everything() {
+    let _limit = limit::start();
     let dir = std::env::temp_dir().join(format!("colibri-cache-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -170,6 +177,7 @@ fn the_cache_survives_everything() {
 
 #[test]
 fn mistakes_are_explained() {
+    let _limit = limit::start();
     let all = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/errors.txt")).unwrap();
     let ok = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok").to_str().unwrap().replace('\\', "/");
     let mut bad = vec![];
@@ -198,6 +206,7 @@ fn mistakes_are_explained() {
 
 #[test]
 fn examples_of_the_docs_work() {
+    let _limit = limit::start();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut n = 0;
     for doc in ["README.md", "README.fr.md", "GUIDE.md", "GUIDE.fr.md"] {
@@ -217,6 +226,7 @@ fn examples_of_the_docs_work() {
 
 #[test]
 fn the_3d_game_starts() {
+    let _limit = limit::start();
     let (_, err, code) = coli(&["run", "examples/nectar/nectar.coli"], None);
     assert!(code == Some(0) && err.is_empty(), "{code:?} {err}");
 }
@@ -224,6 +234,7 @@ fn the_3d_game_starts() {
 /// A picture of a few bytes that asks for 1 GB.
 #[test]
 fn huge_pictures_are_refused() {
+    let _limit = limit::start();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x40\0\0\0\x40\0\x01\0\0\0\0\0\0\0\0".to_vec();
     let jpeg = b"\xff\xd8\xff\xc0\0\x0b\x08\x40\0\x40\0\x01\x01\x11\0\xff\xd9".to_vec();
@@ -239,6 +250,7 @@ fn huge_pictures_are_refused() {
 /// Each `elif` is inside the one before it, and the C compiler has a limit for that.
 #[test]
 fn a_very_long_elif() {
+    let _limit = limit::start();
     let dir = std::env::temp_dir().join(format!("colibri-elif-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let program = |tests: usize| {
@@ -260,6 +272,7 @@ fn a_very_long_elif() {
 /// The stack isn't endless, and the C compiler needs minutes for a function that puts too much on it.
 #[test]
 fn a_function_with_many_small_things() {
+    let _limit = limit::start();
     let dir = std::env::temp_dir().join(format!("colibri-many-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let on_the_stack = |variables: usize| {

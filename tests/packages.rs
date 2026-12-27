@@ -1,5 +1,7 @@
 //! `coli add`, `coli remove` and `coli find`, with a small copy of GitHub made here.
 
+mod limit;
+
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -85,6 +87,7 @@ fn copy(from: &Path, to: &Path) {
 
 #[test]
 fn packages() {
+    let _limit = limit::start();
     let dir = std::env::temp_dir().join(format!("colibri-packages-{}", std::process::id()));
     let home = dir.join("my game");
     std::fs::create_dir_all(&home).unwrap();

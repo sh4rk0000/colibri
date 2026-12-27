@@ -4,6 +4,7 @@
 //! page can't use it. The browser gets this address in a way that the other users of the computer don't
 //! see, or their questions are refused (see `open` and `stranger`). It stops by itself when its page is closed.
 
+use crate::together::Together;
 use crate::{check, language, stop, syntax, tidy, trace, tree};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
@@ -43,6 +44,7 @@ pub fn unsaved() -> Option<(PathBuf, String)> {
 
 struct Running {
     child: Child,
+    job: Together,
     input: Option<ChildStdin>,
 }
 struct Server {
@@ -424,7 +426,7 @@ impl Server {
 
     fn stop_program(&self) {
         if let Some(r) = self.running.lock().unwrap().take() {
-            kill(&mut r.lock().unwrap().child);
+            r.lock().unwrap().kill();
         }
     }
     fn type_in(&self, bytes: &[u8]) {
@@ -466,7 +468,8 @@ impl Server {
         let (tell, news) = mpsc::sync_channel(16);
         listen(shown, ours, child.stderr.take().unwrap(), &self.secret, tell);
         let input = child.stdin.take();
-        let mine = Arc::new(Mutex::new(Running { child, input }));
+        let job = Together::new(&child);
+        let mine = Arc::new(Mutex::new(Running { child, job, input }));
         *self.running.lock().unwrap() = Some(mine.clone());
         begin(&mut c)?;
         let sent = loop {
@@ -476,7 +479,7 @@ impl Server {
                 Err(_) => break Ok(()),
             };
             if let Err(e) = c.write_all((line + "\n").as_bytes()) {
-                kill(&mut mine.lock().unwrap().child);
+                mine.lock().unwrap().kill();
                 break Err(e);
             }
         };
@@ -497,11 +500,11 @@ impl Server {
     }
 }
 
-fn kill(child: &mut Child) {
-    // there, the program is a child of our child
-    #[cfg(windows)]
-    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    let _ = child.kill();
+impl Running {
+    fn kill(&mut self) {
+        self.job.end(); // on Windows, the program is a child of our child
+        let _ = self.child.kill();
+    }
 }
 
 /// Sends what a program shows and its mistakes, in the order that it wrote them. They come by two

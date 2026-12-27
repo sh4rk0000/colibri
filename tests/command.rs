@@ -1,10 +1,13 @@
 //! What `coli` says to somebody who makes a mistake, and the first program of `coli new`.
 
+mod limit;
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[test]
 fn commands() {
+    let _limit = limit::start();
     let dir = std::env::temp_dir().join(format!("colibri-command-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -85,6 +88,7 @@ fn commands() {
 #[cfg(target_os = "macos")]
 #[test]
 fn apple_tools_that_do_not_start() {
+    let _limit = limit::start();
     let ours = std::env::var_os("COLIBRI_ZIG").and_then(|z| Some(std::path::PathBuf::from(z).parent()?.to_path_buf()));
     let mut path: Vec<_> = std::env::split_paths(&std::env::var_os("PATH").unwrap()).collect();
     path.extend(ours);

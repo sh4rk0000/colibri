@@ -1,6 +1,8 @@
 //! `coli blocks`: its small server only answers to its own page, and really runs programs. Then what
 //! the page needs: its files, its words in each language, its ready projects.
 
+mod limit;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -85,6 +87,7 @@ impl Blocks {
 
 #[test]
 fn only_its_own_page_can_use_it() {
+    let _limit = limit::start();
     let b = Blocks::start("rules");
     let (host, page) = (format!("Host: {}\r\n", b.host), format!("GET {}blocks/", b.base));
     assert_eq!(b.code(&page, &host), "200");
@@ -127,6 +130,7 @@ fn only_its_own_page_can_use_it() {
 
 #[test]
 fn it_saves_and_runs() {
+    let _limit = limit::start();
     let b = Blocks::start("run");
     let list = String::from_utf8(b.get("api/files")).unwrap();
     assert!(list.starts_with("{\"folder\":\"in\",") && list.contains("\"first\":\"first.coli\"") && list.ends_with("\"programs\":[\"first.coli\"],\"others\":[]}"), "{list}");
@@ -187,6 +191,7 @@ fn it_saves_and_runs() {
 /// The page reads slowly, so the end of what the program shows is still on its way when it fails.
 #[test]
 fn a_mistake_comes_after_what_was_shown() {
+    let _limit = limit::start();
     let b = Blocks::start("order");
     let run = |program: &str, wait: u64| {
         let c = b.send(&format!("POST {}api/run?name=a.coli", b.base), &format!("Host: {}\r\n", b.host), program);
@@ -220,6 +225,7 @@ fn a_mistake_comes_after_what_was_shown() {
 
 #[test]
 fn it_stops_with_its_page() {
+    let _limit = limit::start();
     let mut b = Blocks::start("stop");
     let page = b.send(&format!("GET {}api/alive", b.base), &format!("Host: {}\r\n", b.host), "");
     std::thread::sleep(std::time::Duration::from_secs(2));
@@ -236,6 +242,7 @@ fn it_stops_with_its_page() {
 
 #[test]
 fn the_page_is_whole() {
+    let _limit = limit::start();
     let b = Blocks::start("page");
     let all = files("blocks");
     let mut size = 0;
@@ -289,6 +296,7 @@ fn pieces(js: &str) -> Vec<(bool, String)> {
 
 #[test]
 fn each_language_has_all_the_words() {
+    let _limit = limit::start();
     let whole = |name: &str| {
         let t = text(name);
         // the examples of the blocks stay in English in en.js
@@ -334,6 +342,7 @@ fn each_language_has_all_the_words() {
 /// The blocks of all the functions that a program can use have words, not only their English name.
 #[test]
 fn each_function_has_its_words() {
+    let _limit = limit::start();
     let words = text("blocks/words/en.js");
     let inside = text("src/included.rs"); // what a program can't use is named there
     let mut missing = vec![];
@@ -358,6 +367,7 @@ fn each_function_has_its_words() {
 /// The examples of the blocks are in the language of the page too.
 #[test]
 fn the_examples_are_translated() {
+    let _limit = limit::start();
     let t = text("blocks/js/catalog.js");
     let (_, t) = t.split_once("FAMILIES = [").unwrap();
     let t = t.split_once("export const FIRST_FAMILIES").unwrap().0.replace("\\\"", "\u{1}");
@@ -376,6 +386,7 @@ fn the_examples_are_translated() {
 /// The page starts in English, or in the language of COLIBRI_LANG: never in the one of the computer.
 #[test]
 fn the_page_speaks_like_coli() {
+    let _limit = limit::start();
     for f in ["blocks/js/main.js", "playground/site/language.js", "playground/site/index.html", "runtime/page.js"] {
         assert!(!text(f).contains("navigator.language"), "{f}");
     }
@@ -389,6 +400,7 @@ fn the_page_speaks_like_coli() {
 
 #[test]
 fn the_ready_projects_work() {
+    let _limit = limit::start();
     let all = files("blocks/start");
     assert_eq!(all.len() % 8, 0);
     for f in &all {
@@ -411,6 +423,7 @@ fn the_ready_projects_work() {
 /// The page to try Colibri and Blockibri show the same windows: each message of the worker is for both.
 #[test]
 fn windows_on_the_web() {
+    let _limit = limit::start();
     let worker = text("playground/site/worker.js");
     let sent = worker.split("postMessage({ ").skip(1).map(|t| t.split([':', ' ', ',']).next().unwrap());
     let window: Vec<&str> = sent.filter(|n| !["out", "state"].contains(n)).collect();

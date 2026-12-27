@@ -1,6 +1,8 @@
 //! The translations of languages/: every message of the sources is there in French, nothing is
 //! there for nothing, and the mistakes of errors.txt are all told in French (errors.fr.txt).
 
+mod limit;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -256,6 +258,7 @@ fn is_there(source: &str, all: &[(&str, bool, &str, &str)]) -> bool {
 
 #[test]
 fn every_message_is_translated() {
+    let _limit = limit::start();
     let sources = sources();
     assert!(sources.iter().filter(|s| s.1).count() > 400);
     let mut bad = vec![];
@@ -334,6 +337,7 @@ fn temp(name: &str) -> Temp {
 
 #[test]
 fn mistakes_are_explained_in_french() {
+    let _limit = limit::start();
     let ok = root().join("tests/ok").to_str().unwrap().replace('\\', "/");
     let dir = temp("errors");
     let mut all = vec![];
@@ -360,6 +364,7 @@ fn mistakes_are_explained_in_french() {
 
 #[test]
 fn the_program_and_the_system_choose() {
+    let _limit = limit::start();
     let dir = temp("choose");
     let run = |language: &str, program: &str| {
         std::fs::write(dir.0.join("a.coli"), program).unwrap();
@@ -398,6 +403,7 @@ fn the_program_and_the_system_choose() {
 
 #[test]
 fn the_command_line_in_french() {
+    let _limit = limit::start();
     let dir = temp("command");
     let coli = |args: &[&str]| both(&coli("fr", &dir.0, args));
     assert!(coli(&[]).starts_with("Colibri, le petit langage rapide pour les serveurs, les outils et les applis\n\n  coli new hello            commencer un nouveau programme\n"));

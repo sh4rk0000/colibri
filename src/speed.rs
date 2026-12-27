@@ -123,6 +123,7 @@ pub fn run(file: &str, args: &[String]) -> ! {
     let start = Instant::now();
     let child = Command::new(&exe).args(args).env("COLIBRI_SPEED", &numbers).spawn();
     let mut child = child.unwrap_or_else(|e| stop(&format!("Error: can't start the program ({e})")));
+    let _job = crate::together::Together::new(&child);
     crate::watch::on_ctrl_c(); // it stops the program, and we still have something to say
     let status = child.wait();
     let took = start.elapsed();

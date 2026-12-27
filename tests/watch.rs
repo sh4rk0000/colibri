@@ -1,5 +1,7 @@
 //! `coli watch`: the program starts again when a file is saved, and goes on while there is a mistake.
 
+mod limit;
+
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -44,9 +46,8 @@ impl Watch {
         Watch { dir, child, news, kept: Default::default() }
     }
     fn stop(&mut self) {
-        // on Windows, nobody can ask politely: the program is a child of our child
-        #[cfg(windows)]
-        let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &self.child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        #[cfg(windows)] // there, nobody can ask politely; its program ends with it, see src/together.rs
+        let _ = self.child.kill();
         #[cfg(unix)]
         let _ = Command::new("kill").args(["-TERM", &self.child.id().to_string()]).stderr(Stdio::null()).status();
         let _ = self.child.wait();
@@ -89,6 +90,7 @@ impl Watch {
 
 #[test]
 fn saves_and_mistakes() {
+    let _limit = limit::start();
     let program = |n: u32| format!("import tools\nprint(\"{n}\", tools.name())\nwait(100)\n");
     let w = Watch::start("saves", &[("a.coli", &program(1)), ("tools.coli", "func name()\n    return \"one\"\n")]);
     w.until("1 one");
@@ -127,6 +129,7 @@ fn saves_and_mistakes() {
 }
 #[test]
 fn files_of_the_program() {
+    let _limit = limit::start();
     // a picture starts it again; what it writes itself doesn't
     let program = "write_file(\"score.txt\", \"{random(1, 1000000)}\")\nx = file_exists(\"cat.png\")\nprint(\"score.txt\", x)\nwait(100)\n";
     let w = Watch::start("files", &[("a.coli", program), ("cat.png", "1")]);
@@ -143,6 +146,7 @@ fn files_of_the_program() {
 }
 #[test]
 fn a_window_comes_back_at_its_place() {
+    let _limit = limit::start();
     let program = |color: &str| format!("import game\ngame.open(\"x\", 300, 200, resize = true)\nprint(\"{color}\")\nwhile game.running()\n    game.clear(\"{color}\")\n    wait(0.01)\n");
     let w = Watch::start("window", &[("a.coli", &program("red"))]);
     w.until("red");
@@ -171,6 +175,7 @@ fn a_window_comes_back_at_its_place() {
 }
 #[test]
 fn a_site() {
+    let _limit = limit::start();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // a free one
     let get = |path: &str| {
         for _ in 0..600 {
@@ -205,6 +210,7 @@ fn a_site() {
 #[cfg(unix)]
 #[test]
 fn stopping_stops_everything() {
+    let _limit = limit::start();
     let mut w = Watch::start("stop", &[("a.coli", "print(\"go\")\nwait(1000)\n")]);
     w.until("go");
     let child = Command::new("pgrep").args(["-P", &w.child.id().to_string()]).output().unwrap().stdout;

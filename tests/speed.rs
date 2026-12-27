@@ -1,5 +1,7 @@
 //! `coli speed`: the slow line is known, and must be found.
 
+mod limit;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -33,6 +35,7 @@ fn part(report: &str, place: &str) -> u32 {
 
 #[test]
 fn the_slow_line() {
+    let _limit = limit::start();
     let program = "seen = [0]
 found = 0
 for x in 1 to 40000
@@ -56,6 +59,7 @@ print(quick(1))
 }
 #[test]
 fn functions_files_and_mistakes() {
+    let _limit = limit::start();
     // the work is in another file; the program ends with a mistake
     let (shown, report) = speed("files", "import tools\nprint(tools.work(200000000))\nx = [1]\nprint(x[4])\n", "en");
     assert_eq!(shown, "400000001\n");
@@ -65,6 +69,7 @@ fn functions_files_and_mistakes() {
 }
 #[test]
 fn memory() {
+    let _limit = limit::start();
     let (_, report) = speed("memory", "words = []\nfor i in 1 to 4000000\n    words.add(\"word number {i}\")\n    if i % 100000 == 0\n        words = []\nprint(len(words))\n", "en");
     let after = report.split("\nMemory: ").nth(1).unwrap_or_else(|| panic!("{report}"));
     assert!(part(after, "line 3") > 90 && !after.contains("cleaned 0 times"), "{report}");
@@ -73,6 +78,7 @@ fn memory() {
 }
 #[test]
 fn several_cores() {
+    let _limit = limit::start();
     let program = "func heavy(n)\n    t = 0.0\n    for i in 1 to 200000\n        t += sqrt(i * n)\n    return t\nprint(sum(parallel [heavy(i) for i in 1 to 2000]) > 0)\n";
     let (shown, report) = speed("cores", program, "en");
     assert_eq!(shown, "true\n");
@@ -80,6 +86,7 @@ fn several_cores() {
 }
 #[test]
 fn images() {
+    let _limit = limit::start();
     let program = "import game
 game.open(\"x\", 300, 200)
 n = 0
@@ -100,6 +107,7 @@ print(x > 0)
 /// The drawings wait in a list until the end of the image: the time of the image has all of them.
 #[test]
 fn drawings() {
+    let _limit = limit::start();
     let program = "import game\ngame.open(\"x\", 1200, 900)\nwhile game.running()\n    for i in 1 to 300\n        game.circle(600, 450, 440, \"#ff000080\")\n";
     let (_, report) = speed("drawings", program, "en");
     assert!(part(&report, "line 3") > 50 && report.contains("on the line with running()"), "{report}");
@@ -109,18 +117,21 @@ fn drawings() {
 /// Every module: their C code has everything that a compiler can meet.
 #[test]
 fn the_modules() {
+    let _limit = limit::start();
     let program = "import web\nimport net\nimport store\nimport ui\nsite = web.serve_https(0)\nserver = net.server(0)\nkept = store.open(\"kept\")\nui.open(\"é\", 300, 200)\nprint(\"fine\")\n";
     let (shown, report) = speed("modules", program, "en");
     assert_eq!(shown, "fine\n", "{report}");
 }
 #[test]
 fn nothing_to_say() {
+    let _limit = limit::start();
     let (shown, report) = speed("tiny", "print(1)\n", "en");
     assert!(shown == "1\n" && report.contains("worked too little to say where its time goes."), "{report}");
 }
 #[cfg(unix)]
 #[test]
 fn a_program_that_is_stopped_still_says_it() {
+    let _limit = limit::start();
     use std::os::unix::process::CommandExt;
     let dir = Folder(std::env::temp_dir().join(format!("colibri-speed-test-stop-{}", std::process::id())));
     std::fs::create_dir_all(&dir.0).unwrap();

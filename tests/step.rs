@@ -1,5 +1,7 @@
 //! `coli step`: keys in, screens out; and the messages of an editor that debugs.
 
+mod limit;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -53,6 +55,7 @@ print(names[5])
 
 #[test]
 fn keys() {
+    let _limit = limit::start();
     let go = |keys: &str| places(&step("keys", PROGRAM, keys, "en"));
     assert_eq!(go("\n\n\n\nq"), "5 6 7 6 7");
     assert_eq!(go("\n\niiiq"), "5 6 7 2 3 6"); // after a function, back on the loop
@@ -72,6 +75,7 @@ fn keys() {
 }
 #[test]
 fn the_same_things_happen_again() {
+    let _limit = limit::start();
     let program = "a = random(1, 1000000)\nt = time()\nwrite_file(\"made.txt\", \"{a}\")\nb = read_file(\"made.txt\")\nwait(1000)\nlate = time() - t >= 1000\nprint(a, b, late)\nx = 0\nx = 1\n";
     let all = step("again", program, "gbbbbbbbbgq", "en");
     let shown: Vec<_> = all.lines().filter(|l| l.ends_with(" true") && !l.contains("late")).collect();
@@ -89,6 +93,7 @@ fn the_same_things_happen_again() {
 }
 #[test]
 fn functions_as_values_and_match() {
+    let _limit = limit::start();
     let program = "func age(p)
     return p[1]
 func twice(n)
@@ -158,6 +163,7 @@ fn unquote(t: &str) -> String {
 /// Looking at a program changes nothing, wherever we go in it: into, out, back, far.
 #[test]
 fn every_program_shows_the_same() {
+    let _limit = limit::start();
     let mut n = 0;
     for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok")).unwrap().map(|f| f.unwrap().path()) {
         let name = f.file_stem().unwrap().to_str().unwrap().to_string();
@@ -185,6 +191,7 @@ fn every_program_shows_the_same() {
 }
 #[test]
 fn the_end_after_a_function() {
+    let _limit = limit::start();
     let program = "func f(n)\n    v = n\n    return v\nprint(f(0), f(5))\n";
     let all = step("last", program, "gbi\nogq", "en");
     assert_eq!(places(&all), "4 4 2 3", "{all}");
@@ -197,6 +204,7 @@ fn the_end_after_a_function() {
 }
 #[test]
 fn what_cant_be_done_is_said() {
+    let _limit = limit::start();
     let t = step("serve", "import web\nsite = web.serve(0)\nsite.next()\n", "q", "en");
     assert!(t.starts_with("Error: `web.serve` doesn't work step by step\nHint: "), "{t}");
     let t = step("window", "import game\ngame.open(\"x\", 300, 200)\nwhile game.running()\n    w = game.width()\n", "\n\n\n\nq", "en");
@@ -269,6 +277,7 @@ impl Editor {
 
 #[test]
 fn an_editor() {
+    let _limit = limit::start();
     let dir = folder("editor", PROGRAM);
     let file = dir.0.join("a.coli").to_str().unwrap().replace('\\', "\\\\");
     let mut e = Editor::new(&dir.0);
@@ -310,6 +319,7 @@ fn an_editor() {
 }
 #[test]
 fn an_editor_can_pause_and_leave() {
+    let _limit = limit::start();
     let dir = folder("pause", "n = 0\nwhile true\n    n += 1\n");
     let file = dir.0.join("a.coli").to_str().unwrap().replace('\\', "\\\\");
     let mut e = Editor::new(&dir.0);

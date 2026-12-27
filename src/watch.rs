@@ -11,6 +11,7 @@
 use crate::check::Checker;
 use crate::gen::{walk_all, Node};
 use crate::syntax::{Error, Expr, Files, Kind};
+use crate::together::Together;
 use crate::{check, language, stop, syntax};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -172,24 +173,24 @@ fn say(text: &str) {
         std::eprintln!("-- {text}");
     }
 }
-fn end(child: &mut Option<Child>) {
-    if let Some(mut c) = child.take() {
+fn end(child: &mut Option<(Child, Together)>) {
+    if let Some((mut c, _job)) = child.take() {
         let _ = c.kill();
         let _ = c.wait();
     }
 }
-fn failed(child: &mut Option<Child>) -> bool {
-    child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(Some(s)) if !s.success()))
+fn failed(child: &mut Option<(Child, Together)>) -> bool {
+    child.as_mut().is_some_and(|(c, _)| matches!(c.try_wait(), Ok(Some(s)) if !s.success()))
 }
-fn finished(child: &mut Option<Child>) -> bool {
-    child.as_mut().is_none_or(|c| !matches!(c.try_wait(), Ok(None)))
+fn finished(child: &mut Option<(Child, Together)>) -> bool {
+    child.as_mut().is_none_or(|(c, _)| !matches!(c.try_wait(), Ok(None)))
 }
 
 pub fn start(file: &str, args: &[String]) -> ! {
     on_ctrl_c();
     let place = std::env::temp_dir().join(format!("colibri-watch-{}", std::process::id()));
     let _ = std::fs::remove_file(&place);
-    let mut running: Option<Child> = None;
+    let mut running: Option<(Child, Together)> = None;
     let mut told = false; // that the program is finished
     let mut version = look(file);
     let mut current = 0; // the hash of the version that runs
@@ -218,10 +219,12 @@ pub fn start(file: &str, args: &[String]) -> ! {
                 }
                 let mut c = Command::new(&exe);
                 let new = c.args(args).env("COLIBRI_WATCH", &place).spawn();
-                let mut new = Some(new.unwrap_or_else(|e| stop(&format!("Error: can't start the program ({e})"))));
+                let new = new.unwrap_or_else(|e| stop(&format!("Error: can't start the program ({e})")));
+                let job = Together::new(&new);
+                let mut new = Some((new, job));
                 if running.is_some() {
                     // no hole between the two windows
-                    let id = new.as_ref().map_or(0, |c| c.id()).to_string();
+                    let id = new.as_ref().map_or(0, |c| c.0.id()).to_string();
                     let until = Instant::now() + PATIENCE;
                     while Instant::now() < until && !STOPPED.load(SeqCst) && !finished(&mut new) {
                         if std::fs::read_to_string(&place).is_ok_and(|t| t.split(' ').next() == Some(&id)) {

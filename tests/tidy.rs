@@ -1,5 +1,7 @@
 //! `coli tidy`: ugly programs and their tidy form (tidy.txt), then every program of this repository.
 
+mod limit;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -25,6 +27,7 @@ fn root() -> &'static Path {
 
 #[test]
 fn ugly_programs_become_tidy() {
+    let _limit = limit::start();
     let t = temp("ugly");
     let f = t.0.join("a.coli");
     let all = std::fs::read_to_string(root().join("tests/tidy.txt")).unwrap();
@@ -75,6 +78,7 @@ fn all(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn our_programs_are_tidy() {
+    let _limit = limit::start();
     let (code, says) = coli(root(), &["tidy", "--check", "examples", "included", "packages", "bench"]);
     assert_eq!(code, 0, "{says}");
 }
@@ -82,6 +86,7 @@ fn our_programs_are_tidy() {
 /// `tidy` keeps the spaces around a sign that it doesn't know: a new one must be in both lists.
 #[test]
 fn tidy_knows_every_sign() {
+    let _limit = limit::start();
     let signs = |file: &str, list: &str| {
         let src = std::fs::read_to_string(root().join(file)).unwrap();
         let part = src.split_once(list).unwrap().1.split_once("];").unwrap().0;
@@ -118,6 +123,7 @@ fn spoil(text: &str, how: usize) -> String {
 
 #[test]
 fn tidy_keeps_the_meaning() {
+    let _limit = limit::start();
     let t = temp("same");
     for d in ["examples", "included", "packages", "bench", "tests/ok"] {
         copy(&root().join(d), &t.0.join(d));
@@ -150,6 +156,7 @@ fn tidy_keeps_the_meaning() {
 
 #[test]
 fn files_and_folders() {
+    let _limit = limit::start();
     let t = temp("files");
     let put = |f: &str, s: &str| {
         std::fs::create_dir_all(t.0.join(f).parent().unwrap()).unwrap();

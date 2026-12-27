@@ -1,5 +1,7 @@
 //! `import store`: programs that are killed while they write, and two programs with one file.
 
+mod limit;
+
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -51,6 +53,7 @@ repeat
 
 #[test]
 fn killed_while_writing() {
+    let _limit = limit::start();
     let dir = folder("kill");
     let mut said = 0;
     for turn in 0..60u64 {
@@ -84,6 +87,7 @@ fn killed_while_writing() {
 
 #[test]
 fn two_programs() {
+    let _limit = limit::start();
     let dir = folder("two");
     let mut p = program(&dir, "import store\ndb = store.open(args()[0])\ndb.set(\"a\", 1)\nprint(\"ready\")\nwait(0)\nask()\n").stdin(Stdio::piped()).spawn().unwrap();
     let (first, _out) = first_line(&mut p);
@@ -103,6 +107,7 @@ fn two_programs() {
 /// The sums of the lines are right, but what is in them can't be read.
 #[test]
 fn a_file_made_to_do_harm() {
+    let _limit = limit::start();
     let dir = folder("harm");
     let line = |t: &str| {
         let mut c = !0u32;

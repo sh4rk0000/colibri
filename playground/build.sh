@@ -9,6 +9,7 @@ cp ../languages/fr.txt dist/fr.txt
 cp ../assets/logo.svg ../assets/nectar.png ../assets/calculator.png dist/
 cp ../editors/vscode/icon.svg dist/icon.svg
 cp target/wasm32-unknown-unknown/release/colibri_playground.wasm dist/colibri.wasm
+cp -R ../blocks dist/blocks
 cp ../runtime/web.js ../runtime/window.js dist/
 (cd .. && cargo build --release)
 "${COLIBRI_ZIG:-zig}" cc -target wasm32-wasi -mexec-model=reactor -Os -w -s -fno-strict-aliasing -mllvm -wasm-enable-sjlj -mexception-handling game.c -o dist/game.wasm

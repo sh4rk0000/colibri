@@ -1,0 +1,12 @@
+# Change les questions et les réponses !
+nom = ask("Comment tu t'appelles ? ")
+print("Bonjour {nom} !")
+animal = ask("Quel est ton animal préféré ? ")
+
+if animal == "colibri"
+    print("Moi aussi ! Il vole en arrière.")
+else
+    print("Moi aussi, j'aime bien : {animal}.")
+
+repeat 3
+    print("{animal} {animal} {animal}")

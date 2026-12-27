@@ -12,7 +12,12 @@ pub mod language;
 mod names;
 pub mod run;
 #[path = "../../src/syntax.rs"]
-mod syntax;
+pub mod syntax;
+#[path = "../../src/tidy.rs"]
+mod tidy;
+pub use tidy::text as tidy_text;
+#[path = "../../src/tree.rs"]
+pub mod tree;
 
 use run::{End, Run, World};
 use std::path::{Path, PathBuf};
@@ -23,6 +28,12 @@ const PACKAGES: [(&str, &str); 4] = [
     ("stats", include_str!("../../packages/stats/stats.coli")),
     ("chart", include_str!("../../packages/chart/chart.coli")),
 ];
+
+/// What tidy.rs calls for files, that a page doesn't have.
+fn print_error(_: &syntax::Files, _: &syntax::Error) {}
+fn program(file: Option<&str>, _: &str) -> String {
+    file.unwrap_or_default().into()
+}
 
 /// The text of an error, like the `coli` command shows it.
 fn explain(files: &syntax::Files, e: &syntax::Error) -> String {
@@ -40,13 +51,26 @@ fn explain(files: &syntax::Files, e: &syntax::Error) -> String {
     s
 }
 
+/// {}, or the first mistake of a program, for Blockibri.
+pub fn mistakes(text: String) -> String {
+    let name = Path::new("program.coli");
+    let mut files = memory(name, text);
+    match syntax::parse(&mut files, name).and_then(check::check) {
+        Ok(_) => "{}".into(),
+        Err(e) => tree::mistake(&files, &e, &language::say),
+    }
+}
+/// A program that is not in a file, with the packages.
+fn memory(name: &Path, text: String) -> syntax::Files {
+    let mut files = syntax::Files::default();
+    files.ready.push((name.to_path_buf(), text));
+    files.ready.extend(PACKAGES.map(|(n, t)| (PathBuf::from(format!("packages/{n}/{n}.coli")), t.to_string())));
+    files
+}
+
 /// Runs a program. The result: 0 fine, 1 error, 2 it waits for an answer.
 pub fn play<W: World>(name: &Path, source: Option<String>, world: W, seed: u64, args: Vec<String>) -> (i32, W, String) {
-    let mut files = syntax::Files::default();
-    if let Some(s) = source {
-        files.ready.push((name.to_path_buf(), s));
-        files.ready.extend(PACKAGES.map(|(n, t)| (PathBuf::from(format!("packages/{n}/{n}.coli")), t.to_string())));
-    }
+    let mut files = source.map_or_else(syntax::Files::default, |s| memory(name, s));
     let checked = match syntax::parse(&mut files, name).and_then(check::check) {
         Ok(c) => c,
         Err(e) => return (1, world, explain(&files, &e)),
@@ -147,7 +171,27 @@ mod page {
             }
         }
     }
-    /// `room` holds the name of the language of the messages, like "fr". Before `run`.
+    /// For Blockibri. `room` holds a program, or a tree of blocks for 1. The answer is JSON: this
+    /// gives its size, and `answer` its place. 0: the tree of the program, 1: the program of the
+    /// tree, 2: the mistakes of the program.
+    #[no_mangle]
+    pub extern "C" fn blocks(what: i32) -> usize {
+        let text = taken();
+        let out = match what {
+            0 => tree::read_page(&text, &language::say),
+            1 => tree::write(&text).unwrap_or_default(),
+            _ => mistakes(text),
+        };
+        unsafe {
+            ROOM = out.into_bytes();
+            (*(&raw const ROOM)).len()
+        }
+    }
+    #[no_mangle]
+    pub extern "C" fn answer() -> *const u8 {
+        unsafe { (*(&raw const ROOM)).as_ptr() }
+    }
+    /// `room` holds the name of the language of the messages, like "fr". Before all the others.
     #[no_mangle]
     pub extern "C" fn speak() {
         language::choose(&taken());

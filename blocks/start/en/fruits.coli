@@ -1,0 +1,41 @@
+# Catch the fruits with the arrows. What if they fall faster?
+import game
+
+score = 0
+lives = 3
+basket = 350
+fruit_x = 400
+fruit_y = 0
+speed = 4
+game.open("Catch the fruits", 800, 600)
+
+while game.running()
+    if game.key("left")
+        basket -= 9
+    if game.key("right")
+        basket += 9
+    fruit_y += speed
+
+    # is the fruit in the basket?
+    if fruit_y > 520 and fruit_x > basket and fruit_x < basket + 120
+        score += 1
+        speed += 0.2
+        fruit_x = random(40, 760)
+        fruit_y = 0
+        game.beep(880, 0.1)
+    if fruit_y > 620
+        lives -= 1
+        fruit_x = random(40, 760)
+        fruit_y = 0
+        game.beep(150, 0.3)
+    if lives == 0
+        break
+
+    game.clear("#12324a")
+    game.rect(0, 580, 800, 20, "green")
+    game.circle(fruit_x, fruit_y, 22, "red")
+    game.rect(basket, 530, 120, 45, "orange", 12)
+    game.text("Score: {score}", 20, 20, "white", 30)
+    game.text("Lives: {lives}", 660, 20, "white", 30)
+
+print("You caught {score} fruits!")

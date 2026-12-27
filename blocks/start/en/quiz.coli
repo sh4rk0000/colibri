@@ -1,0 +1,20 @@
+# Write your own questions, then ask your friends
+questions = [
+    "Which planet is the biggest?",
+    "How many legs does a spider have?",
+    "What do bees make?",
+]
+answers = ["jupiter", "8", "honey"]
+score = 0
+
+for i, question in questions
+    answer = ask(question + " ").lower()
+    if answer == answers[i]
+        print("Yes!")
+        score += 1
+    else
+        print("No, it was {answers[i]}.")
+
+print("Your score: {score} out of {len(questions)}")
+if score == len(questions)
+    print("Bravo!")

@@ -1,0 +1,12 @@
+# Change the questions and the answers!
+name = ask("What is your name? ")
+print("Hello {name}!")
+animal = ask("What is your favorite animal? ")
+
+if animal == "colibri"
+    print("Mine too! It flies backwards.")
+else
+    print("I like the {animal} too.")
+
+repeat 3
+    print("{animal} {animal} {animal}")

@@ -405,6 +405,26 @@ fn once(text: &str) -> Res<String> {
     Ok(out)
 }
 
+/// Until nothing moves.
+fn again(text: &str) -> String {
+    let mut new = text.to_string();
+    for _ in 0..10 {
+        let Ok(next) = once(&new) else { break };
+        if next == new {
+            break;
+        }
+        new = next;
+    }
+    new
+}
+/// The tidy form of a program that is not in a file, if it can be read.
+pub fn text(text: &str) -> Option<String> {
+    let words = |t: &str| syntax::words(t).ok().map(|w| format!("{:?}", w.iter().map(|w| &w.0).collect::<Vec<_>>()));
+    let good = words(text)?;
+    let new = again(text);
+    (words(&new)? == good).then_some(new)
+}
+
 /// All that counts in a program: its tree and its words, without their places.
 fn meaning(path: &Path, text: &str, files: &mut syntax::Files) -> Res<String> {
     let tree = syntax::parse_alone(files, path, text)?;
@@ -427,14 +447,7 @@ fn tidy(path: &Path) -> Result<(String, String), Problem> {
         Ok(m) => m,
         Err(e) => return Err(Problem::Mistake(files, e)),
     };
-    let mut new = text.to_string();
-    for _ in 0..10 {
-        let Ok(next) = once(&new) else { break };
-        if next == new {
-            break;
-        }
-        new = next;
-    }
+    let new = again(text);
     if !meaning(path, &new, &mut syntax::Files::default()).is_ok_and(|m| m == good) {
         return Err(Problem::Other(format!("I can't tidy {name} without changing what it does, so I left it. This is a bug in Colibri")));
     }
@@ -443,7 +456,7 @@ fn tidy(path: &Path) -> Result<(String, String), Problem> {
 }
 
 /// Writes next to the file, then takes its place: the file is never half-written.
-fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     let path = path.canonicalize()?; // a link stays a link
     let rights = path.metadata()?.permissions();
     if rights.readonly() {

@@ -631,6 +631,8 @@ coli tidy game.coli       put its spaces and empty lines in order (or a whole fo
     coli tidy game.coli       ranger ses espaces et ses lignes vides (ou tout un dossier)
 coli build game.coli      make the programs for Windows, Linux and Mac
     coli build game.coli      créer les programmes pour Windows, Linux et Mac
+coli blocks               Blockibri: make a program by moving blocks, in your browser
+    coli blocks               Blockibri : faire un programme en déplaçant des blocs, dans ton navigateur
 coli add table            get a package, then write `import table`
     coli add table            prendre un paquet, puis écrire `import table`
 coli add user/project     the same, from github.com/user/project
@@ -665,6 +667,8 @@ coli build -o name                    name of the program
     coli build -o name                    choisir le nom du programme
 coli tidy --check                     only say which files are not tidy
     coli tidy --check                     dire seulement quels fichiers ne sont pas rangés
+coli blocks --no-browser              only show the address of the page
+    coli blocks --no-browser              montrer seulement l'adresse de la page
 Other:
     Autres :
 The guide: https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md
@@ -838,6 +842,23 @@ removed {name}
 // ------------------------------------------------------------ while a program runs
 
 // "this list", "this text"
+
+// coli blocks
+use letters, digits, - and _, for example: coli blocks game.coli
+    prends des lettres, des chiffres, - et _, par exemple : coli blocks game.coli
+can't open the folder {folder} ({why})
+    impossible d'ouvrir le dossier {folder} ({why})
+can't read the program ({why})
+    impossible de lire le programme ({why})
+this computer doesn't let me open a page for the blocks
+    cet ordinateur ne me laisse pas ouvrir de page pour les blocs
+It stops by itself when you close the page.
+    Ça s'arrête tout seul quand tu fermes la page.
+Open this address in your browser.
+    Ouvre cette adresse dans ton navigateur.
+{file} is not a program of this folder
+    {file} n'est pas un programme de ce dossier
+
 == {this} ==
 list
     cette liste

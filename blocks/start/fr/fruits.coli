@@ -1,0 +1,41 @@
+# Attrape les fruits avec les flèches. Et s'ils tombaient plus vite ?
+import game
+
+score = 0
+vies = 3
+panier = 350
+fruit_x = 400
+fruit_y = 0
+vitesse = 4
+game.open("Attrape les fruits", 800, 600)
+
+while game.running()
+    if game.key("left")
+        panier -= 9
+    if game.key("right")
+        panier += 9
+    fruit_y += vitesse
+
+    # le fruit est-il dans le panier ?
+    if fruit_y > 520 and fruit_x > panier and fruit_x < panier + 120
+        score += 1
+        vitesse += 0.2
+        fruit_x = random(40, 760)
+        fruit_y = 0
+        game.beep(880, 0.1)
+    if fruit_y > 620
+        vies -= 1
+        fruit_x = random(40, 760)
+        fruit_y = 0
+        game.beep(150, 0.3)
+    if vies == 0
+        break
+
+    game.clear("#12324a")
+    game.rect(0, 580, 800, 20, "green")
+    game.circle(fruit_x, fruit_y, 22, "red")
+    game.rect(panier, 530, 120, 45, "orange", 12)
+    game.text("Score : {score}", 20, 20, "white", 30)
+    game.text("Vies : {vies}", 660, 20, "white", 30)
+
+print("Tu as attrapé {score} fruits !")

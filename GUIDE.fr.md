@@ -28,6 +28,24 @@ coli run hello.coli
 
 Tout est dans le dossier `.colibri` de ton dossier personnel, et l'installeur ajoute `coli` à ton `PATH`. `coli update` prend la version la plus récente, `coli uninstall` enlève tout. Sur Windows, ces deux commandes montrent la ligne à copier dans PowerShell.
 
+## Commencer avec des blocs : Blockibri
+
+Jamais programmé ? Déplace des blocs : ils deviennent un vrai programme Colibri, que tu vois grandir à côté. [Ouvre Blockibri](https://sh4rk0000.github.io/colibri/blocks/), il n'y a rien à installer. Sur ton ordinateur, il sait aussi ouvrir des fenêtres, lancer des jeux, et fabriquer des programmes pour tes amis :
+
+```sh
+coli blocks              # les programmes de ce dossier, dans ton navigateur
+coli blocks jeu.coli     # celui-là
+```
+
+- Glisse un bloc depuis la gauche, ou touche-le. Une ligne va sous une autre, une valeur aux bouts ronds va dans un bloc, et une feuille veut dire oui ou non.
+- Clique sur ce qui est blanc pour écrire ce que tu veux. Dans un texte, `{nom}` devient la valeur de `nom`.
+- Quand quelque chose ne va pas, le message est à côté de son bloc.
+- Les blocs et le texte sont le même programme : change celui que tu préfères, l'autre suit. Tous les programmes Colibri peuvent s'ouvrir, et rien ne se perd, même les commentaires : seuls les espaces du texte sont rangés.
+- Avec Maj, un bloc emmène ceux d'en dessous. Pose-le à gauche pour le jeter. Tout peut s'annuler.
+- Tout peut se faire au clavier : les flèches pour bouger, Entrée pour changer, `/` pour trouver un bloc. Le menu `…` montre les autres touches.
+
+Sur le web, tes projets restent dans ton navigateur, et « Copier un lien » en donne une copie à quelqu'un. Avec `coli blocks`, ce sont des fichiers, et Enregistrer (Ctrl S) les écrit. Seul ton ordinateur peut ouvrir cette page, et elle s'arrête toute seule quand tu la fermes.
+
 ## Afficher et demander
 
 ```python coli

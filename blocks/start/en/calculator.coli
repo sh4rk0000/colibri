@@ -1,0 +1,24 @@
+# Two numbers and four buttons. Can you add another one?
+import ui
+
+a = "12"
+b = "5"
+result = "?"
+ui.open("Calculator", 340, 330)
+
+while ui.running()
+    ui.title("Calculator")
+    a = ui.field(a)
+    b = ui.field(b)
+    good = is_number(a) and is_number(b)
+    ui.columns(4)
+    if ui.button("+") and good
+        result = text(number(a) + number(b))
+    if ui.button("−") and good
+        result = text(number(a) - number(b))
+    if ui.button("×") and good
+        result = text(number(a) * number(b))
+    if ui.button("÷") and good and number(b) != 0
+        result = text(number(a) / number(b))
+    ui.columns(1)
+    ui.label("= " + result, size = 34)

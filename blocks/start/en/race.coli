@@ -1,0 +1,47 @@
+# Drive with the arrows and don't touch the other cars
+import game
+
+x = 270
+cars = [100, 270, 440]
+places = [-100, -350, -600]
+road = 0
+score = 0
+crash = false
+game.open("Car race", 600, 700)
+
+while game.running()
+    if crash
+        game.text("Crash! Score: {score}", 130, 300, "white", 40)
+        game.text("Press space to start again", 130, 360, "yellow", 26)
+        if game.pressed("space")
+            places = [-100, -350, -600]
+            score = 0
+            crash = false
+        continue
+
+    if game.key("left")
+        x -= 7
+    if game.key("right")
+        x += 7
+    x = max(60, min(x, 480))
+
+    # the road moves, not your car
+    road = (road + 8) % 100
+    game.clear("#2f8f4e")
+    game.rect(50, 0, 500, 700, "#4a5560")
+    for y in -100 to 700 step 100
+        game.rect(295, y + road, 10, 50, "white")
+
+    for i in 0 to 2
+        places[i] += 6 + score // 5
+        if places[i] > 720
+            places[i] = random(-400, -120)
+            cars[i] = random(60, 480)
+            score += 1
+        game.rect(cars[i], places[i], 60, 100, "cyan", 14)
+        if game.touch(x, 560, 60, 100, cars[i], places[i], 60, 100)
+            crash = true
+            game.beep(110, 0.4)
+
+    game.rect(x, 560, 60, 100, "red", 14)
+    game.text("Score: {score}", 20, 20, "white", 30)

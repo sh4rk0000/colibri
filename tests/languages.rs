@@ -32,6 +32,12 @@ const NOT_MESSAGES: &[&str] = &[
     // the answers of a tool, of a file, of a site
     "curl -q -K -", "colibri store 1", "colibri store ",
     "<script type=\"text/plain\" id=\"program\">\u{1}</script>", "<script type=\"text/plain\" data-file=\"\u{1}\">\u{1}</script>", "fmt ", "ctrl ", "shift ",
+    // what `coli blocks` says to the browser, before the page itself
+    "HTTP/1.1 200 r", "HTTP/1.1 \u{1} r", "Content-Type: \u{1}r", "Content-Type: application/x-ndjsonr", "Content-Length: \u{1}r",
+    "Cache-Control: no-storer", "Referrer-Policy: no-referrerr", "X-Content-Type-Options: nosniffr", "Connection: closer",
+    "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'r",
+    "text/html; charset=utf-8", "text/css; charset=utf-8", "text/javascript; charset=utf-8", "text/plain; charset=utf-8",
+    "Blockibri: \u{1}", "coli blocks game.coli",
 ];
 
 fn root() -> &'static Path {
@@ -134,7 +140,7 @@ fn sources() -> Vec<(String, bool)> {
         }
     };
     for f in files("src", ".rs").into_iter().chain(["run.rs", "json.rs"].map(|f| root().join("playground/src").join(f))) {
-        let inside = ["gen.rs", "language.rs", "web.rs"].iter().any(|n| f.ends_with(n)); // they say nothing
+        let inside = ["gen.rs", "language.rs", "web.rs", "tree.rs"].iter().any(|n| f.ends_with(n)); // they say nothing
         // JSON, and colors around what `say` already translates
         let said = |t: &str| !t.contains("\": ") && !t.contains(" | ") && !t.contains(&format!("{HOLE}Error"));
         if !inside {

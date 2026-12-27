@@ -6,7 +6,8 @@
 // Each system has the same few functions, `sys_card_...`, and the same two programs for the card:
 //   shape   a rectangle on the screen; for each point in it, `shape` says how much of it is covered
 //   corner  triangles
-// COLIBRI_CARD=0: never use the card. 1: use it even without a window (for the tests).
+// COLIBRI_CARD=0: never use the card. 1: use it even without a window (for the tests). 5: the same,
+// and it goes away after 5 images.
 
 typedef struct {
     float box[4], p[4], q[4], s[4], c[4]; // see card_shape
@@ -21,6 +22,7 @@ static struct {
     int ready, w, h;
     int on;    // the last image is in the card, else in game.px
     int fresh; // and game.px is the same
+    int left;  // for the tests: the images before it goes away
     int reads, tired; // how many times it came back during this image; in how many images that happened
     Shape *shapes;
     Run *runs;
@@ -45,7 +47,11 @@ static void sys_card_stop(void);
 
 static void card_start(void) {
     const char *how = getenv("COLIBRI_CARD");
+#ifdef _WIN32
+    if (!how) return; // not yet: it was never tried on enough computers
+#endif
     if (how ? atoi(how) == 0 : game.hidden) return;
+    card.left = how && atoi(how) > 1 ? atoi(how) : 0;
     sys_card_start(game.hidden);
     card.ready = sys_card_ready();
 }
@@ -60,6 +66,16 @@ static void card_next(void) {
     // a program that looks at its points in every image is faster without the card
     if (card.reads && ++card.tired == 60) card_stop();
     card.reads = 0;
+}
+static void card_forget(Picture *p) {
+    for (int k = 0; k < 2; k++) {
+        if (p->card[k] && card.ready > 0) sys_card_forget(p->card[k]);
+        p->card[k] = NULL;
+    }
+}
+static uint8_t game_has_card(int line) {
+    game_need(line);
+    return card.ready > 0;
 }
 static void card_read(void) {
     if (!card.on || card.fresh) return;
@@ -175,8 +191,8 @@ static int card_draw(void) {
         Picture *p = o->kind == IMAGE ? o->image.p : NULL;
         if (o->kind == PIXELS) {
             p = &card.pixels;
-            if (p->card[0]) sys_card_forget(p->card[0]);
-            p->card[0] = NULL, p->px = (uint32_t *)o->pixels.px, p->w = o->pixels.w, p->h = o->pixels.h;
+            card_forget(p);
+            p->px = (uint32_t *)o->pixels.px, p->w = o->pixels.w, p->h = o->pixels.h;
         }
         if (p && !p->card[0] && !(p->card[0] = sys_card_picture(p, 0))) goto gone;
         if (o->kind == LETTER && !card_letter(o->letter.d)) { // forget the old letters, once what uses them is drawn
@@ -186,7 +202,7 @@ static int card_draw(void) {
         }
         card_shape(o);
     }
-    if (!card_send(&start, rgb)) goto gone;
+    if (!card_send(&start, rgb) || (card.left && !--card.left)) goto gone;
     card.on = 1;
     card.fresh = 0;
     return 1;

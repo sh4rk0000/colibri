@@ -576,20 +576,51 @@ static const char *picture_read(const uint8_t *d, size_t size, Picture *pic) {
     }
     return NULL;
 }
-static Picture *picture_get(Text *file, int line) { // read once
+static Picture *picture_find(Text *name) {
     for (Picture *p = pictures; p; p = p->next)
-        if (strlen(p->name) == (size_t)file->len && !memcmp(p->name, file->data, (size_t)file->len)) return p;
+        if (strlen(p->name) == (size_t)name->len && !memcmp(p->name, name->data, (size_t)name->len)) return p;
+    return NULL;
+}
+static Picture *picture_add(Text *name, Picture new) {
+    Picture *p = malloc(sizeof *p);
+    if (!p || !(new.name = calloc((size_t)name->len + 1, 1))) out_of_memory();
+    memcpy(new.name, name->data, (size_t)name->len);
+    new.next = pictures;
+    *p = new;
+    return pictures = p;
+}
+static Picture *picture_get(Text *file, int line) { // read once
+    Picture *known = picture_find(file);
+    if (known) return known;
     Text *t = read_file(file, line);
     Picture new = {0};
     const char *bad = picture_read((const uint8_t *)t->data, (size_t)t->len, &new);
     KEEP(t);
     if (bad) fail(line, "can't use the picture \"%.*s\": %s", (int)(file->len > 200 ? 200 : file->len), file->data, bad);
-    Picture *p = malloc(sizeof *p);
-    if (!p || !(new.name = calloc((size_t)file->len + 1, 1))) out_of_memory();
-    memcpy(new.name, file->data, (size_t)file->len);
-    new.next = pictures;
-    *p = new;
-    return pictures = p;
+    return picture_add(file, new);
+}
+static void picture_check(ListI *l, int64_t w, int64_t h, int line) {
+    if (w < 1 || h < 1 || w > 8192 || h > 8192) fail(line, "a picture can't have the size %lld x %lld", (long long)w, (long long)h);
+    if (l->len != w * h)
+        fail(line, "a picture of %lld x %lld needs %lld colors, but this list has %lld", (long long)w, (long long)h, (long long)(w * h), (long long)l->len);
+}
+// A picture that the program computed. The same name again: it changes.
+static void game_make_picture(Text *name, ListI *l, int64_t w, int64_t h, int line) {
+    picture_check(l, w, h, line);
+    if (!name->len) fail(line, "a picture needs a name");
+    Picture new = {.w = (int)w, .h = (int)h, .px = malloc((size_t)l->len * 4)}, *p = picture_find(name);
+    if (!new.px) out_of_memory();
+    for (int64_t i = 0; i < l->len; i++) new.px[i] = 0xff000000 | (uint32_t)l->data[i];
+    KEEP(l);
+    if (!p) {
+        picture_add(name, new);
+        return;
+    }
+    draw_now(); // what is already drawn shows the old one
+    card_forget(p);
+    for (Picture *h = p->half, *next; h; h = next) next = h->half, card_forget(h), free(h->px), free(h);
+    free(p->px);
+    p->w = new.w, p->h = new.h, p->px = new.px, p->half = NULL;
 }
 static Picture *picture_half(Picture *p) {
     if (p->half) return p->half;

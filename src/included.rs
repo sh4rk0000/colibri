@@ -148,6 +148,8 @@ const NATIVES: &[Native] = &[
     n("_game_text_width", "td", 'd'),
     n("_game_image", "tddddbbiid", ' '),
     n("_game_image_size", "tb", 'i'),
+    n("_game_make_picture", "tIii", ' '),
+    n("_game_has_card", "", 'b'),
     n("_game_key", "ti", 'b'),
     n("_game_typed", "", 't'),
     n("_game_edits", "", 'T'),

@@ -69,11 +69,13 @@ static void draw_now(void);   // paints what is in the list
 static void draw_here(void);  // the same, and the result is in game.px
 static void draw_new(void);   // another image starts
 // The graphics card: see game_card.c
+typedef struct Picture Picture;
 static void card_start(void);
 static void card_next(void);  // between two images: it may be ready now
 static int card_shown(void);  // shows the image. 0: there is no card, or it is gone
 static void card_stop(void);
 static int card_draw(void);   // draws the list. 0: there is no card, or it is gone
+static void card_forget(Picture *p); // it changes
 static void card_read(void);  // game.px becomes what the card has drawn
 
 static int key_of_letter(uint32_t c) {
@@ -364,8 +366,8 @@ static int64_t game_size(uint8_t wide, int line) {
 enum { CLEAR, PIXELS, BOX, CIRCLE, LINE, LETTER, IMAGE, TRIANGLES };
 enum { FLAT, SOLID, THROUGH }; // triangles: one over the other, or with distances. We see through the last ones
 enum { CORNER = 9 };           // x, y, 1 / distance, red, green, blue, opacity, and the place in the picture
-typedef struct Picture Picture;
 typedef struct Drawn Drawn;
+static void picture_check(ListI *l, int64_t w, int64_t h, int line);
 typedef struct {
     int kind, x0, y0, x1, y1; // the points that it can change
     uint32_t rgb;
@@ -523,9 +525,7 @@ static void rect_paint(const Op *o, int y0, int y1) {
 // A whole picture made by the program, stretched to the window.
 static void game_pixels(ListI *l, int64_t w, int64_t h, int line) {
     game_need(line);
-    if (w < 1 || h < 1 || w > 8192 || h > 8192) fail(line, "a picture can't have the size %lld x %lld", (long long)w, (long long)h);
-    if (l->len != w * h)
-        fail(line, "a picture of %lld x %lld needs %lld colors, but this list has %lld", (long long)w, (long long)h, (long long)(w * h), (long long)l->len);
+    picture_check(l, w, h, line);
     if (ops.pixels_max < (size_t)l->len) {
         free(ops.pixels);
         ops.pixels_max = 0;

@@ -451,7 +451,7 @@ pub struct Files {
     pub module_of: Vec<usize>,
     pub modules: Vec<Module>,
     pub included: Vec<bool>,
-    /// Files that are in memory and not on the disk, for the web page.
+    /// Files that are in memory, for the web page and for editors.
     pub ready: Vec<(PathBuf, String)>,
 }
 
@@ -503,7 +503,7 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
         return Ok(()); // already there
     }
     let name = path.display().to_string();
-    let memory = files.ready.iter().find(|f| f.0 == path).map(|f| f.1.clone());
+    let memory = files.ready.iter().find(|f| f.0 == path || f.0 == real).map(|f| f.1.clone());
     let text = ready.map(|m| m.text.to_string()).or(memory);
     let bytes = match text.map_or_else(|| std::fs::read(path), |t| Ok(t.into())) {
         Ok(b) => b,

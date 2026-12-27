@@ -1,0 +1,26 @@
+{
+  "Function": { "prefix": "func", "body": ["func ${1:name}($2)", "    $0"], "description": "A function" },
+  "Thing": { "prefix": "thing", "body": ["thing ${1:Player}", "    ${2:life} = ${3:100}", "", "    func ${4:hit}(${5:damage})", "        $0"], "description": "A thing: values and functions together" },
+  "If": { "prefix": "if", "body": ["if ${1:x > 10}", "    $0"], "description": "When it is true" },
+  "If else": { "prefix": "ifelse", "body": ["if ${1:x > 10}", "    $2", "else", "    $0"], "description": "One or the other" },
+  "Count": { "prefix": "for", "body": ["for ${1:i} in ${2:1} to ${3:10}", "    $0"], "description": "Count from a number to another, the end included" },
+  "Each value": { "prefix": "foreach", "body": ["for ${1:x} in ${2:list}", "    $0"], "description": "Take each value of a list" },
+  "While": { "prefix": "while", "body": ["while ${1:x > 0}", "    $0"], "description": "As long as it is true" },
+  "Repeat": { "prefix": "repeat", "body": ["repeat ${1:3}", "    $0"], "description": "A number of times" },
+  "Try": { "prefix": "try", "body": ["try", "    $1", "catch ${2:error}", "    print(\"Sorry: {$2}\")$0"], "description": "Go on when something fails" },
+  "Game": {
+    "prefix": "game",
+    "body": ["import game", "", "game.open(\"${1:My game}\", 800, 600)", "x = 400", "while game.running()", "    if game.key(\"left\")", "        x -= 5", "    if game.key(\"right\")", "        x += 5", "    game.clear(\"black\")", "    game.circle(x, 300, 20, \"red\")$0"],
+    "description": "A window with something that moves"
+  },
+  "Server": {
+    "prefix": "server",
+    "body": ["import net", "", "server = net.server(${1:4000})", "repeat", "    client = server.next()", "    if client.news == \"joined\"", "        client.send(\"Welcome!\")", "    elif client.news == \"message\"", "        server.send_all(\"somebody says {client.text}\")$0"],
+    "description": "A server that others can join"
+  },
+  "Client": {
+    "prefix": "client",
+    "body": ["import net", "", "c = net.connect(\"${1:127.0.0.1}\", ${2:4000})", "c.send(\"${3:hello}\")", "print(c.read())$0"],
+    "description": "Join a server"
+  }
+}

@@ -1,13 +1,31 @@
 {
   "name": "colibri",
   "displayName": "Colibri",
-  "description": "Colors for the Colibri language (.coli)",
+  "description": "Run Colibri programs (.coli), see mistakes while typing, suggestions, colors and snippets",
   "version": "0.3.0",
   "publisher": "sh4rk0000",
   "license": "MIT",
+  "icon": "icon.png",
+  "galleryBanner": { "color": "#0b2a2f", "theme": "dark" },
   "repository": { "type": "git", "url": "https://github.com/sh4rk0000/colibri" },
-  "engines": { "vscode": "^1.75.0" },
-  "categories": ["Programming Languages"],
+  "homepage": "https://github.com/sh4rk0000/colibri#readme",
+  "bugs": { "url": "https://github.com/sh4rk0000/colibri/issues" },
+  "engines": { "vscode": "^1.86.0" },
+  "categories": ["Programming Languages", "Snippets", "Linters", "Formatters"],
+  "keywords": ["colibri", "coli", "language", "beginner", "game"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Colors, snippets and suggestions work. Programs are not started and mistakes are not shown until you trust the folder.",
+      "restrictedConfigurations": ["colibri.path"]
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Only colors and snippets."
+    }
+  },
   "contributes": {
     "languages": [
       {
@@ -19,6 +37,52 @@
       }
     ],
     "grammars": [{ "language": "colibri", "scopeName": "source.colibri", "path": "./syntaxes/colibri.json" }],
-    "configurationDefaults": { "[colibri]": { "editor.tabSize": 4, "editor.insertSpaces": true } }
+    "snippets": [{ "language": "colibri", "path": "./snippets.json" }],
+    "commands": [
+      { "command": "colibri.run", "title": "Run", "category": "Colibri", "icon": "$(play)" },
+      { "command": "colibri.build", "title": "Build for Windows, Linux and Mac", "category": "Colibri", "icon": "$(package)" }
+    ],
+    "keybindings": [{ "command": "colibri.run", "key": "f5", "when": "resourceLangId == colibri && !inDebugMode" }],
+    "menus": {
+      "editor/title/run": [
+        { "command": "colibri.run", "when": "resourceLangId == colibri && !isInDiffEditor", "group": "1_run@1" },
+        { "command": "colibri.build", "when": "resourceLangId == colibri && !isInDiffEditor", "group": "1_run@2" }
+      ],
+      "commandPalette": [
+        { "command": "colibri.run", "when": "resourceLangId == colibri" },
+        { "command": "colibri.build", "when": "resourceLangId == colibri" }
+      ]
+    },
+    "taskDefinitions": [
+      {
+        "type": "colibri",
+        "required": ["action", "file"],
+        "properties": {
+          "action": { "type": "string", "enum": ["run", "build"], "description": "What to do with the program" },
+          "file": { "type": "string", "description": "The .coli file" }
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Colibri",
+      "properties": {
+        "colibri.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Where the program coli is, for example /Users/me/colibri/coli or C:\\colibri\\coli.exe. When it is empty, it is looked for in the PATH, then where the installer puts it."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[colibri]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false,
+        "editor.formatOnType": true,
+        "editor.acceptSuggestionOnEnter": "smart",
+        "editor.wordBasedSuggestions": "off"
+      }
+    }
   }
 }

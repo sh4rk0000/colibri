@@ -1,5 +1,46 @@
 # Colibri for VS Code
 
-Colors, brackets and indentation for `.coli` files.
+Everything to write [Colibri](https://github.com/sh4rk0000/colibri) programs (`.coli` files): a Run button, mistakes underlined while you type, suggestions, tips and colors.
 
-To install it, copy this folder to `~/.vscode/extensions/colibri` (Windows: `%USERPROFILE%\.vscode\extensions\colibri`) and restart VS Code.
+## Start
+
+1. [Install Colibri](https://github.com/sh4rk0000/colibri#start).
+2. Make a file `hello.coli` and write in it: `print("Hello")`
+3. Press **F5**, or the ▷ button at the top right.
+
+## What it does
+
+| | |
+|:--|:--|
+| **Run** (F5) | Saves the program and runs it in the terminal. If it was already running, it starts again. Two different programs can run together, like a server and its client. |
+| **Build for Windows, Linux and Mac** | In the menu next to the ▷ button. The programs appear next to your file. |
+| **Mistakes** | Underlined while you type, even before you save, with a hint. Colibri shows one mistake at a time, the first one. If it is in an imported file, it is shown there and on the `import`. |
+| **Functions that are not checked** | Three small dots under the name of a function that nothing calls yet: Colibri can't fully check it. |
+| **Suggestions** | The ready-to-use functions with an example, what `web`, `json`, `net` and `game` contain, what can follow a dot, and the names of your files. |
+| **Tips** | Leave the mouse on a function to see what it does. |
+| **Snippets** | Type `func`, `thing`, `if`, `ifelse`, `for`, `foreach`, `while`, `repeat`, `try`, `game`, `server` or `client`, then Enter. |
+| **Format Document** | Puts the spaces in order, with `coli tidy`. |
+
+`else`, `elif` and `catch` go back under their `if` or `try` by themselves.
+
+## Setting
+
+`colibri.path`: where the program `coli` is. You only need it when Colibri is in an unusual place. When it is empty, `coli` is looked for in your `PATH`, then in `.colibri` in your own folder, where the installer puts it.
+
+## Safety
+
+- In a folder that you don't trust ([restricted mode](https://code.visualstudio.com/docs/editor/workspace-trust)), nothing is started and no other file is read. Colors, snippets and suggestions still work.
+- A folder can't choose the program `coli`: `colibri.path` only works in your own settings.
+- Running a program always needs a click or a key. Looking for mistakes never runs it.
+
+## Install it from the sources
+
+You need Python, and nothing else:
+
+```sh
+python3 editors/vscode/pack.py
+```
+
+This makes `colibri-0.3.0.vsix`. In VS Code: Extensions, the `…` menu, **Install from VSIX**.
+
+To work on the extension: it is plain JavaScript without any dependency. `cargo test --test editor` tests it, and tells when a new function of the language is missing in `words.json`.

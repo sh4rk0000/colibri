@@ -3,198 +3,215 @@
   "scopeName": "source.colibri",
   "patterns": [
     {
-      "name": "comment.line.number-sign.colibri",
-      "match": "#.*$"
-    },
-    {
-      "name": "string.quoted.triple.colibri",
-      "begin": "\"\"\"",
-      "end": "\"\"\"",
-      "patterns": [
-        {
-          "name": "constant.character.escape.colibri",
-          "match": "\\\\."
-        },
-        {
-          "begin": "\\{",
-          "end": "\\}",
-          "beginCaptures": {
-            "0": {
-              "name": "punctuation.section.embedded.colibri"
-            }
-          },
-          "endCaptures": {
-            "0": {
-              "name": "punctuation.section.embedded.colibri"
-            }
-          },
-          "name": "meta.embedded.colibri",
-          "patterns": [
-            {
-              "include": "$self"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "string.quoted.triple.colibri",
-      "begin": "'''",
-      "end": "'''",
-      "patterns": [
-        {
-          "name": "constant.character.escape.colibri",
-          "match": "\\\\."
-        },
-        {
-          "begin": "\\{",
-          "end": "\\}",
-          "beginCaptures": {
-            "0": {
-              "name": "punctuation.section.embedded.colibri"
-            }
-          },
-          "endCaptures": {
-            "0": {
-              "name": "punctuation.section.embedded.colibri"
-            }
-          },
-          "name": "meta.embedded.colibri",
-          "patterns": [
-            {
-              "include": "$self"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "string.quoted.double.colibri",
-      "begin": "\"",
-      "end": "\"|(?=$)",
-      "patterns": [
-        {
-          "name": "constant.character.escape.colibri",
-          "match": "\\\\."
-        },
-        {
-          "begin": "\\{",
-          "end": "\\}",
-          "beginCaptures": {
-            "0": {
-              "name": "punctuation.section.embedded.colibri"
-            }
-          },
-          "endCaptures": {
-            "0": {
-              "name": "punctuation.section.embedded.colibri"
-            }
-          },
-          "name": "meta.embedded.colibri",
-          "patterns": [
-            {
-              "include": "$self"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "string.quoted.single.colibri",
-      "begin": "'",
-      "end": "'|(?=$)",
-      "patterns": [
-        {
-          "name": "constant.character.escape.colibri",
-          "match": "\\\\."
-        },
-        {
-          "begin": "\\{",
-          "end": "\\}",
-          "beginCaptures": {
-            "0": {
-              "name": "punctuation.section.embedded.colibri"
-            }
-          },
-          "endCaptures": {
-            "0": {
-              "name": "punctuation.section.embedded.colibri"
-            }
-          },
-          "name": "meta.embedded.colibri",
-          "patterns": [
-            {
-              "include": "$self"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "match": "^\\s*(func)\\s+(\\w+)",
-      "captures": {
-        "1": {
-          "name": "storage.type.function.colibri"
-        },
-        "2": {
-          "name": "entity.name.function.colibri"
-        }
-      }
-    },
-    {
-      "match": "^\\s*(thing)\\s+(\\w+)",
-      "captures": {
-        "1": {
-          "name": "storage.type.class.colibri"
-        },
-        "2": {
-          "name": "entity.name.type.class.colibri"
-        }
-      }
-    },
-    {
-      "match": "^\\s*(use|import)(?=\\s+[\\\"'\\w])",
+      "match": "^\\s*(import)\\s+(\\w+|\\\"[^\\\"]*\\\"|'[^']*')\\s+(as)\\s+(\\w+)",
       "captures": {
         "1": {
           "name": "keyword.control.import.colibri"
+        },
+        "2": {
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ],
+          "name": "entity.name.namespace.colibri"
+        },
+        "3": {
+          "name": "keyword.control.import.colibri"
+        },
+        "4": {
+          "name": "entity.name.namespace.colibri"
         }
       }
     },
     {
-      "name": "keyword.control.colibri",
-      "match": "\\b(if|else|elif|while|repeat|for|return|break|continue|try|catch|global|parallel)\\b"
-    },
-    {
-      "name": "keyword.operator.word.colibri",
-      "match": "\\b(and|or|not|in)\\b|(?<=\\s)(to|step)(?=\\s)"
-    },
-    {
-      "name": "constant.language.colibri",
-      "match": "\\b(true|false|pi)\\b"
-    },
-    {
-      "name": "variable.language.self.colibri",
-      "match": "\\bself\\b"
-    },
-    {
-      "name": "constant.numeric.colibri",
-      "match": "\\b\\d[\\d_]*(\\.\\d+)?([eE][+-]?\\d+)?\\b"
-    },
-    {
-      "match": "(?<!\\.)\\b(print|write|ask|number|text|is_number|round|floor|ceil|abs|min|max|sum|sqrt|sin|cos|tan|asin|acos|atan|atan2|exp|log|log10|random|pick|wait|time|date|args|quit|len|read_file|write_file|append_file|file_exists|delete_file|list_files|make_folder|folder_exists|color|clear|fail)\\b(?=\\()",
-      "name": "support.function.colibri"
-    },
-    {
-      "match": "\\b[A-Z]\\w*(?=\\()",
-      "name": "entity.name.type.class.colibri"
-    },
-    {
-      "match": "\\b\\w+(?=\\()",
-      "name": "entity.name.function.call.colibri"
-    },
-    {
-      "name": "keyword.operator.colibri",
-      "match": "\\*\\*|//|[-+*/%]=?|[=!<>]=|[<>=]"
+      "include": "#code"
     }
-  ]
+  ],
+  "repository": {
+    "inside": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.colibri",
+          "match": "\\\\[ntr0e\\\\\\\"'{}]"
+        },
+        {
+          "name": "invalid.illegal.escape.colibri",
+          "match": "\\\\."
+        },
+        {
+          "name": "meta.embedded.colibri",
+          "begin": "\\{",
+          "end": "\\}|$",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.begin.colibri"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.end.colibri"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#map"
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        }
+      ]
+    },
+    "map": {
+      "begin": "\\{",
+      "end": "\\}|$",
+      "patterns": [
+        {
+          "include": "#map"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "code": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.colibri",
+          "match": "#.*$"
+        },
+        {
+          "name": "string.quoted.triple.colibri",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "include": "#inside"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.colibri",
+          "begin": "'''",
+          "end": "'''",
+          "patterns": [
+            {
+              "include": "#inside"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.colibri",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "include": "#inside"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.colibri",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "include": "#inside"
+            }
+          ]
+        },
+        {
+          "match": "^\\s*(func)\\s+(\\w+)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.colibri"
+            },
+            "2": {
+              "name": "entity.name.function.colibri"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(thing)\\s+(\\w+)",
+          "captures": {
+            "1": {
+              "name": "storage.type.class.colibri"
+            },
+            "2": {
+              "name": "entity.name.type.class.colibri"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(use)(?=\\s+[\\\"'])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.colibri"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(import)(?:\\s+(\\w+))?(?=\\s*(?:$|#|as\\b)|\\s+[\\\"'])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.colibri"
+            },
+            "2": {
+              "name": "entity.name.namespace.colibri"
+            }
+          }
+        },
+        {
+          "name": "keyword.control.colibri",
+          "match": "\\b(if|else|elif|while|repeat|for|func|thing|return|break|continue|try|catch|global)\\b"
+        },
+        {
+          "name": "keyword.control.colibri",
+          "match": "\\bparallel\\b(?=\\s*\\[)"
+        },
+        {
+          "name": "keyword.operator.word.colibri",
+          "match": "\\b(and|or|not|in)\\b"
+        },
+        {
+          "match": "(?<=[\\w)\\]}\\\"'])(?<!\\bif|\\bin|\\bor|\\bfor|\\band|\\bnot|\\belse|\\belif|\\bwhile|\\breturn|\\brepeat|\\bglobal|\\bcatch)\\s+(to|step)\\s+(?!(?:if|else|in|and|or|not|for|to|step)\\b)(?=[-\\w(\\[\\\"'])",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.word.colibri"
+            }
+          }
+        },
+        {
+          "name": "constant.language.colibri",
+          "match": "\\b(true|false|pi)\\b"
+        },
+        {
+          "name": "variable.language.self.colibri",
+          "match": "\\bself\\b"
+        },
+        {
+          "name": "constant.numeric.colibri",
+          "match": "\\b\\d[\\d_]*(\\.\\d[\\d_]*)?([eE][+-]?\\d+)?\\b"
+        },
+        {
+          "name": "support.function.colibri",
+          "match": "(?<!\\.)\\b(print|write|ask|number|text|is_number|round|floor|ceil|abs|min|max|sum|sqrt|sin|cos|tan|asin|acos|atan|atan2|exp|log|log10|random|pick|wait|time|date|args|quit|len|read_file|write_file|append_file|file_exists|delete_file|list_files|make_folder|folder_exists|color|clear|fail)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.type.class.colibri",
+          "match": "\\b[A-Z]\\w*(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.call.colibri",
+          "match": "\\b\\w+(?=\\s*\\()"
+        },
+        {
+          "name": "keyword.operator.colibri",
+          "match": "\\*\\*=?|//=?|[-+*/%]=?|[=!<>]=|[<>=]"
+        }
+      ]
+    }
+  }
 }

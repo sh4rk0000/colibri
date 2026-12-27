@@ -78,6 +78,48 @@ fn load(file: &str) -> (check::Checker, syntax::Files) {
         Err(e) => show_error(&files, &e),
     }
 }
+/// `coli check --json file.coli` is for editors: the mistakes and the functions that were not checked,
+/// on one line. With `--text other.coli`, the text of that file is read from the standard input,
+/// because the one on the disk is older than the one on the screen.
+fn check_for_editors(args: &[String]) -> ! {
+    let (file, changed) = match args {
+        [file] => (file, None),
+        [file, flag, changed] if flag == "--text" => (file, Some(changed)),
+        _ => stop("Error: write it like this: coli check --json game.coli --text game.coli"),
+    };
+    let mut files = syntax::Files::default();
+    if let Some(name) = changed {
+        let path = PathBuf::from(name);
+        match std::io::read_to_string(std::io::stdin()) {
+            Ok(text) => files.ready.push((path.canonicalize().unwrap_or(path), text)),
+            Err(e) => stop(&format!("Error: can't read the text of {name} ({e})")),
+        }
+    }
+    let (mistakes, unused) = match syntax::parse(&mut files, Path::new(file)).and_then(check::check) {
+        Ok(c) => (String::new(), c.unused()),
+        Err(e) => {
+            let name = files.names.get(e.file as usize).unwrap_or(file);
+            let hint = e.hint.as_ref().map_or("null".into(), |h| json(h));
+            let parts = format!("\"line\": {}, \"column\": {}, \"message\": {}, \"hint\": {hint}", e.line, e.col, json(&e.msg));
+            (format!("{{\"file\": {}, {parts}}}", json(name)), vec![])
+        }
+    };
+    let unused: Vec<String> = unused.iter().map(|f| json(f)).collect();
+    println!("{{\"mistakes\": [{mistakes}], \"unchecked\": [{}]}}", unused.join(", "));
+    exit(!mistakes.is_empty() as i32)
+}
+fn json(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c < ' ' => out += &format!("\\u{:04x}", c as u32),
+            c => out.push(c),
+        }
+    }
+    out + "\""
+}
+
 fn to_c(file: &str) -> String {
     let (c, files) = load(file);
     let more: String = included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name)).map(|m| m.c).collect();
@@ -262,6 +304,7 @@ fn start() {
         Some("version" | "--version" | "-v") => println!("colibri {VERSION}"),
         Some("run") => run(need_file(), &args[2..]),
         Some("build") => build(need_file(), &args[2..]),
+        Some("check") if args.get(1).is_some_and(|a| a == "--json") => check_for_editors(&args[2..]),
         Some("check") => {
             let unused = load(need_file()).0.unused();
             println!("No mistakes found.");

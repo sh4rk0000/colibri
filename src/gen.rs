@@ -216,7 +216,7 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> (Str
     let _ = writeln!(head, "static const char *const all_files[] = {{{}}};", names.join(", "));
     let threads = if g.loops > 0 { "#define THREADS 1\n" } else { "" };
     if web {
-        let tries = if g.loops > 0 || g.out.contains("Try y") { web::TRIES } else { "" };
+        let tries = if g.loops > 0 || g.tries { web::TRIES } else { "" };
         let code = web::finish(&(g.workers + &g.out));
         return (format!("{tries}{threads}{runtime}"), format!("{head}{}{}{code}{}", g.text_defs, g.desc_defs, web::START));
     }
@@ -390,8 +390,8 @@ impl Gen<'_> {
         self.can_wait = self.can_wait(i);
         self.function_lines(i, copy);
         let mut all = std::mem::replace(&mut self.out, before);
-        // it needs more of the stack of the browser when it has many variables
-        all = all.replace("DEEP", &(64 + self.tmp * 8 * 3usize.pow(self.copies(i))).to_string());
+        // it needs more of the stack of the browser when it has many variables (no text of the program has this letter)
+        all = all.replace('\u{1}', &(64 + self.tmp * 8 * 3usize.pow(self.copies(i))).to_string());
         if self.can_wait {
             let fields: String = self.frame.iter().map(|(c, n)| format!("{c}{n};\n")).collect();
             self.line(&format!("struct Frame{i} {{\nint at;\n{fields}}};"));
@@ -475,7 +475,7 @@ impl Gen<'_> {
             }
             Code::Func(f) => {
                 if copy == 0 && c.reach(i).contains(&i) {
-                    let room = if self.web { ", DEEP" } else { "" };
+                    let room = if self.web { ", \u{1}" } else { "" };
                     self.line(&format!("STACK_CHECK({}{room});", f.at.code()));
                     if self.web {
                         self.line("@poll");

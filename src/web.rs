@@ -100,6 +100,7 @@ pub fn cannot(c: &Checker) -> Option<Pos> {
     }
     at
 }
+
 struct Function<'a> {
     name: &'a str,
     lines: Vec<&'a str>,
@@ -109,16 +110,10 @@ struct Function<'a> {
     loops: Vec<(usize, usize)>,
 }
 
-fn is_word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
+/// The names in a line, and where they are.
 fn words(line: &str) -> impl Iterator<Item = (usize, &str)> {
-    let mut at = 0;
-    line.split(|c| !is_word(c)).filter_map(move |w| {
-        let from = at;
-        at += w.len() + 1;
-        (!w.is_empty()).then_some((from, w))
-    })
+    let words = line.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty());
+    words.map(move |w| (w.as_ptr() as usize - line.as_ptr() as usize, w))
 }
 /// The functions of the runtime that never make anything. The others are supposed to.
 fn is_quiet(f: &str) -> bool {

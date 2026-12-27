@@ -2,6 +2,7 @@
 func slow(x)
     wait(0)
     return x
+
 func add(a, b)
     return slow(a) + slow(b)
 print(slow(1) + add(slow(2), slow(3)) * slow(4), "{slow("a")}{slow("b")}" + slow("c"))
@@ -143,3 +144,14 @@ print(count, len([x for x in a if x == "new"]))
 
 # in a `parallel` too
 print(parallel [slow(i) * 2 for i in 1 to 4])
+
+# names with accents
+thing Élève
+    prénom = ""
+    été = [1]
+    func répéter(fois)
+        for é in 1 to fois
+            wait(0)
+            été.add(é)
+        return "{prénom}{été}"
+print(Élève("Zoé").répéter(2), "DEEP @frame fn1(")

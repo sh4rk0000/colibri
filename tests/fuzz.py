@@ -374,6 +374,7 @@ class Gen:
                 elif w == "vl.pop":
                     out.append((pad + f"for {n} in vl", pad + f"for {n} in vl:"))
                     both(f"    {n}.y = ({n}.x + 1.5) % 100.0")
+                    if r.random() < .3: both(f"    {n} = {n}.times(2)"); both(f"    {n}.x = 1.5")
                     if r.random() < .5: both(f"    {n}.x = {n}.plus({r.choice(self.vars['thing'])}.way).x")
                 else:
                     self.vars["vec"].append(n); a, b = self.still(self.vec, 1), self.bool(0); self.vars["vec"].remove(n)
@@ -451,7 +452,7 @@ def small(r):
     """Things with two numbers, and functions that give a new one, or one that somebody knows."""
     a, b = SMALL
     turn, last = r.choice(["self", "V(x, y)"]), r.choice(["v", "v.times(2)", "V(v.y, v.x)"])
-    mid = r.choice(["m = a.plus(b)\n    m.x += 1\n    return m", "return a.times(0.5).plus(b)", "m = a\n    m = m.plus(b)\n    a.x = 1.0\n    return m", "m = V(1, 1)\n    n = m\n    m = a.plus(m)\n    n.x = b.x\n    return m.plus(n)", "return a if a.x < b.x else b", "return b", "m = a.plus(b)\n    m = V(m.y, m.x)\n    a.y = m.x\n    return m"])
+    mid = r.choice(["m = a.plus(b)\n    m.x += 1\n    return m", "return a.times(0.5).plus(b)", "m = a\n    m = m.plus(b)\n    a.x = 1.0\n    return m", "m = V(1, 1)\n    n = m\n    m = a.plus(m)\n    n.x = b.x\n    return m.plus(n)", "return a if a.x < b.x else b", "a = a.plus(b)\n    a.x = 5.0\n    return a", "return b", "m = a.plus(b)\n    m = V(m.y, m.x)\n    a.y = m.x\n    return m"])
     keep = r.choice(["gw = v", "gw = v.times(1)", "gw = V(v.y, gw.x)", "gw.x = v.y"])
     for k, v in (("LAST", last), ("MID", mid), ("KEEP", keep)): a, b = a.replace(k, v), b.replace(k, v)
     return a.replace("TURN", turn), b.replace("TURN", turn.replace("(x, y)", "(self.x, self.y)"))

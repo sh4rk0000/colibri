@@ -681,10 +681,14 @@ static const char *body_add(Body *b, char *in, size_t *n, int *status) {
 // only sees whole requests, one after the other. The limits keep strangers from filling the memory.
 #define HEAD_MAX ((size_t)16384)
 #define VISITORS_MAX 1000
-enum { V_FREE, V_READING, V_ASKED, V_SENDING, V_LEAVING };
+enum { V_FREE, V_HELLO, V_READING, V_ASKED, V_SENDING, V_LEAVING };
 typedef struct {
     int state;
     Sock s;
+#ifdef HTTPS
+    void *tls;          // NULL: it came without https
+    uint8_t want_write, more; // more: something arrived that only `tls` knows
+#endif
     uint8_t keep, gone, fresh; // gone: it won't send more. fresh: something came, not looked at yet
     uint8_t head_only, late; // late: refused before the end of its request
     char *in; // its request
@@ -700,6 +704,14 @@ typedef struct {
 } Visitor;
 typedef struct {
     int net, count, turn, asked;
+#ifdef HTTPS
+    int http; // the other door, that sends everybody to https, or -1
+    void *keys;
+    char *crt, *key;  // the names of the files
+    Show now, next;   // what was in them, and what is there now and doesn't work
+    uint8_t told;
+    double checked;
+#endif
     uint8_t everybody;
     int64_t max; // the size of a request
     Visitor *list;
@@ -708,7 +720,44 @@ typedef struct {
 static Site *sites;
 static int site_count;
 
+// Both give how many bytes, 0 when the visitor sends nothing more, -1 for later, -2 when it is gone.
+static int64_t sock_take(void *v, char *p, size_t n) {
+    for (;;) {
+        int64_t k = recv(((Visitor *)v)->s, p, n > 1 << 20 ? 1 << 20 : n, 0);
+        if (k >= 0) return k;
+        if (!SOCK_INTERRUPTED) return SOCK_WOULD_WAIT ? -1 : -2;
+    }
+}
+static int64_t sock_put(void *v, char *p, size_t n) { // p: only read, like everywhere
+    for (;;) {
+        int64_t k = send(((Visitor *)v)->s, p, n > 1 << 20 ? 1 << 20 : n, SOCK_FLAGS);
+        if (k > 0) return k;
+        if (k == 0 || !SOCK_INTERRUPTED) return k < 0 && SOCK_WOULD_WAIT ? -1 : -2;
+    }
+}
+#ifdef HTTPS // these are in https.c
+int https_keys(void **to, const char *crt, size_t crt_n, const char *key, size_t key_n);
+void https_keys_free(void *keys);
+int https_ends(void *keys, int days);
+int https_ours(void *keys);
+int https_make(char *crt, char *key, size_t room);
+void *https_new(void *keys, void *who, int64_t (*put)(void *, char *, size_t), int64_t (*take)(void *, char *, size_t));
+void https_free(void *t);
+int https_hello(void *t);
+int64_t https_take(void *t, char *p, size_t n);
+int64_t https_put(void *t, const char *p, size_t n);
+void https_bye(void *t);
+static int64_t visitor_take(Visitor *v, char *p, size_t n) { return v->tls ? https_take(v->tls, p, n) : sock_take(v, p, n); }
+static int64_t visitor_put(Visitor *v, char *p, size_t n) { return v->tls ? https_put(v->tls, p, n) : sock_put(v, p, n); }
+#else
+#define visitor_take sock_take
+#define visitor_put sock_put
+#endif
+
 static void visitor_close(Visitor *v) {
+#ifdef HTTPS
+    https_free(v->tls);
+#endif
     sock_close(v->s);
     if (v->file >= 0) close(v->file);
     held -= v->cap;
@@ -732,6 +781,9 @@ static void visitor_sent(Visitor *v) { // ready for its next request
         return;
     }
     if (!v->keep) { // closing at once could destroy the end of our answer
+#ifdef HTTPS
+        if (v->tls) https_bye(v->tls);
+#endif
         shutdown(v->s, 1);
         visitor_is(v, V_LEAVING, v->late ? 15 : 2);
         return;
@@ -767,15 +819,13 @@ static void visitor_send(Visitor *v) { // as much as it takes without waiting
             sh(&v->out, b, (size_t)n);
         }
         while (v->at < v->out.len) {
-            size_t k = v->out.len - v->at;
-            int64_t n = send(v->s, v->out.p + v->at, k > 1 << 20 ? 1 << 20 : k, SOCK_FLAGS);
+            int64_t n = visitor_put(v, v->out.p + v->at, v->out.len - v->at);
             if (n > 0) {
                 v->at += (size_t)n;
                 v->until = 0; // it moves
                 continue;
             }
-            if (n < 0 && SOCK_INTERRUPTED) continue;
-            if (n < 0 && SOCK_WOULD_WAIT) goto later;
+            if (n == -1) goto later;
             visitor_close(v);
             return;
         }
@@ -930,6 +980,85 @@ static const char *visitor_head_in(Site *s, Visitor *v, int *status, int *expect
     }
     return NULL;
 }
+#ifdef HTTPS
+static int file_inside(Text *folder, Piece name, int *kind, int64_t *size, uint64_t *changed);
+// Who came without https goes to the same page with it. Only one thing is answered here: the proof that
+// programs like certbot put in the folder .well-known/acme-challenge, to get a certificate for this site.
+static void visitor_move(Site *s, Visitor *v) {
+    static const char place[] = "/.well-known/acme-challenge/";
+    size_t place_n = sizeof place - 1;
+    Piece path = visitor_piece(v, v->path), query = visitor_piece(v, v->query), all = visitor_piece(v, v->lines), k, x, host = {0};
+    v->keep = 0;
+    v->late = v->body || v->big;
+    if (path.n > place_n && !memcmp(path.p, place, place_n)) {
+        Piece name = {path.p + place_n, path.n - place_n};
+        int fine = 1, kind = 0;
+        for (size_t i = 0; i < name.n; i++) fine &= name.p[i] == '_' || name.p[i] == '-' || is_token((Piece){name.p + i, 1}) && !strchr("!#$%&'*+.^`|~", name.p[i]);
+        int64_t size;
+        uint64_t changed;
+        int fd = fine ? file_inside(t_new(place + 1, place_n - 2), name, &kind, &size, &changed) : -1;
+        if (fd >= 0) {
+            char b[4096];
+            int64_t n = read(fd, b, sizeof b);
+            close(fd);
+            if (n < 0) n = 0;
+            visitor_head(v, 200, "text/plain", 10, "", 0, n);
+            if (!v->head_only) sh(&v->out, b, (size_t)n);
+            visitor_send(v);
+            return;
+        }
+    }
+    while (web_line(&all, &k, &x) > 0)
+        if (piece_is(k, "host")) host = x;
+    size_t n = host.n;
+    while (n && host.p[n - 1] >= '0' && host.p[n - 1] <= '9') n--;
+    if (n && host.p[n - 1] == ':') host.n = n - 1;
+    int fine = host.n > 0;
+    for (size_t i = 0; i < host.n; i++) fine &= is_token((Piece){host.p + i, 1}) ? !strchr("!#$%&'*+^`|~", host.p[i]) : strchr("[]:", host.p[i]) != NULL;
+    if (!fine) {
+        visitor_refuse(v, 400, "This request needs a correct Host.");
+        return;
+    }
+    Show to = {0};
+    char b[16];
+    SH(&to, "Location: https://");
+    sh(&to, host.p, host.n);
+    if (nets[s->net].port != 443) sh(&to, b, (size_t)snprintf(b, sizeof b, ":%d", nets[s->net].port));
+    sh(&to, path.p, path.n);
+    if (query.n) SH(&to, "?");
+    sh(&to, query.p, query.n);
+    SH(&to, "\r\n");
+    // a browser remembers a 301 for a long time: only for real sites
+    visitor_head(v, s->everybody ? 301 : 302, "text/plain", 10, to.p, to.len, 0);
+    free(to.p);
+    visitor_send(v);
+}
+static void visitor_hello(Site *s, Visitor *v) { // never waits: it goes on when the visitor says more
+    if (!v->tls) {
+        char c;
+        int n = (int)recv(v->s, &c, 1, MSG_PEEK);
+        if (n < 0 && (SOCK_WOULD_WAIT || SOCK_INTERRUPTED)) return;
+        if (n == 1 && c >= 'A' && c <= 'Z') { // GET / HTTP/1.1: a browser without https
+            visitor_is(v, V_READING, 10);
+            return;
+        }
+        if (n != 1 || c != 22 || !(v->tls = https_new(s->keys, v, sock_put, sock_take))) {
+            visitor_close(v);
+            return;
+        }
+    }
+    int r = https_hello(v->tls);
+    v->want_write = r == 2;
+    if (r > 0) return;
+    if (!r) {
+        visitor_is(v, V_READING, 30);
+        v->more = 1;
+        return;
+    }
+    shutdown(v->s, 1); // closing at once could destroy the message that says why
+    visitor_is(v, V_LEAVING, 2);
+}
+#endif
 static int visitor_look(Site *s, Visitor *v) { // is there a whole request?
     v->fresh = 0;
     double now = now_seconds();
@@ -951,7 +1080,16 @@ static int visitor_look(Site *s, Visitor *v) { // is there a whole request?
                 visitor_refuse(v, status, why);
                 return 0;
             }
-            if (expects && (v->big ? v->len == v->head : v->len < v->head + v->body)) send(v->s, "HTTP/1.1 100 Continue\r\n\r\n", 25, SOCK_FLAGS);
+#ifdef HTTPS
+            if (s->keys && !v->tls) {
+                visitor_move(s, v);
+                return 0;
+            }
+#endif
+            if (expects && (v->big ? v->len == v->head : v->len < v->head + v->body) && visitor_put(v, "HTTP/1.1 100 Continue\r\n\r\n", 25) != 25) {
+                visitor_close(v);
+                return 0;
+            }
             v->until = now + 60;
         } else if (v->len >= HEAD_MAX) {
             visitor_refuse(v, 431, "The start of this request is too long.");
@@ -977,12 +1115,20 @@ static int visitor_look(Site *s, Visitor *v) { // is there a whole request?
     return 0;
 }
 static void visitor_read(Visitor *v) { // takes what has arrived
+#ifdef HTTPS
+    v->more = 0;
+#endif
     for (;;) {
         size_t max = !v->head ? HEAD_MAX : v->head + (v->big ? 65536 : v->body);
         if (v->len == v->cap) {
             size_t cap = v->cap ? v->cap * 2 : 4096;
             if (cap > max) cap = max;
-            if (cap <= v->cap) break; // enough for now
+            if (cap <= v->cap) { // enough for now
+#ifdef HTTPS
+                v->more = v->tls != NULL;
+#endif
+                break;
+            }
             if (cap > 65536 && held + cap - v->cap > HELD_MAX) {
                 visitor_refuse(v, 503, "This site is busy, please try again later.");
                 return;
@@ -993,16 +1139,18 @@ static void visitor_read(Visitor *v) { // takes what has arrived
             v->cap = cap;
         }
         size_t room = v->cap - v->len;
-        int64_t n = recv(v->s, v->in + v->len, room > 1 << 20 ? 1 << 20 : room, 0);
+        int64_t n = visitor_take(v, v->in + v->len, room);
         if (n > 0) {
             if (!v->len) v->until = now_seconds() + 10;
             v->len += (size_t)n;
             v->fresh = 1;
+#ifdef HTTPS
+            if (v->tls) continue; // it gives one small packet at a time
+#endif
             if ((size_t)n == room) continue;
             break;
         }
-        if (n < 0 && SOCK_INTERRUPTED) continue;
-        if (n < 0 && SOCK_WOULD_WAIT) break;
+        if (n == -1) break;
         if (n < 0) {
             visitor_close(v);
             return;
@@ -1031,6 +1179,9 @@ static int64_t site_open(int64_t port, uint8_t everybody, int64_t max_mb, int li
     sites = realloc(sites, (size_t)(site_count + 1) * sizeof *sites);
     if (!sites) out_of_memory();
     sites[site_count] = (Site){.net = net, .everybody = everybody, .max = max_mb << 20};
+#ifdef HTTPS
+    sites[site_count].http = -1;
+#endif
     return site_count++;
 }
 static Site *site_get(int64_t i, int line) {
@@ -1053,18 +1204,18 @@ static Visitor *site_room(Site *s) { // for one more; when it is full, the oldes
     int n = s->count ? s->count * 2 : 16;
     if (n > VISITORS_MAX) n = VISITORS_MAX;
     s->list = realloc(s->list, (size_t)n * sizeof *s->list);
-    s->polls = realloc(s->polls, (size_t)(n + 1) * sizeof *s->polls);
+    s->polls = realloc(s->polls, (size_t)(n + 2) * sizeof *s->polls);
     if (!s->list || !s->polls) out_of_memory();
     memset(s->list + s->count, 0, (size_t)(n - s->count) * sizeof *s->list);
     int at = s->count;
     s->count = n;
     return &s->list[at];
 }
-static void site_welcome(Site *s) {
+static void site_welcome(Site *s, int net) {
     for (int k = 0; k < 64; k++) {
         struct sockaddr_storage a;
         socklen_t z = sizeof a;
-        Sock c = accept(nets[s->net].s, (struct sockaddr *)&a, &z);
+        Sock c = accept(nets[net].s, (struct sockaddr *)&a, &z);
         if (c == NO_SOCK) {
             if (!SOCK_WOULD_WAIT && !SOCK_INTERRUPTED) wait_seconds(0.02); // the system has no room for more: let some leave
             return;
@@ -1076,39 +1227,185 @@ static void site_welcome(Site *s) {
         int port;
         net_address((struct sockaddr *)&a, z, v->host, &port);
         visitor_is(v, V_READING, 30);
+#ifdef HTTPS
+        if (s->keys && net == s->net) visitor_is(v, V_HELLO, 10);
+#endif
     }
 }
+#ifdef HTTPS
+static int show_same(Show *a, Show *b) { return a->len == b->len && (!a->len || !memcmp(a->p, b->p, a->len)); }
+static int keys_read(const char *name, Show *s) { // with a 0 at the end
+    FILE *f = file_open(t_new(name, strlen(name)), "rb");
+    if (!f) return 0;
+    char b[65536];
+    size_t n = fread(b, 1, sizeof b, f);
+    int fine = n < sizeof b && !ferror(f);
+    fclose(f);
+    sh(s, b, n);
+    sh(s, "", 1);
+    return fine;
+}
+// The certificate and its key, from the files; nothing more when they are the same as in `old`.
+// 0 when they are fine; the numbers are those of https_keys, and -1: the same.
+static int site_keys(Site *s, void **keys, Show *all, Show *old) {
+    if (!keys_read(s->crt, all)) return 1;
+    size_t n = all->len;
+    if (!keys_read(s->key, all)) return 2;
+    if (show_same(all, old)) return -1;
+    if (memchr(all->p, 0, n - 1)) return 1; // the texts for Mbed TLS end at the first 0
+    if (memchr(all->p + n, 0, all->len - n - 1)) return 2;
+    return https_keys(keys, all->p, n, all->p + n, all->len - n);
+}
+static void warn(const char *what, const char *name) {
+    char b[1024];
+    snprintf(b, sizeof b, what, name);
+    translate('.', b, sizeof b);
+    out_flush();
+    fprintf(stderr, "%s\n", b);
+}
+// A certificate lives for some weeks, then another one takes its place in the same files. The visitors
+// who are there keep the old one, the next ones get the new one.
+static void site_renew(Site *s) {
+    double now = now_seconds();
+    if (!s->keys || (now >= s->checked && now < s->checked + 5)) return;
+    s->checked = now;
+    Show all = {0};
+    void *keys = NULL;
+    int bad = site_keys(s, &keys, &all, &s->now);
+    if (bad < 0) {
+        free(all.p);
+        return;
+    }
+    if (!bad) {
+        https_keys_free(s->keys);
+        s->keys = keys;
+        free(s->now.p);
+        s->now = all;
+        s->told = 0;
+        return;
+    }
+    // perhaps somebody is writing them now: only a second time with the same text is a mistake
+    int same = show_same(&all, &s->next);
+    free(s->next.p);
+    s->next = all;
+    if (same && !s->told) warn("the new certificate in \"%s\" doesn't work, the site goes on with the old one", s->crt);
+    s->told = (uint8_t)same;
+}
+static char *path_copy(Text *t) {
+    char *p = calloc(1, (size_t)t->len + 1);
+    if (!p) out_of_memory();
+    memcpy(p, t->data, (size_t)t->len);
+    return p;
+}
+static void keys_write(Text *path, const char *text, int secret, int line) {
+#ifndef _WIN32
+    if (secret) { // only for its owner, from the first instant
+        PathChar *p = sys_path(path);
+        int f = open(p, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        free(p);
+        if (f >= 0) close(f);
+    }
+#endif
+    (void)secret;
+    write_file(path, t_new(text, strlen(text)), "wb", line);
+}
+// From here on, this site only speaks https. Without a certificate, it makes one for this computer.
+static void site_https(int64_t i, Text *crt, Text *key, int64_t redirect, int line) {
+    Site *s = site_get(i, line);
+    int make = !crt->len;
+    if (make) crt = t_new("localhost.crt", 13), key = t_new("localhost.key", 13);
+    if (!key->len) key = crt; // both can be in the same file
+    if (memchr(crt->data, 0, (size_t)crt->len) || memchr(key->data, 0, (size_t)key->len)) fail(line, "the name of this file is broken");
+    s->crt = path_copy(crt);
+    s->key = path_copy(key);
+    int bad = 0;
+    for (int again = make; ; again = 0) {
+        int there = path_kind(crt) == 1 && path_kind(key) == 1;
+        if (there || !make) {
+            read_file(crt, line); // says it if the file is not there
+            read_file(key, line);
+            s->now.len = 0;
+            bad = site_keys(s, &s->keys, &s->now, &s->next);
+        }
+        // ours is made again before it ends
+        if (!again || (there && (bad || !https_ours(s->keys) || !https_ends(s->keys, 7)))) break;
+        if (!there && (path_kind(crt) || path_kind(key))) fail(line, "\"localhost.crt\" and \"localhost.key\" go together: delete the one that is alone");
+        https_keys_free(s->keys);
+        s->keys = NULL;
+        char c[4096], k[4096];
+        if (!https_make(c, k, sizeof c)) fail(line, "can't make a certificate");
+        keys_write(key, k, 1, line);
+        keys_write(crt, c, 0, line);
+        memset(k, 0, sizeof k);
+    }
+    int cn = (int)(crt->len > 200 ? 200 : crt->len), kn = (int)(key->len > 200 ? 200 : key->len);
+    if (bad == 1) fail(line, "\"%.*s\" is not a certificate that can be used here (it must start with -----BEGIN CERTIFICATE-----)", cn, crt->data);
+    if (bad == 2) fail(line, "\"%.*s\" is not the key of a certificate (it must have a line -----BEGIN PRIVATE KEY-----)", kn, key->data);
+    if (bad == 3) fail(line, "the key \"%.*s\" has a password, and the site can't ask for it: save it without one", kn, key->data);
+    if (bad == 4) fail(line, "the key \"%.*s\" is not the one of the certificate \"%.*s\"", kn, key->data, cn, crt->data);
+    if (bad) fail(line, "can't start https on this computer");
+    if (https_ends(s->keys, 0)) warn("the certificate in \"%s\" is too old, browsers will refuse it", s->crt);
+    s->checked = now_seconds();
+    if (redirect) {
+        int door = (int)net_listen(s->everybody ? &t_empty : t_new("127.0.0.1", 9), redirect, line);
+        s->http = door;
+    }
+}
+#endif
 // Waits for some news from anybody, and does what doesn't need the program.
 static void site_wait(Site *s, double until) {
-    struct pollfd *p = s->polls, alone[1];
+    struct pollfd *p = s->polls, alone[2];
     if (!p) p = alone;
     int n = 1;
     p[0] = (struct pollfd){.fd = nets[s->net].s, .events = POLLIN};
+#ifdef HTTPS
+    if (s->http >= 0) p[n++] = (struct pollfd){.fd = nets[s->http].s, .events = POLLIN};
+#endif
+    int first = n;
     for (int i = 0; i < s->count; i++) {
         Visitor *v = &s->list[i];
         if (!v->state) continue;
         if (v->fresh) until = 0; // it already has another request for us
         if (until < 0 || v->until < until) until = v->until;
-        p[n++] = (struct pollfd){.fd = v->s, .events = v->state == V_SENDING ? POLLOUT : POLLIN};
+        p[n] = (struct pollfd){.fd = v->s, .events = v->state == V_SENDING ? POLLOUT : POLLIN};
+#ifdef HTTPS
+        if (v->state == V_READING && v->more) until = 0;
+        if (v->state == V_HELLO && v->want_write) p[n].events = POLLOUT;
+#endif
+        n++;
     }
     net_wait(p, n, until);
     double now = now_seconds();
-    for (int i = 0, k = 1; k < n; i++) {
+    for (int i = 0, k = first; k < n; i++) {
         Visitor *v = &s->list[i];
         if (!v->state) continue;
-        if (!p[k++].revents) {
+        int news = p[k++].revents != 0;
+#ifdef HTTPS
+        news |= v->state == V_READING && v->more;
+#endif
+        if (!news) {
             if (now <= v->until || v->fresh) continue;
             if (v->state == V_READING && v->len) visitor_refuse(v, 408, "This request takes too long.");
             else visitor_close(v);
         } else if (v->state == V_READING) visitor_read(v);
         else if (v->state == V_SENDING) visitor_send(v);
+#ifdef HTTPS
+        else if (v->state == V_HELLO) visitor_hello(s, v);
+#endif
         else {
             char b[65536];
             int64_t got = recv(v->s, b, sizeof b, 0);
             if (now > v->until || !got || (got < 0 && !SOCK_WOULD_WAIT && !SOCK_INTERRUPTED)) visitor_close(v);
         }
     }
-    if (p[0].revents) site_welcome(s);
+#ifdef HTTPS
+    if (p[0].revents || (first > 1 && p[1].revents)) site_renew(s);
+    int other = first > 1 && p[1].revents ? s->http : -1; // before the list moves
+#endif
+    if (p[0].revents) site_welcome(s, s->net);
+#ifdef HTTPS
+    if (other >= 0) site_welcome(s, other);
+#endif
 }
 static uint8_t site_next(int64_t i, double seconds, int line) { // 0: nothing came in time
     Site *s = site_get(i, line);
@@ -1140,6 +1437,10 @@ static Text *site_part(int64_t i, int64_t what, int line) {
     if (what == 0 && v->head_only) return t_new("GET", 3); // the same work, only the sending changes
     if (what == 1) return web_decoded(a, 0);
     if (what == 4) return v->big ? t_new(v->big->text.p, v->big->text.len) : t_new(v->in + v->head, v->body);
+#ifdef HTTPS
+    if (what == 6 && v->tls) return t_new("https", 5);
+#endif
+    if (what == 6) return t_new("http", 4);
     if (what == 5) return t_new(v->host, strlen(v->host));
     return t_new(a.p, a.n);
 }
@@ -1518,6 +1819,14 @@ static void site_end(Site *s) { // gives a few seconds to those who are still re
     for (int i = 0; i < s->count; i++)
         if (s->list[i].state) visitor_close(&s->list[i]);
     net_close(s->net, 0);
+#ifdef HTTPS
+    if (s->http >= 0) net_close(s->http, 0);
+    https_keys_free(s->keys);
+    free(s->crt);
+    free(s->key);
+    free(s->now.p);
+    free(s->next.p);
+#endif
     free(s->list);
     free(s->polls);
     *s = (Site){.net = -1};

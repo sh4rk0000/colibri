@@ -31,7 +31,11 @@ def without_comments(text):
     text = text.replace("\r\n", "\n")
     word = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//(?:\\\n|[^\n])*|/\*.*?\*/'
     text = re.sub(word, lambda m: " " if m[0][0] == "/" else m[0], text, flags=re.S)
-    return "".join(l.rstrip() + "\n" for l in text.split("\n") if l.strip())
+    out = []
+    for l in text.split("\n"):
+        if l.strip() or (out and out[-1].endswith("\\")): # after a \ an empty line is the end of a macro
+            out.append(l.rstrip())
+    return "\n".join(out) + "\n"
 
 
 def main():

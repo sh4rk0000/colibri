@@ -119,6 +119,9 @@ thing Page
         life = "; Max-Age={round(days * 86400)}" if days > 0 else ""
         if t == ""
             life = "; Max-Age=0"
+        waiting()
+        if _site_part(site, 6) == "https"
+            life += "; Secure"
         set_header("Set-Cookie", "{_web_encode(name)}={_web_encode(t)}; Path=/; HttpOnly; SameSite=Lax{life}")
 
     func answer(content, status = 200, type = "text/html; charset=utf-8")
@@ -191,7 +194,19 @@ thing Site
 # Only this computer can see the site, unless `everybody` is true. Nobody can send more than `max_mb` at once.
 func serve(port = 8000, everybody = false, max_mb = 10)
     s = _site_open(port, everybody, max_mb)
+    return started(s, "http")
+
+# The same with https: nobody on the way can read or change what goes through. The two files are the
+# ones that you got for the name of your site; they are read again when they change. Without them, the
+# site makes a certificate for tests: localhost.crt. `redirect = 80` also opens this port, and sends
+# from there to https.
+func serve_https(port = 8443, certificate = "", key = "", everybody = false, redirect = 0, max_mb = 10)
+    s = _site_open(port, everybody, max_mb)
+    _site_https(s, certificate, key, redirect)
+    return started(s, "https")
+
+func started(s, kind)
     p = _site_port(s)
-    site = Site(id = s, port = p, address = "http://localhost:{p}")
+    site = Site(id = s, port = p, address = "{kind}://localhost:{p}")
     site.folders.clear()
     return site

@@ -137,6 +137,7 @@
         : "m" (t), "m" (s), "m" (d), "m" (c), "m" (b)   \
         : "eax", "ebx", "ecx", "edx", "esi", "edi"      \
     ); }                                                \
+
 #endif
 #endif
 #if defined(__amd64__) || defined (__x86_64__)
@@ -540,6 +541,7 @@
             "lsl    r4, r3, #16                 \n\t"   \
             "lsr    r4, r4, #16                 \n\t"   \
             "mov    r8, r4                      \n\t"   \
+
 #define MULADDC_X1_CORE                                 \
             MULADDC_PRESERVE_SCRATCH                    \
             "ldmia  r0!, {r6}                   \n\t"   \

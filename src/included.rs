@@ -31,7 +31,7 @@ pub const ALL: &[Included] = &[
         c: include_str!("../included/web.c"),
         hidden: &[
             "ask_for", "File.site", "File.id", "Page.site", "Page.head", "Page.more", "Page.answered", "Page.waiting", "Folder", "Site.id",
-            "Site.folders", "Site.last", "Site.sent",
+            "Site.folders", "Site.last", "Site.sent", "started",
         ],
     },
     Included {
@@ -105,6 +105,7 @@ const NATIVES: &[Native] = &[
     n("_web_header", "tt", 't'),
     n("_web_place", "t", 't'),
     n("_site_open", "ibi", 'i'),
+    n("_site_https", "itti", ' '),
     n("_site_uploads", "i", 'T'),
     n("_site_file_text", "ii", 't'),
     n("_site_save", "iitb", 't'),

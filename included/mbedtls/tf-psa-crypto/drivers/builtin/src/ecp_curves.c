@@ -3780,6 +3780,7 @@ static inline int8_t extract_carry(int64_t cur)
     last_c = c;                                         \
     STORE32; i = 0; LOAD32;                             \
     c = 0;                                              \
+
 #define LAST                                            \
     c = extract_carry(cur);                             \
     STORE32; i++;                                       \

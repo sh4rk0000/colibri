@@ -626,3 +626,217 @@ fn files_from_visitors() {
     assert_eq!(std::fs::read_dir(dir.join("temp")).unwrap().count(), 0, "temporary files stay");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// ---------------------------------------------------------------- https
+
+/// A site with https, that answers what it was asked.
+fn https_site(name: &str, how: &str) -> String {
+    format!(
+        r#"
+import web
+site = web.serve_https({how})
+print(site.port)
+print(site.address)
+repeat
+    page = site.next()
+    if page.path == "/quit"
+        break
+    elif page.path == "/big"
+        page.text("0123456789" * 500000)
+    elif page.path == "/send"
+        f = page.file("f")
+        page.text("{{f.size}} {{len(f.read())}} {name}")
+    elif page.path != "/lost"
+        page.set_cookie("a", "b")
+        page.text("{name} {{page.method}} {{page.path}} {{page.get("a")}} {{len(page.body)}}")
+"#
+    )
+}
+/// What curl says: its exit code, and what it got.
+fn curl(args: &[&str]) -> (i32, String) {
+    let o = Command::new("curl").args(["-q", "-s", "--noproxy", "*", "--max-time", "30"]).args(args).output().unwrap();
+    (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+#[test]
+fn https() {
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); // a port that is free
+    let http = door.local_addr().unwrap().port();
+    drop(door);
+    let (mut p, port, mut out, dir) = start("https", &https_site("one", &format!("0, redirect = {http}")));
+    let mut address = String::new();
+    out.read_line(&mut address).unwrap();
+    let address = address.trim();
+    assert_eq!(address, format!("https://localhost:{port}"));
+    let crt = dir.join("localhost.crt");
+    let crt = crt.to_str().unwrap();
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&dir.join("localhost.key").metadata().unwrap().permissions()) & 0o777, 0o600);
+
+    // the curl of Windows looks at certificates in its own way
+    if cfg!(unix) {
+        let (code, said) = curl(&["-i", "--cacert", crt, &format!("{address}/x?a=1")]);
+        assert!(code == 0 && said.contains("; Secure") && said.ends_with("one GET /x 1 0"), "{code} {said}");
+        assert_eq!(curl(&["--cacert", crt, &format!("https://127.0.0.1:{port}/")]).0, 0);
+        assert_eq!(curl(&[address]).0, 60, "nobody knows this certificate");
+        assert_ne!(curl(&["--cacert", crt, "--resolve", &format!("other.example:{port}:127.0.0.1"), &format!("https://other.example:{port}/")]).0, 0, "it is for another name");
+    }
+    for old in ["1.0", "1.1"] {
+        assert_eq!(curl(&["-k", "--tlsv1.0", "--tls-max", old, address]).0, 35, "TLS {old}");
+    }
+    assert_eq!(curl(&["-k", "--tlsv1.2", "--tls-max", "1.2", address]).1, "one GET /  0");
+    assert_eq!(curl(&["-k", &format!("{address}/big")]).1, "0123456789".repeat(500_000));
+    // several on one connection, and big things in the other direction
+    let all = curl(&["-k", &format!("{address}/a"), &format!("{address}/b"), &format!("{address}/lost"), &format!("{address}/c")]).1;
+    assert!(all.contains("one GET /a  0one GET /b  0") && all.contains("404") && all.ends_with("one GET /c  0"), "{all}");
+    std::fs::write(dir.join("data"), vec![b'x'; 9_000_000]).unwrap();
+    let data = dir.join("data").to_str().unwrap().to_string();
+    assert_eq!(curl(&["-k", "--data-binary", &format!("@{data}"), address]).1, "one POST /  9000000");
+    for chunked in ["X-Nothing: 1", "Transfer-Encoding: chunked"] {
+        assert_eq!(curl(&["-k", "-H", chunked, "-F", &format!("f=@{data}"), &format!("{address}/send")]).1, "9000000 9000000 one");
+    }
+
+    // without https: go to the same page with it, at both doors
+    for door in [http, port] {
+        let (first, head, _) = get(door, "/a%20b?c=%0a");
+        assert!(first.contains(" 302 ") && head.contains(&format!("\r\nLocation: https://localhost:{port}/a%20b?c=%0a\r\n")), "{first} {head}");
+        for (host, want) in [("localhost:1", "302"), ("evil.example", "403"), ("localhost/x", "403")] {
+            assert!(raw(door, format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).0.contains(want), "{host}");
+        }
+        let (first, _, body) = raw(door, b"POST /send HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nabcde");
+        assert!(first.contains(" 302 ") && body.is_empty());
+    }
+    // except for the proof that certbot leaves here
+    let proof = dir.join(".well-known/acme-challenge");
+    std::fs::create_dir_all(&proof).unwrap();
+    std::fs::write(proof.join("a-B_9"), "a-B_9.xyz").unwrap();
+    std::fs::write(proof.join("a.txt"), "no").unwrap();
+    assert_eq!(get(http, "/.well-known/acme-challenge/a-B_9").2, "a-B_9.xyz");
+    for path in ["a.txt", "", "../../localhost.key", "%61-B_9", "nothing", ".."] {
+        let (first, _, body) = get(http, &format!("/.well-known/acme-challenge/{path}"));
+        assert!(!first.contains(" 200 ") && !body.contains("KEY"), "{path}: {first}");
+    }
+
+    // the first message of a real visitor, then the same with mistakes
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = format!("https://localhost:{}/", door.local_addr().unwrap().port());
+    let visitor = std::thread::spawn(move || curl(&["-4", "-k", &to]));
+    let mut hello = vec![0; 5];
+    let mut c = door.accept().unwrap().0;
+    c.read_exact(&mut hello).unwrap();
+    hello.resize(5 + (hello[3] as usize) * 256 + hello[4] as usize, 0);
+    c.read_exact(&mut hello[5..]).unwrap();
+    drop(c);
+    visitor.join().unwrap();
+    let mut x = 88172645463325252u64;
+    let mut next = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 8) as usize
+    };
+    // those say only a part of it; they stay there until the end
+    let quiet: Vec<_> = (0..60).map(|i| {
+        let mut c = call(port);
+        c.write_all(&hello[..[0, 1, 3, 5, 40, hello.len() - 1][i % 6]]).unwrap();
+        c
+    }).collect();
+    for i in 0..600 {
+        let mut bytes = hello.clone();
+        match i % 4 {
+            0 => bytes = (0..next() % 3000).map(|_| next() as u8).collect(),
+            1 => bytes[5..].iter_mut().for_each(|b| *b = next() as u8),
+            _ => (0..1 + next() % 4).for_each(|_| {
+                let at = next() % bytes.len();
+                bytes[at] = next() as u8;
+            }),
+        }
+        let mut c = call(port);
+        let _ = c.write_all(&bytes);
+        if i % 3 == 0 {
+            let _ = c.write_all(&bytes); // nonsense after a good start
+        }
+        let _ = c.shutdown(std::net::Shutdown::Write);
+        let _ = c.read_to_end(&mut vec![]);
+    }
+    // 50 at a time, while the slow ones are still there
+    let start_time = std::time::Instant::now();
+    std::thread::scope(|s| {
+        for i in 0..50 {
+            s.spawn(move || {
+                let urls: Vec<String> = (0..10).map(|k| format!("{address}/{i}-{k}")).collect();
+                let mut args = vec!["-k"];
+                args.extend(urls.iter().map(|u| u.as_str()));
+                let want: String = (0..10).map(|k| format!("one GET /{i}-{k}  0")).collect();
+                assert_eq!(curl(&args).1, want);
+            });
+        }
+    });
+    assert!(start_time.elapsed().as_secs() < 9, "the slow ones blocked the others: {:?}", start_time.elapsed());
+    drop(quiet);
+    curl(&["-k", &format!("{address}/quit")]);
+    assert!(p.wait().unwrap().success());
+
+    // another start keeps the same certificate; then its files, for a second site
+    let one = std::fs::read(crt).unwrap();
+    let (mut p, port, _out, dir2) = start("https2", &https_site("two", "0"));
+    curl(&["-k", &format!("https://localhost:{port}/quit")]);
+    p.wait().unwrap();
+    assert_ne!(one, std::fs::read(dir2.join("localhost.crt")).unwrap(), "each computer has its own");
+    let pair = |dir: &std::path::Path, to: &str| {
+        for end in ["key", "crt"] {
+            std::fs::copy(dir.join(format!("localhost.{end}")), dir2.join(format!("{to}.{end}"))).unwrap();
+        }
+    };
+    pair(&dir, "site");
+    let program = https_site("three", "0, certificate = \"site.crt\", key = \"site.key\"");
+    std::fs::write(dir2.join("three.coli"), program).unwrap();
+    let mut p = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg("three.coli").current_dir(&dir2).env("COLIBRI_LANG", "en").stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let mut port = String::new();
+    BufReader::new(p.stdout.take().unwrap()).read_line(&mut port).unwrap();
+    let address = format!("https://localhost:{}/", port.trim());
+    let uses = |dir: &std::path::Path| cfg!(windows) || curl(&["--cacert", dir.join("localhost.crt").to_str().unwrap(), &address]).0 == 0;
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(5200));
+    assert!(uses(&dir));
+    // a new certificate that is broken changes nothing, and it says so once; a good one is used at once
+    std::fs::write(dir2.join("site.crt"), "-----BEGIN CERT").unwrap();
+    for _ in 0..3 {
+        wait();
+        assert!(uses(&dir));
+    }
+    pair(&dir2, "site");
+    wait();
+    curl(&["-k", &address]);
+    assert!(uses(&dir2) && (cfg!(windows) || !uses(&dir)));
+    curl(&["-k", &format!("{address}quit")]);
+    let mut said = String::new();
+    p.stderr.take().unwrap().read_to_string(&mut said).unwrap();
+    assert_eq!(said.replace('\r', ""), "the new certificate in \"site.crt\" doesn't work, the site goes on with the old one\n");
+    assert!(p.wait().unwrap().success());
+
+    // mistakes of the program
+    pair(&dir, "site");
+    pair(&dir2, "other");
+    std::fs::write(dir2.join("text"), "hello").unwrap();
+    std::fs::write(dir2.join("secret"), "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMII=\n-----END ENCRYPTED PRIVATE KEY-----\n").unwrap();
+    let program = r#"
+import web
+for pair in [["no", "no"], ["text", "site.key"], ["site.key", "site.crt"], ["site.crt", "text"], ["site.crt", ""], ["site.crt", "secret"], ["site.crt", "other.key"]]
+    try
+        web.serve_https(0, pair[0], pair[1])
+    catch e
+        print(e)
+write_file("both", read_file("site.key") + read_file("site.crt"))
+web.serve_https(0, "both").close()
+delete_file("localhost.key")
+web.serve_https(0)
+"#;
+    std::fs::write(dir2.join("bad.coli"), program).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg("bad.coli").current_dir(&dir2).env("COLIBRI_LANG", "en").output().unwrap();
+    let text = "is not a certificate that can be used here (it must start with -----BEGIN CERTIFICATE-----)";
+    let key = "is not the key of a certificate (it must have a line -----BEGIN PRIVATE KEY-----)";
+    let want = format!("can't read the file \"no\" (No such file or directory)\n\"text\" {text}\n\"site.key\" {text}\n\"text\" {key}\n\"site.crt\" {key}\nthe key \"secret\" has a password, and the site can't ask for it: save it without one\nthe key \"other.key\" is not the one of the certificate \"site.crt\"\nError on line 11: \"localhost.crt\" and \"localhost.key\" go together: delete the one that is alone\n");
+    assert_eq!((String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap()).replace('\r', ""), want);
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(dir2).unwrap();
+}

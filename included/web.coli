@@ -202,7 +202,11 @@ func serve(port = 8000, everybody = false, max_mb = 10)
 # from there to https.
 func serve_https(port = 8443, certificate = "", key = "", everybody = false, redirect = 0, max_mb = 10)
     s = _site_open(port, everybody, max_mb)
-    _site_https(s, certificate, key, redirect)
+    try
+        _site_https(s, certificate, key, redirect)
+    catch error
+        _site_close(s)
+        fail(error)
     return started(s, "https")
 
 func started(s, kind)

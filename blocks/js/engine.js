@@ -113,7 +113,7 @@ function computer() {
       } catch { if (!stopped) return on.lost(); }
       if (!stopped) on.end(code);
     })();
-    return { type: t => call("type", t + "\n"), stop() { stopped = true; call("stop", ""); } };
+    return { type: t => call("type", t + "\n"), stop() { stopped = true; return call("stop", ""); } };
   }
 }
 

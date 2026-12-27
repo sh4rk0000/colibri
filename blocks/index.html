@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>Blockibri</title>
 <meta name="description" data-t="content:motto" content="Blockibri: move blocks and make real programs with Colibri.">
-<meta name="theme-color" content="#f4f8f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0a1412" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#242424">
 <link rel="icon" href="../icon.svg">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="js/main.js"></script>
@@ -56,54 +56,68 @@
 <symbol id="i-sounds" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></symbol>
 <symbol id="i-time" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.500 8.500v.01M15.500 8.500v.01M12 12v.01M8.500 15.500v.01M15.500 15.500v.01"/></symbol>
 <symbol id="i-files" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-wrong" viewBox="0 0 24 24"><path d="M12 3.500 22 20.500H2zM12 10v5M12 17.800v.01"/></symbol>
 </defs></svg>
 <header id="top">
-  <a class="brand" href="https://github.com/sh4rk0000/colibri" target="_blank" rel="noopener"><img src="../icon.svg" alt="" width="40" height="40"><h1>Blockibri</h1></a>
-  <button id="name" type="button" aria-haspopup="menu"><span id="title"></span><i id="dirty" hidden></i><svg class="icon"><use href="#i-chevron"/></svg></button>
-  <button id="examples" class="light" type="button"><svg class="icon"><use href="#i-gallery"/></svg><span data-t="text:examples"></span></button>
-  <span class="space"></span>
-  <button id="undo" class="round" type="button" data-t="title:undo aria-label:undo" disabled><svg class="icon"><use href="#i-undo"/></svg></button>
-  <button id="redo" class="round" type="button" data-t="title:redo aria-label:redo" disabled><svg class="icon"><use href="#i-redo"/></svg></button>
-  <select id="language" data-t="aria-label:language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
-  <button id="more" class="round" type="button" data-t="title:menu aria-label:menu"><svg class="icon"><use href="#i-dots"/></svg></button>
-  <button id="slow" class="round" type="button" data-t="title:steps aria-label:steps"><svg class="icon"><use href="#i-steps"/></svg></button>
-  <button id="run" class="run" type="button" data-t="title:runKeys"></button>
+  <div>
+    <a class="brand" href="https://github.com/sh4rk0000/colibri" target="_blank" rel="noopener"><img src="../icon.svg" alt="" width="30" height="30"><h1>Blockibri</h1></a>
+    <button id="name" type="button" aria-haspopup="menu"><span id="title"></span><i id="dirty" hidden></i><svg class="icon"><use href="#i-chevron"/></svg></button>
+    <button id="examples" type="button" data-t="title:examples"><svg class="icon"><use href="#i-gallery"/></svg><span data-t="text:examples"></span></button>
+  </div>
+  <div class="play">
+    <button id="run" type="button" data-t="title:runKeys"><svg class="icon"><use href="#i-run"/></svg><span data-t="text:run"></span></button>
+    <button id="halt" type="button" data-t="title:stop" disabled><svg class="icon"><use href="#i-stop"/></svg><span data-t="text:stop"></span></button>
+    <button id="slow" type="button" aria-pressed="false" data-t="title:steps"><svg class="icon"><use href="#i-steps"/></svg><span data-t="text:slow"></span></button>
+  </div>
+  <div>
+    <button id="undo" class="round" type="button" data-t="title:undo aria-label:undo" disabled><svg class="icon"><use href="#i-undo"/></svg></button>
+    <button id="redo" class="round" type="button" data-t="title:redo aria-label:redo" disabled><svg class="icon"><use href="#i-redo"/></svg></button>
+    <select id="language" data-t="aria-label:language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
+    <button id="more" class="round" type="button" data-t="title:menu aria-label:menu"><svg class="icon"><use href="#i-dots"/></svg></button>
+  </div>
 </header>
 <main>
   <aside id="palette" data-t="aria-label:blocks">
     <label class="find"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" autocomplete="off" spellcheck="false" data-t="placeholder:search aria-label:search"></label>
-    <div id="families" role="tablist"></div>
-    <div id="shelf" role="group"></div>
+    <div id="tree"><div id="families" role="group" data-t="aria-label:families"></div><div id="shelf" role="group"></div></div>
     <div class="bin" aria-hidden="true"><svg class="icon"><use href="#i-bin"/></svg><span data-t="text:bin"></span></div>
   </aside>
+  <div id="grip-palette" class="grip" data-t="title:sizeBlocks aria-label:sizeBlocks"></div>
   <section id="work" data-t="aria-label:program">
     <div id="canvas" tabindex="0" role="tree" data-t="aria-label:program">
-      <div id="sheet"><div class="cap"><img src="../icon.svg" alt="" width="30" height="30"><span data-t="text:start"></span></div>
+      <div id="sheet"><div class="cap"><svg class="icon"><use href="#i-run"/></svg><span data-t="text:start"></span></div>
       <div id="program" class="list" data-of="0"></div>
       <p class="nothing"><b data-t="text:empty"></b><span data-t="text:emptyTap"></span></p></div>
     </div>
-    <div class="zoom"><button id="smaller" class="round" type="button" data-t="title:smaller aria-label:smaller"><svg class="icon"><use href="#i-minus"/></svg></button><button id="bigger" class="round" type="button" data-t="title:bigger aria-label:bigger"><svg class="icon"><use href="#i-plus"/></svg></button></div>
   </section>
+  <div id="grip-side" class="grip" data-t="title:sizeSide aria-label:sizeSide"></div>
   <div id="side">
-    <section id="text" data-t="aria-label:text">
-      <div class="head"><h2 data-t="text:text"></h2></div>
-      <div id="edit"><div class="paper-in"><pre id="numbers" aria-hidden="true"></pre><div class="page"><i id="mark" hidden></i><i id="badline" hidden></i><pre id="look" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" data-t="aria-label:textHelp title:textHelp"></textarea></div></div></div>
-      <div id="wrong" role="alert" hidden></div>
-    </section>
     <section id="result" data-t="aria-label:result">
       <div class="head"><h2 data-t="text:result"></h2><span id="state" role="status"></span><button id="enlarge" class="round" type="button" data-t="title:bigger aria-label:bigger" hidden><svg class="icon"><use href="#i-big"/></svg></button></div>
       <div id="stage" hidden><canvas id="screen" tabindex="0"></canvas></div>
       <div id="steps" hidden></div>
-      <pre id="out" tabindex="0" data-t="aria-label:result"></pre>
-      <form id="ask" hidden><input id="answer" autocomplete="off" data-t="placeholder:answer aria-label:answer"><button class="main" data-t="text:send"></button></form>
+      <div id="log">
+        <pre id="out" tabindex="0" data-t="aria-label:result"></pre>
+        <form id="ask" hidden><input id="answer" autocomplete="off" data-t="placeholder:answer aria-label:answer"><button class="main" data-t="text:send"></button></form>
+      </div>
+    </section>
+    <div id="grip-result" class="grip" data-t="title:sizeResult aria-label:sizeResult"></div>
+    <section id="dock">
+      <div class="tabs" role="tablist"><button id="tab-text" type="button" role="tab" aria-controls="text" data-t="text:text"></button><button id="tab-messages" type="button" role="tab" aria-controls="messages"><span data-t="text:messages"></span><i hidden role="img" data-t="aria-label:news"></i></button></div>
+      <div id="text" role="tabpanel" aria-labelledby="tab-text">
+        <div id="edit"><div class="paper-in"><pre id="numbers" aria-hidden="true"></pre><div class="page"><i id="mark" hidden></i><i id="badline" hidden></i><pre id="look" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" data-t="aria-label:textHelp title:textHelp"></textarea></div></div></div>
+        <div id="wrong" role="alert" hidden></div>
+      </div>
+      <div id="messages" role="tabpanel" aria-labelledby="tab-messages" hidden><p class="soft" data-t="text:noMessages"></p></div>
     </section>
   </div>
 </main>
+<footer id="foot"><span id="kept"></span><span class="space"></span><div class="zoom" role="group" data-t="aria-label:zoom"><button id="smaller" class="round" type="button" data-t="title:smaller aria-label:smaller"><svg class="icon"><use href="#i-minus"/></svg></button><button id="percent" type="button"></button><button id="bigger" class="round" type="button" data-t="title:bigger aria-label:bigger"><svg class="icon"><use href="#i-plus"/></svg></button></div></footer>
 <nav id="bar">
   <button id="open" type="button"><svg class="icon"><use href="#i-blocks"/></svg><span data-t="text:blocks"></span></button>
   <button id="showtext" type="button"><svg class="icon"><use href="#i-text"/></svg><span data-t="text:text"></span></button>
   <button id="showresult" type="button"><svg class="icon"><use href="#i-show"/></svg><span data-t="text:result"></span></button>
-  <button id="go" class="run" type="button"></button>
+  <button id="go" type="button"></button>
 </nav>
 <div id="tools" role="toolbar" hidden></div>
 <dialog id="gallery"></dialog>

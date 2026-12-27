@@ -3,25 +3,22 @@
 
 import { onComputer } from "./engine.js";
 import { $, askName, el, icon, keep, kept, keyName, menu, t, toast } from "./ui.js";
+import { paint } from "./text.js";
 import * as tour from "./tour.js";
 
 export const STARTS = ["hello", "guess", "flower", "fruits", "race", "quiz", "calculator", "music"];
-/** The small pictures of the ready projects: shapes in a square of 48. */
-const ART = {
-  hello: ["#00805f", '<path d="M8 12h32v20H22l-8 7v-7H8z" fill="#fff"/><path d="M15 19h18M15 25h11" stroke="#00805f" stroke-width="3"/>'],
-  guess: ["#7a4be0", '<rect x="9" y="9" width="30" height="30" rx="7" fill="#fff"/><path d="M19 19a5 5 0 1 1 7 5c-2 1-2 2-2 4" stroke="#7a4be0" stroke-width="3.5" fill="none"/><circle cx="24" cy="33" r="2.2" fill="#7a4be0"/>'],
-  flower: ["#1f3f5b", '<g fill="#ff6bb5"><circle cx="24" cy="13" r="7"/><circle cx="34" cy="20" r="7"/><circle cx="30" cy="32" r="7"/><circle cx="18" cy="32" r="7"/><circle cx="14" cy="20" r="7"/></g><circle cx="24" cy="24" r="6" fill="#ffd93d"/>'],
-  fruits: ["#2b7a1f", '<circle cx="15" cy="14" r="5" fill="#ff4d4d"/><circle cx="32" cy="21" r="5" fill="#ff9f43"/><path d="M10 33h28l-4 8H14z" fill="#fff"/>'],
-  race: ["#4a5560", '<path d="M24 4v8M24 20v8M24 36v8" stroke="#fff" stroke-width="2.5"/><rect x="29" y="24" width="10" height="16" rx="3" fill="#ff4d4d"/><rect x="9" y="7" width="10" height="16" rx="3" fill="#22d3ee"/>'],
-  quiz: ["#c2255c", '<rect x="8" y="10" width="32" height="7" rx="3.5" fill="#fff"/><rect x="8" y="21" width="32" height="7" rx="3.5" fill="#ffd93d"/><rect x="8" y="32" width="32" height="7" rx="3.5" fill="#fff"/>'],
-  calculator: ["#4353c9", '<rect x="10" y="7" width="28" height="9" rx="3" fill="#fff"/><g fill="#fff"><circle cx="14" cy="23" r="3.4"/><circle cx="24" cy="23" r="3.4"/><circle cx="14" cy="34" r="3.4"/><circle cx="24" cy="34" r="3.4"/></g><rect x="30.600" y="19.600" width="6.800" height="17.800" rx="3.400" fill="#ffd93d"/>'],
-  music: ["#a82f86", '<path d="M18 34V13l18-4v21" stroke="#fff" stroke-width="3" fill="none"/><ellipse cx="14" cy="34" rx="5.500" ry="4.200" fill="#fff"/><ellipse cx="32" cy="30" rx="5.500" ry="4.200" fill="#fff"/>'],
+/** What each one shows, from assets/ideas.py: [width, height, drawing], or what it says, with the answers
+ *  between \x01 and \x02. */
+const PICTURES = {
+  hello: { en: "What is your name? \x01Zoe\x02\nHello Zoe!\nWhat is your favorite animal? \x01cat\x02\nI like the cat too.\ncat cat cat\ncat cat cat\ncat cat cat", fr: "Comment tu t'appelles ? \x01Zoé\x02\nBonjour Zoé !\nQuel est ton animal préféré ? \x01chat\x02\nAh, chat ! J'aime bien aussi.\nchat chat chat\nchat chat chat\nchat chat chat" },
+  guess: { en: "I am thinking of a number from 1 to 20.\nYour number? \x0110\x02\nHigher!\nYour number? \x0115\x02\nLower!\nYour number? \x0112\x02\nYes! You found it in 3 tries.", fr: "Je pense à un nombre de 1 à 20.\nTon nombre ? \x0110\x02\nC'est plus !\nTon nombre ? \x0115\x02\nC'est moins !\nTon nombre ? \x0112\x02\nOui ! Tu as trouvé en 3 essais." },
+  flower: { en: [600, 600, '<path d="M0 0h600v600H0z" fill="#1f3f5b"/><path d="M300 300L300 600" stroke-width="14" stroke-linecap="round" stroke="#2ecc71"/><circle cx="361.7" cy="338.7" r="50" fill="#ff6bb5"/><circle cx="288" cy="359.3" r="50" fill="#ff6bb5"/><circle cx="221.3" cy="321.7" r="50" fill="#ff6bb5"/><circle cx="200.7" cy="248" r="50" fill="#ff6bb5"/><circle cx="238.3" cy="181.3" r="50" fill="#ff6bb5"/><circle cx="312" cy="160.7" r="50" fill="#ff6bb5"/><circle cx="378.7" cy="198.3" r="50" fill="#ff6bb5"/><circle cx="399.3" cy="272" r="50" fill="#ff6bb5"/><circle cx="300" cy="260" r="62" fill="#ffd93d"/>'] },
+  fruits: { en: [800, 600, '<path d="M0 0h800v600H0z" fill="#12324a"/><rect x="0" y="580" width="800" height="20" fill="#2ecc71"/><circle cx="191" cy="174.8" r="22" fill="#ff4d4d"/><rect x="350" y="530" width="120" height="45" rx="12" fill="#ff9f43"/><text x="21.8" y="44.6" font-size="30" textLength="120" fill="#fff">Score: 3</text><text x="661.8" y="44.6" font-size="30" textLength="105.9" fill="#fff">Lives: 2</text>'], fr: [800, 600, '<path d="M0 0h800v600H0z" fill="#12324a"/><rect x="0" y="580" width="800" height="20" fill="#2ecc71"/><circle cx="191" cy="174.8" r="22" fill="#ff4d4d"/><rect x="350" y="530" width="120" height="45" rx="12" fill="#ff9f43"/><text x="21.8" y="44.6" font-size="30" textLength="132.4" fill="#fff">Score : 3</text><text x="661.8" y="44.6" font-size="30" textLength="104.1" fill="#fff">Vies : 2</text>'] },
+  race: { en: [600, 700, '<path d="M0 0h600v700H0z" fill="#2f8f4e"/><rect x="50" y="0" width="500" height="700" fill="#4a5560"/><rect x="295" y="-32" width="10" height="50" fill="#fff"/><rect x="295" y="68" width="10" height="50" fill="#fff"/><rect x="295" y="168" width="10" height="50" fill="#fff"/><rect x="295" y="268" width="10" height="50" fill="#fff"/><rect x="295" y="368" width="10" height="50" fill="#fff"/><rect x="295" y="468" width="10" height="50" fill="#fff"/><rect x="295" y="568" width="10" height="50" fill="#fff"/><rect x="295" y="668" width="10" height="50" fill="#fff"/><rect x="295" y="768" width="10" height="50" fill="#fff"/><rect x="100" y="476" width="60" height="100" rx="14" fill="#22d3ee"/><rect x="270" y="226" width="60" height="100" rx="14" fill="#22d3ee"/><rect x="440" y="-24" width="60" height="100" rx="14" fill="#22d3ee"/><rect x="270" y="560" width="60" height="100" rx="14" fill="#ff4d4d"/><text x="21.8" y="44.6" font-size="30" textLength="120" fill="#fff">Score: 0</text>'], fr: [600, 700, '<path d="M0 0h600v700H0z" fill="#2f8f4e"/><rect x="50" y="0" width="500" height="700" fill="#4a5560"/><rect x="295" y="-32" width="10" height="50" fill="#fff"/><rect x="295" y="68" width="10" height="50" fill="#fff"/><rect x="295" y="168" width="10" height="50" fill="#fff"/><rect x="295" y="268" width="10" height="50" fill="#fff"/><rect x="295" y="368" width="10" height="50" fill="#fff"/><rect x="295" y="468" width="10" height="50" fill="#fff"/><rect x="295" y="568" width="10" height="50" fill="#fff"/><rect x="295" y="668" width="10" height="50" fill="#fff"/><rect x="295" y="768" width="10" height="50" fill="#fff"/><rect x="100" y="476" width="60" height="100" rx="14" fill="#22d3ee"/><rect x="270" y="226" width="60" height="100" rx="14" fill="#22d3ee"/><rect x="440" y="-24" width="60" height="100" rx="14" fill="#22d3ee"/><rect x="270" y="560" width="60" height="100" rx="14" fill="#ff4d4d"/><text x="21.8" y="44.6" font-size="30" textLength="132.4" fill="#fff">Score : 0</text>'] },
+  quiz: { en: "Which planet is the biggest? \x01Jupiter\x02\nYes!\nHow many legs does a spider have? \x018\x02\nYes!\nWhat do bees make? \x01honey\x02\nYes!\nYour score: 3 out of 3\nBravo!", fr: "Quelle est la plus grande planète ? \x01Jupiter\x02\nOui !\nCombien de pattes a une araignée ? \x018\x02\nOui !\nQue fabriquent les abeilles ? \x01du miel\x02\nOui !\nTon score : 3 sur 3\nBravo !" },
+  calculator: { en: [340, 330, '<path d="M0 0h340v330H0z" fill="#f4f5f7"/><text x="21.5" y="47.1" font-size="26" textLength="125.4" fill="#1b2330">Calculator</text><rect x="20" y="66" width="300" height="38" rx="8" fill="#cfd5de"/><rect x="21" y="67" width="298" height="36" rx="7" fill="#fff"/><text x="31.9" y="90.6" font-size="16" textLength="14.1" fill="#1b2330">12</text><rect x="20" y="114" width="300" height="38" rx="8" fill="#cfd5de"/><rect x="21" y="115" width="298" height="36" rx="7" fill="#fff"/><text x="31.9" y="138.6" font-size="16" textLength="8.5" fill="#1b2330">5</text><rect x="20" y="162" width="67.5" height="38" rx="8" fill="#cfd5de"/><rect x="21" y="163" width="65.5" height="36" rx="7" fill="#f0f3f8"/><text x="49.9" y="186.6" font-size="16" textLength="7.5" fill="#1b2330">+</text><rect x="97.5" y="162" width="67.5" height="38" rx="8" fill="#cfd5de"/><rect x="98.5" y="163" width="65.5" height="36" rx="7" fill="#fff"/><text x="127" y="186.6" font-size="16" textLength="8.5" fill="#1b2330">−</text><rect x="175" y="162" width="67.5" height="38" rx="8" fill="#cfd5de"/><rect x="176" y="163" width="65.5" height="36" rx="7" fill="#fff"/><text x="204.9" y="186.6" font-size="16" textLength="7.5" fill="#1b2330">×</text><rect x="252.5" y="162" width="67.5" height="38" rx="8" fill="#cfd5de"/><rect x="253.5" y="163" width="65.5" height="36" rx="7" fill="#fff"/><text x="282" y="186.6" font-size="16" textLength="8.5" fill="#1b2330">÷</text><text x="22" y="245.4" font-size="34" textLength="62" fill="#1b2330">= 17</text>'], fr: [340, 330, '<path d="M0 0h340v330H0z" fill="#f4f5f7"/><text x="21.5" y="47.1" font-size="26" textLength="145.3" fill="#1b2330">Calculatrice</text><rect x="20" y="66" width="300" height="38" rx="8" fill="#cfd5de"/><rect x="21" y="67" width="298" height="36" rx="7" fill="#fff"/><text x="31.9" y="90.6" font-size="16" textLength="14.1" fill="#1b2330">12</text><rect x="20" y="114" width="300" height="38" rx="8" fill="#cfd5de"/><rect x="21" y="115" width="298" height="36" rx="7" fill="#fff"/><text x="31.9" y="138.6" font-size="16" textLength="8.5" fill="#1b2330">5</text><rect x="20" y="162" width="67.5" height="38" rx="8" fill="#cfd5de"/><rect x="21" y="163" width="65.5" height="36" rx="7" fill="#f0f3f8"/><text x="49.9" y="186.6" font-size="16" textLength="7.5" fill="#1b2330">+</text><rect x="97.5" y="162" width="67.5" height="38" rx="8" fill="#cfd5de"/><rect x="98.5" y="163" width="65.5" height="36" rx="7" fill="#fff"/><text x="127" y="186.6" font-size="16" textLength="8.5" fill="#1b2330">−</text><rect x="175" y="162" width="67.5" height="38" rx="8" fill="#cfd5de"/><rect x="176" y="163" width="65.5" height="36" rx="7" fill="#fff"/><text x="204.9" y="186.6" font-size="16" textLength="7.5" fill="#1b2330">×</text><rect x="252.5" y="162" width="67.5" height="38" rx="8" fill="#cfd5de"/><rect x="253.5" y="163" width="65.5" height="36" rx="7" fill="#fff"/><text x="282" y="186.6" font-size="16" textLength="8.5" fill="#1b2330">÷</text><text x="22" y="245.4" font-size="34" textLength="62" fill="#1b2330">= 17</text>'] },
+  music: { en: [640, 300, '<path d="M0 0h640v300H0z" fill="#000"/><circle cx="60" cy="216.6" r="20" fill="#ff4d4d"/><circle cx="125" cy="194.2" r="20" fill="#ff9f43"/><circle cx="190" cy="169" r="38" fill="#ffd93d"/><circle cx="255" cy="216.6" r="20" fill="#ff4d4d"/><circle cx="320" cy="169" r="20" fill="#ffd93d"/><circle cx="385" cy="155.7" r="20" fill="#2ecc71"/><circle cx="450" cy="125.6" r="20" fill="#3b82f6"/><circle cx="515" cy="155.7" r="20" fill="#2ecc71"/><circle cx="580" cy="125.6" r="20" fill="#3b82f6"/>'] },
 };
-function art(id) {
-  const box = el("span.art", { "aria-hidden": "true" });
-  box.innerHTML = `<svg viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="${ART[id][0]}"/>${ART[id][1]}</svg>`;
-  return box;
-}
 
 // ---- a program in an address
 
@@ -99,6 +96,7 @@ export class Projects {
     document.title = `${this.now.name} · Blockibri`;
     $("dirty").hidden = !(onComputer && this.dirty);
     $("dirty").title = t("unsaved");
+    $("kept").textContent = !onComputer ? t("keptHere") : this.dirty ? t("unsaved") : t("saved", this.file);
   }
   async show(name, text, id = "") {
     tour.stop(); // its steps were about the other program
@@ -200,19 +198,55 @@ export class Projects {
     catch { askName($("name"), t("share"), address, () => "", () => {}); }
   }
 
-  /** The ready projects, and those of this browser. */
-  gallery() {
-    const box = $("gallery"), { words } = this.app, shut = () => box.close();
-    const list = onComputer ? [] : this.list();
-    const mine = () => list.map(p => el("li" + (p.id === this.now.id ? ".on" : ""), {},
-      el("button.open", { type: "button", onclick: () => { shut(); this.open(p); } }, p.name),
-      el("button.round", { type: "button", "aria-label": t("removeProject"), title: t("removeProject"), onclick: e => menu(e.currentTarget, [[t("removeSure", p.name), async () => { await this.remove(p); this.gallery(); }, { icon: "bin" }], [t("cancel"), () => {}]]) }, icon("bin"))));
-    box.replaceChildren(
-      el("header", {}, el("h2", {}, t("examples")), el("button.round", { type: "button", "aria-label": t("close"), onclick: shut }, icon("close"))),
-      el("div.cards", {}, el("button.card", { type: "button", onclick: () => { shut(); this.add(t("untitled"), ""); } }, el("span.art.blank", {}, icon("plus")), el("b", {}, t("empties"))),
-        ...STARTS.map(id => el("button.card", { type: "button", onclick: async () => { shut(); this.add(words.start[id][0], await (await fetch(`start/${this.app.language}/${id}.coli`)).text()); } }, art(id), el("b", {}, words.start[id][0]), el("small", {}, words.start[id][1])))),
-      ...list.length ? [el("h2", {}, t("projects")), el("ul.mine", {}, ...mine())] : []);
+  /** The ready projects, and those of this browser: the list, and a picture of the chosen one. */
+  gallery(chosen = "fruits") {
+    const box = $("gallery"), { words, language } = this.app, shut = () => box.close();
+    const list = [
+      { id: "", name: t("empties"), says: t("emptyIdea"), small: el("span.picture", {}, icon("plus")), big: el("span.picture", {}, icon("plus")), open: () => this.add(t("untitled"), "") },
+      ...STARTS.map(id => {
+        const what = PICTURES[id][language] ?? PICTURES[id].en, [name, says] = words.start[id];
+        return { id, name, says, small: picture(what, true), big: picture(what), open: async () => this.add(name, await (await fetch(`start/${language}/${id}.coli`)).text()) };
+      }),
+      ...(onComputer ? [] : this.list()).map(p => ({ id: p.id, name: p.name, says: "", mine: p, small: el("span.picture", {}, icon("text")), big: code(kept(TEXT + p.id) ?? ""), open: () => this.open(p) })),
+    ];
+    const go = x => { shut(); x.open(); };
+    const choose = x => {
+      for (const i of list) i.line.setAttribute("aria-current", String(i === x));
+      const ask = () => what.replaceChildren(el("p", {}, t("removeSure", x.name)), el("button", { type: "button", onclick: () => choose(x) }, t("cancel")), el("button.main.bad", { type: "button", onclick: async () => { await this.remove(x.mine); this.gallery(); } }, icon("bin"), t("remove")));
+      what.replaceChildren(el("div", {}, el("h3", {}, x.name), x.says && el("p", {}, x.says)),
+        ...x.mine ? [el("button", { type: "button", onclick: ask }, icon("bin"), t("removeProject"))] : [],
+        el("button.main", { type: "button", onclick: () => go(x) }, t("openIt")));
+      show.replaceChildren(x.big);
+    };
+    for (const x of list) x.line = el("button.idea", { type: "button", onclick: () => choose(x), ondblclick: () => go(x) }, x.small, el("span", {}, el("b", {}, x.name), x.says && el("small", {}, x.says)));
+    const show = el("div.show"), what = el("footer"), mine = list.findIndex(x => x.mine), lines = list.map(x => x.line);
+    if (mine > 0) lines.splice(mine, 0, el("h3", {}, t("projects")));
+    const names = el("div.names", { onkeydown: e => {
+      const to = { ArrowDown: 1, ArrowUp: -1 }[e.key], at = list.findIndex(x => x.line === e.target);
+      if (!to || at < 0) return;
+      e.preventDefault();
+      const x = list[at + to];
+      if (x) { choose(x); x.line.focus(); }
+    } }, ...lines);
+    box.className = "";
+    box.replaceChildren(el("header", {}, el("h2", {}, t("examples")), el("button.round", { type: "button", title: t("close"), "aria-label": t("close"), onclick: shut }, icon("close"))), names, show, what);
+    const first = list.find(x => x.id === chosen) ?? list[0];
+    choose(first);
     if (!box.open) box.showModal();
-    box.onclick = e => { if (e.target === box) shut(); };
+    first.line.focus();
+    box.onclick = e => { if (e.target === box && e.clientY < box.getBoundingClientRect().top) shut(); };
   }
+}
+/** A picture of PICTURES. `small`: only the top left corner of what is written, else nobody could read it. */
+function picture(what, small) {
+  const box = el("span.picture", { "aria-hidden": "true" }), says = typeof what === "string";
+  if (says && !small) return el("pre.says", {}, ...what.split(/(\x01.*?\x02)/).map(x => x[0] === "\x01" ? el("b", {}, x.slice(1, -1)) : x));
+  const lines = says && what.replace(/[\x01\x02]/g, "").split("\n").slice(0, 6).map((l, i) => `<text x="16" y="${42 + i * 34}">${l.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>`).join("");
+  box.innerHTML = says ? `<svg class="says" viewBox="0 0 320 240">${lines}</svg>` : `<svg viewBox="0 0 ${what[0]} ${what[1]}"${small ? ' preserveAspectRatio="xMidYMin slice"' : ""}>${what[2]}</svg>`;
+  return box;
+}
+function code(text) {
+  const box = el("pre.says.code");
+  box.innerHTML = paint(text);
+  return box;
 }

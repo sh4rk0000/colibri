@@ -16,7 +16,7 @@ export class Text {
     this.box = $("code");
     this.changed = changed;
     this.lines = new Map(); // block -> line
-    this.box.addEventListener("input", () => { this.look(); this.mistake(null); clearTimeout(this.timer); this.timer = setTimeout(() => this.send(), 260); });
+    this.box.addEventListener("input", () => { this.look(); this.point(0); this.mistake(null); clearTimeout(this.timer); this.timer = setTimeout(() => this.send(), 260); });
     this.box.addEventListener("blur", () => this.send());
     this.box.addEventListener("keydown", e => this.key(e));
   }

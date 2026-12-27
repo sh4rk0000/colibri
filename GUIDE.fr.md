@@ -38,12 +38,13 @@ coli blocks jeu.coli     # celui-là
 ```
 
 - La page commence en anglais : choisis « Français » dans le menu en haut, et elle s'en souvient. Ou lance `COLIBRI_LANG=fr coli blocks`.
-- Glisse un bloc depuis la gauche, ou touche-le. Une ligne va sous une autre, une valeur aux bouts ronds va dans un bloc, et une feuille veut dire oui ou non.
-- Clique sur ce qui est blanc pour écrire ce que tu veux. Dans un texte, `{nom}` devient la valeur de `nom`.
+- Glisse un bloc depuis la gauche, ou touche-le. Une ligne va sous une autre, une valeur aux bouts ronds va dans un bloc, et une valeur aux bouts pointus veut dire oui ou non.
+- Clique sur un nombre, un texte ou un nom pour le changer. Dans un texte, `{nom}` devient la valeur de `nom`.
 - Quand quelque chose ne va pas, le message est à côté de son bloc.
 - Les blocs et le texte sont le même programme : change celui que tu préfères, l'autre suit. Tous les programmes Colibri peuvent s'ouvrir, et rien ne se perd, même les commentaires : seuls les espaces du texte sont rangés.
 - Avec Maj, un bloc emmène ceux d'en dessous. Pose-le à gauche pour le jeter. Tout peut s'annuler.
-- Tout peut se faire au clavier : les flèches pour bouger, Entrée pour changer, `/` pour trouver un bloc. Le menu `…` montre les autres touches.
+- Tout peut se faire au clavier : les flèches pour bouger, Entrée pour changer, `/` pour trouver un bloc. Le menu `…` montre les autres touches, et a aussi des couleurs claires.
+- Les lignes entre les panneaux se déplacent, et ton navigateur s'en souvient. « Pas à pas » lance ton programme lentement, un bloc à la fois, et montre ses variables.
 
 Sur le web, tes projets restent dans ton navigateur, et « Copier un lien » en donne une copie à quelqu'un. Avec `coli blocks`, ce sont des fichiers, et Enregistrer (Ctrl S) les écrit. Seul ton ordinateur peut ouvrir cette page, et elle s'arrête toute seule quand tu la fermes.
 

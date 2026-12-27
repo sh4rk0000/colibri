@@ -248,7 +248,7 @@ fn the_page_is_whole() {
             assert!(given == real, "{f} is not in PAGE (src/blocks.rs)");
         }
     }
-    assert!(all.len() > 30 && size < 225_000, "{} files, {size} bytes", all.len());
+    assert!(all.len() > 30 && size < 250_000, "{} files, {size} bytes", all.len());
     assert!(b.get("icon.svg").starts_with(b"<svg"));
 }
 
@@ -302,7 +302,7 @@ fn each_language_has_all_the_words() {
     };
     // what a translation may leave as it is
     let same = [
-        "Blockibri", "Colibri", "OK", "Menu", "Pause", "Variables", "Maths", "Quiz", "Ctrl D", "Ctrl C, X, V", "Ctrl Z", "M", "Alt ↑ ↓", "Alt ← →", "tab", // the page, the keys
+        "Blockibri", "Colibri", "OK", "Menu", "Pause", "Messages", "Variables", "Maths", "Quiz", "Ctrl D", "Ctrl C, X, V", "Ctrl Z", "M", "Alt ↑ ↓", "Alt ← →", "tab", // the page, the keys
         "orange", "volume", "Internet", "code", "port", // both languages have these words
     ];
     for f in files("blocks/words") {
@@ -402,7 +402,8 @@ fn the_ready_projects_work() {
         let (code, says) = coli(&["run", f]);
         assert_eq!(code, 0, "{f}: {says}");
         assert_eq!(coli(&["tidy", "--check", f]).0, 0, "{f}");
-        assert!(text("blocks/js/projects.js").contains(&format!("\"{}\"", Path::new(f).file_stem().unwrap().to_string_lossy())), "{f}");
+        let (id, page) = (Path::new(f).file_stem().unwrap().to_string_lossy(), text("blocks/js/projects.js"));
+        assert!(page.contains(&format!("\"{id}\"")) && page.contains(&format!("\n  {id}: {{ en: ")), "{f} has no picture: see assets/ideas.py");
     }
 }
 

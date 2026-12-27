@@ -337,7 +337,7 @@ export default {
     title: "Blockibri",
     motto: "Déplace des blocs, fais de vrais programmes",
     blocks: "Blocs", program: "Programme", text: "Colibri", result: "Résultat",
-    search: "Chercher un bloc", nothing: "Aucun bloc pour « {0} »", more: "Plus de blocs", less: "Moins de blocs", families: "Toutes les familles", fewFamilies: "Moins de familles",
+    search: "Chercher un bloc", nothing: "Aucun bloc pour « {0} »", more: "Plus de blocs", less: "Moins de blocs", families: "Toutes les familles",
     run: "Lancer", runKeys: "Ctrl Entrée", stop: "Arrêter", undo: "Annuler", redo: "Rétablir", language: "Langue", look: "Clair ou sombre", help: "Montre-moi comment faire", menu: "Menu",
     start: "Quand j'appuie sur Lancer", empty: "Glisse un bloc ici", emptyTap: "ou appuie dessus pour l'ajouter",
     bin: "Lâche pour jeter", thrown: "C'est jeté", bring: "Récupérer",
@@ -359,6 +359,9 @@ export default {
     lost: "Colibri s'est arrêté sur ton ordinateur. Tape à nouveau « coli blocks » : ton programme est gardé ici.",
     sounds: "Petits sons", zoom: "Taille des blocs", close: "Fermer", showText: "Montrer le texte", skip: "Passer", next: "Suivant",
     lineOf: "{0}, ligne {1}", moved: "Déplacé", added: "Ajouté", keyboard: "Clavier", tryText: "Essayer Colibri avec du texte", games: "Jeux faits avec Colibri", packages: "Paquets",
+    // la page : ses panneaux, ses onglets, la fenêtre des idées
+    slow: "Pas à pas", messages: "Messages", news: "du nouveau", noMessages: "Le résultat est au-dessus. Quand un programme a une fenêtre, ce qu'il écrit arrive ici.", keptHere: "Enregistré dans ce navigateur",
+    sizeBlocks: "Largeur des blocs", sizeSide: "Largeur du résultat", sizeResult: "Hauteur du résultat", emptyIdea: "Une page blanche", openIt: "Ouvrir ce projet",
   },
   shortcuts: [
     ["↑ ↓", "aller à un autre bloc"], ["← →", "aller dans ses valeurs"], ["Entrée", "changer la valeur"], ["/", "trouver un bloc et l'ajouter"],

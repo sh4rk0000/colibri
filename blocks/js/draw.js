@@ -69,9 +69,21 @@ function line(n) {
   });
 }
 function bar(n, ...inside) {
-  const b = el("div.bar", {}, ...inside);
+  const b = el("div.bar", {}, ...tie(inside));
   const says = [...n.over ?? [], ...n.src ? [] : n.inner ?? [], n.note].filter(Boolean).map(t => t.replace(/^# ?/, "")).join("\n");
   return el("div.row", {}, b, says && el("span.said", { data: { act: "said", id: n.id } }, says));
+}
+/** A long block goes on several lines, but never before a comma or a +, nor after a sign: a
+ *  condition goes on before "and". */
+function tie(list) {
+  const out = [];
+  for (const e of list) {
+    if (!e) continue;
+    const before = out.at(-1);
+    if (before && (e.matches(".tight,.plus") || before.classList.contains("sign"))) out[out.length - 1] = el("span.tied", {}, before, e);
+    else out.push(e);
+  }
+  return out;
 }
 const word = t => el("span.word" + (t.startsWith(",") ? ".tight" : ""), {}, t);
 const plus = (n, what, text = "+") => el("button.plus", { type: "button", tabindex: -1, data: { act: "plus", what, for: n.id }, "aria-label": { else: words.ui.addElse, case: words.ui.addCase }[what] ?? words.ui.addValue }, text);
@@ -183,9 +195,9 @@ export function value(n, type) {
     }
     if (n.kind === "join") return el("span.slot.join", about, ...letters(n.args));
     if (n.kind === "name" && type === "target") return el("span.value.var.f-variables", { ...about, data: { ...data, act: "variable" } }, word(n.text));
-    const shape = gives(n) === "yes" ? "leaf" : "pill";
+    const shape = n.kind === "op" && (n.text === "and" || n.text === "or") ? "flow." + n.text : gives(n) === "yes" ? "leaf" : "pill";
     const family = n.kind === "name" && defined?.functions.has(n.text) && !defined.variables.has(n.text) ? "functions" : familyOf(n); // a function given as a value
-    return el(`span.value.${shape}.f-${family}${n.kind === "name" ? ".var" : ""}`, { ...about, data: { ...data, ...n.kind === "name" && { act: "variable" } } }, ...label(n));
+    return el(`span.value.${shape}.f-${family}${n.kind === "name" ? ".var" : ""}`, { ...about, data: { ...data, ...n.kind === "name" && { act: "variable" } } }, ...tie(label(n)));
   });
 }
 

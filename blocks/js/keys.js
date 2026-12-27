@@ -53,7 +53,7 @@ export function listen(app) {
 
   addEventListener("keydown", e => {
     const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), writing = e.target.closest?.("input,textarea");
-    if (ctrl && e.key === "Enter") { e.preventDefault(); return app.run(); }
+    if (ctrl && e.key === "Enter") { e.preventDefault(); return app.result.going ? app.stop() : app.run(); }
     if (ctrl && key === "s") { e.preventDefault(); return app.save(); }
     if (writing || $("gallery").open || popupIsOpen() || dragging()) return;
     const does = ctrl && !e.altKey ? { z: () => e.shiftKey ? store.redo() : store.undo(), y: () => store.redo(), d: () => app.act.duplicate(store.selected), c: () => getSelection().isCollapsed && app.act.copy(store.selected), x: () => app.act.cut(store.selected), v: () => app.act.paste(store.selected), "=": () => app.zoom(1), "+": () => app.zoom(1), "-": () => app.zoom(-1), 0: () => app.zoom(0) }[key]

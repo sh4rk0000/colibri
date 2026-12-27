@@ -38,12 +38,13 @@ coli blocks game.coli    # this one
 ```
 
 - The page is in English. The menu at the top also has French, and remembers it.
-- Drag a block from the left, or tap it. A line goes under another one, a value with round ends goes inside a block, and a leaf means yes or no.
-- Click on what is white to write yours. In a text, `{name}` becomes the value of `name`.
+- Drag a block from the left, or tap it. A line goes under another one, a value with round ends goes inside a block, and one with pointed ends means yes or no.
+- Click on a number, a text or a name to change it. In a text, `{name}` becomes the value of `name`.
 - When something is wrong, the message is next to its block.
 - The blocks and the text are the same program: change the one that you prefer, the other follows. Every Colibri program can be opened, and nothing is lost, comments included: only the spaces of the text are tidied.
 - With Shift, a block takes those below with it. Drop it on the left to throw it away. Everything can be undone.
-- Everything can be done with the keyboard: arrows to move, Enter to change, `/` to find a block. The menu `…` shows the others.
+- Everything can be done with the keyboard: arrows to move, Enter to change, `/` to find a block. The menu `…` shows the others, and has light colors too.
+- The lines between the panels can be moved, and your browser remembers where. "Step" runs your program slowly, one block at a time, and shows its variables.
 
 On the web, your projects stay in your browser, and "Copy a link" gives a copy of one to somebody. With `coli blocks`, they are files, and Save (Ctrl S) writes them. Only your computer can open this page, and it stops by itself when you close it.
 

@@ -33,7 +33,7 @@ export class Result {
     stage.hide();
     $("steps").hidden = true;
     document.body.classList.remove("stepping");
-    $("out").replaceChildren(el("div.calm", {}, el("img", { src: "../icon.svg", alt: "", width: 72, height: 72 }), el("p", {}, t("ready"))));
+    $("out").replaceChildren(el("button.calm", { type: "button", onclick: () => this.app.run() }, icon("run"), el("span", {}, t("ready"))));
     this.fresh = true;
     this.state("");
     this.forget();
@@ -48,11 +48,13 @@ export class Result {
     this.room += text.length;
     while (this.room > MOST && out.childNodes.length > 1) { this.room -= out.firstChild.textContent.length; out.firstChild.remove(); }
     if (low) out.scrollTop = out.scrollHeight;
+    if (!$("messages").contains(out) || !$("messages").hidden) return;
+    if (kind === "bad") this.app.dock("messages");
+    else if (kind !== "note") $("tab-messages").lastElementChild.hidden = false;
   }
 
   /** Runs this text, or shows it `slowly`, step by step. */
   async start(text, name, slowly) {
-    if (this.going) return this.stop();
     this.clear();
     const { engine, store } = this.app, check = await engine.check(text, name);
     if (check.mistake) return this.mistake(check.mistake, true);
@@ -94,6 +96,7 @@ export class Result {
     if (asks && onComputer) this.wait(); // there, nobody says when it waits
   }
   wait() {
+    if ($("messages").contains($("ask"))) this.app.dock("messages");
     $("ask").hidden = false;
     this.state(t("waiting"), "good");
     $("answer").focus({ preventScroll: true });
@@ -104,13 +107,14 @@ export class Result {
     $("ask").hidden = true;
     this.app.running(false);
   }
+  /** On the computer, a promise: the next program must wait for it. */
   stop() {
     if (!this.going) return;
-    this.going.stop();
+    const stopped = this.going.stop();
     this.end();
-    if (!$("steps").hidden) return this.state(t("stopped"));
-    this.say("note", "\n" + t("stopped"));
+    if ($("steps").hidden) this.say("note", "\n" + t("stopped"));
     this.state(t("stopped"));
+    return stopped;
   }
 
   mistake(m, alone) {
@@ -128,7 +132,7 @@ export class Result {
     if (!e) return;
     const row = e.querySelector(".row") ?? e;
     e.classList.add("wrong");
-    this.bubble = el("div.bubble", { role: "alert" }, el("img", { src: "../icon.svg", alt: "", width: 34, height: 34 }), el("div", {}, message, hint && el("small", {}, hint), this.repair(id, message)), el("button", { type: "button", "aria-label": t("close"), onclick: () => this.forget() }, icon("close")));
+    this.bubble = el("div.bubble", { role: "alert" }, icon("wrong"), el("div", {}, message, hint && el("small", {}, hint), this.repair(id, message)), el("button", { type: "button", "aria-label": t("close"), onclick: () => this.forget() }, icon("close")));
     row.after(this.bubble);
     this.wrong = e;
     this.app.reveal(e);

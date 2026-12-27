@@ -20,7 +20,7 @@
     let written = [], paint = "";
     function out(which, bytes) {
         const t = readers[which].decode(bytes, { stream: true });
-        if (which === 2) return written.push(["error red", t]);
+        if (which === 2) return void ($("error").textContent += t);
         t.split(/\x1b\[([0-9]*)([mJH])/).forEach((part, i, all) => {
             if (i % 3 === 0 && part) written.push([paint, part]);
             if (i % 3 === 1 && all[i + 1] === "m") paint = COLORS[part] || "";
@@ -367,7 +367,7 @@
                 return 1;
             },
             image: rest => { wants = { image: rest }; },
-            get(...a) {
+            fetch(...a) {
                 const t = i => program.text(a[i], a[i + 1]);
                 const method = t(2) || "GET", data = a[7] || method[0] === "P" ? program.bytes(a[6], a[7]).slice() : undefined;
                 const headers = t(4).split("\n").map(h => /^([^:]+):\s*(.*)$/.exec(h)).filter(h => h).map(h => [h[1], h[2]]);

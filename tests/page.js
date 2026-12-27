@@ -33,7 +33,7 @@ async function run() {
         out: (which, b) => { said[which] += join(b); },
         now: () => Date.now() / 1000 + shift,
         env,
-        page: { wait: later, image: () => {}, zone: () => 0, ask: now => (program.give("20"), 1), open() {}, show() {}, close() {}, full() {}, copy() {}, paste: () => 0, sound() {}, get: () => program.call.got(0) },
+        page: { wait: later, image: () => {}, zone: () => 0, ask: now => (program.give("20"), 1), open() {}, show() {}, close() {}, full() {}, copy() {}, paste: () => 0, sound() {}, fetch: () => program.call.got(0) },
     };
     const source = /async function machine[\s\S]*?\n}\n/.exec(html)[0];
     const program = await new Function(source + "return machine")()(code, files, host);

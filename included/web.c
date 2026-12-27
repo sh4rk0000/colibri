@@ -164,7 +164,7 @@ static void web_answered(Text *address, int answer, int line) {
     if (answer >= 400) fail(line, "\"%.*s\" answered %d%s", web_shown(address), address->data, answer, answer == 404 ? " (this page doesn't exist)" : "");
 }
 #ifdef __wasm__
-PAGE(get) void page_get(const char *address, size_t address_n, const char *method, size_t method_n, const char *headers, size_t headers_n, const char *data, size_t data_n, int now); // now: the browser waits too
+PAGE(fetch) void page_fetch(const char *address, size_t address_n, const char *method, size_t method_n, const char *headers, size_t headers_n, const char *data, size_t data_n, int now); // now: the browser waits too
 static int web_status; // the number of the answer, 0: there is none
 FOR_PAGE(got) void page_got(int status) { web_status = status; }
 static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int line) {
@@ -173,7 +173,7 @@ static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int
         Show url = {0};
         web_address(&url, address);
         out_flush();
-        page_get(url.p, url.len, method->data, (size_t)method->len, headers->data, (size_t)headers->len, data->data, file ? 0 : (size_t)data->len, no_pause);
+        page_fetch(url.p, url.len, method->data, (size_t)method->len, headers->data, (size_t)headers->len, data->data, file ? 0 : (size_t)data->len, no_pause);
         free(url.p);
         if (!no_pause) {
             pausing = 1;

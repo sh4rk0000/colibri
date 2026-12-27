@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Opens a real window. On Linux it also types, clicks and looks at the screen (needs xvfb, xdotool and imagemagick):
+"""Opens a real window, and plays the user: keys, letters with accents, mouse and wheel.
+On Linux it also looks at the screen (needs xvfb, xdotool and imagemagick):
 xvfb-run -s "-screen 0 800x600x24" python3 tests/window.py"""
-import os, platform, re, subprocess, sys, tempfile, time
+import ctypes, os, platform, re, subprocess, sys, tempfile, time
 here = os.path.dirname(os.path.abspath(__file__))
 coli = os.path.join(here, "..", "target", "release", "coli")
 exe = os.path.join(tempfile.mkdtemp(), "window")
@@ -12,8 +13,12 @@ exe += {"Windows": "-windows.exe", "Linux": "-linux-arm" if arm else "-linux", "
 out = open(exe + ".txt", "w+b")
 start = time.time()
 p = subprocess.Popen([exe], stdout=out, stderr=subprocess.STDOUT)
-want = "open\nend False\n"
-if platform.system() == "Linux":
+keys = ["open", "down a", "down 7", "down left", "down space", "down shift", r"typed a+7 "]
+mouse = ["click left 150 110", "click right 10 12", "typed Zoé", "wheel 2", "pads false"]
+want = keys + mouse + ["end false"]
+
+
+def linux():
     def x(*a): return subprocess.run(a, check=True, capture_output=True, text=True, timeout=25).stdout.strip()
     for _ in range(40):
         time.sleep(.25)
@@ -24,18 +29,74 @@ if platform.system() == "Linux":
     time.sleep(.5)
     x("xdotool", "windowfocus", w); time.sleep(.3)
     x("xdotool", "keydown", "a"); time.sleep(1.2); x("xdotool", "keyup", "a")  # it repeats, but went down once
-    for k in ("7", "Left", "space", "Shift_L"): x("xdotool", "key", k); time.sleep(.1)
-    x("xdotool", "mousemove", "--window", w, "150", "110", "click", "1"); time.sleep(.3)
+    for k in ("7", "Left", "space", "Shift_L", "Return"): x("xdotool", "key", k); time.sleep(.1)
+    x("xdotool", "mousemove", "--window", w, "150", "110", "click", "1"); time.sleep(.1)
+    x("xdotool", "mousemove", "--window", w, "10", "12", "click", "3"); time.sleep(.1)
+    x("xdotool", "type", "--delay", "200", "Zoé"); x("xdotool", "key", "Return"); time.sleep(.1)
+    x("xdotool", "click", "5"); time.sleep(.1); x("xdotool", "click", "5"); time.sleep(.2)
     look = x("import", "-window", w, "-format", "%w %h %[pixel:p{5,5}] %[pixel:p{110,110}] %[pixel:p{218,138}] %[pixel:p{222,142}]", "info:")
     print(look)
     colors = [tuple(round(float(v)) for v in re.findall(r"[\d.]+", c)[:3]) for c in re.findall(r"rgba?\(([^)]*)\)", look)]
     assert look.startswith("320 240 ") and colors == [(18, 52, 86), (255, 77, 77), (255, 77, 77), (18, 52, 86)], colors
     x("xdotool", "key", "Escape")
-    want = "open\ndown a\ndown 7\ndown left\ndown space\ndown shift\nclick 150 110\ndown escape\nend true\n"
+    want[-1:] = ["down escape", "end true"]
+
+
+def windows():
+    user = ctypes.windll.user32
+    user.FindWindowW.restype = ctypes.c_void_p
+    user.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    for _ in range(40):
+        time.sleep(.25)
+        w = user.FindWindowW("Colibri", None)
+        if w: break
+    assert w, "no window"
+    size = (ctypes.c_long * 4)()
+    user.GetClientRect(ctypes.c_void_p(w), size)
+    at = lambda x, y: int((x + .5) * size[2] / 320) | int((y + .5) * size[3] / 240) << 16
+    def send(kind, a, b=0): user.PostMessageW(w, kind, a, b); time.sleep(.06)
+    down, up, char, wheel = 0x100, 0x101, 0x102, 0x20A
+    time.sleep(.5)
+    for _ in range(3): send(down, 0x41)
+    send(up, 0x41)
+    for k in (0x37, 0x25, 0x20, 0x10, 0x0D): send(down, k); send(up, k)
+    send(0x201, 1, at(150, 110)); send(0x202, 0, at(150, 110))
+    send(0x204, 2, at(10, 12)); send(0x205, 0, at(10, 12))
+    for c in "Zoé": send(char, ord(c))
+    send(down, 0x0D); send(up, 0x0D)
+    for _ in range(2): send(wheel, (-120 & 0xFFFF) << 16)
+
+
+def mac():  # only when this program may send keys to the others, and with a keyboard from the USA
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    cg.CGPreflightPostEventAccess.restype = ctypes.c_bool
+    if not cg.CGPreflightPostEventAccess():
+        print("no permission to send keys: only the window is tested")
+        return False
+    cg.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+    cg.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+    cg.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+    cg.CGEventPostToPid.argtypes = [ctypes.c_int32, ctypes.c_void_p]
+    def key(code, flags=0):
+        for down in (True, False):
+            e = cg.CGEventCreateKeyboardEvent(None, code, down)
+            cg.CGEventSetFlags(e, flags)
+            cg.CGEventPostToPid(p.pid, e)
+            time.sleep(.06)
+    time.sleep(2)
+    for k in (0, 26, 123, 49, 36): key(k)
+    key(6, 1 << 17); key(31); key(14, 1 << 19); key(14); key(36)  # Z, o, then the accent and its letter
+    return True
+
+
+sent = {"Linux": linux, "Windows": windows, "Darwin": mac}[platform.system()]()
 code = p.wait(timeout=60)
 took = time.time() - start
-got = open(exe + ".txt", encoding="utf-8").read().replace("False", "false")
-want = want.replace("False", "false")
+got = open(exe + ".txt", encoding="utf-8").read()
 print(got, "exit", code, "after", round(took, 1), "seconds")
-assert code == 0 and got == want, want
+if platform.system() == "Darwin":
+    typed = sent and "down a" in got  # else another window has the keyboard
+    want = ["open"] + (["down a", "down 7", "down left", "down space", "typed a7 ", "typed Zoé"] if typed else []) + ["end false"]
+lines = got.splitlines()
+assert code == 0 and len(lines) == len(want) and all(re.fullmatch(w, l) for w, l in zip(want, lines)), want
 assert platform.system() == "Linux" or 9 < took < 25  # 600 images, 60 per second

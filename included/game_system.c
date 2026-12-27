@@ -41,7 +41,8 @@ static void win_text(uint32_t c) { // half a letter at a time for the emojis
     if (w[0]) WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof b, NULL, NULL);
     game_event_text(b);
 }
-static void win_button(int which, int down) {
+static void win_button(int which, int down, LPARAM at) {
+    game_event_mouse((short)LOWORD(at), (short)HIWORD(at));
     if (down) SetCapture(win); // to know where the mouse goes, even out of the window
     game_event_button(which, down);
     if (!game.button[0] && !game.button[1] && !game.button[2]) ReleaseCapture();
@@ -69,12 +70,12 @@ static LRESULT CALLBACK win_event(HWND w, UINT m, WPARAM a, LPARAM b) {
         InvalidateRect(w, NULL, TRUE);
         break;
     case WM_MOUSEMOVE: game_event_mouse((short)LOWORD(b), (short)HIWORD(b)); return 0;
-    case WM_LBUTTONDOWN: win_button(0, 1); return 0;
-    case WM_LBUTTONUP: win_button(0, 0); return 0;
-    case WM_RBUTTONDOWN: win_button(1, 1); return 0;
-    case WM_RBUTTONUP: win_button(1, 0); return 0;
-    case WM_MBUTTONDOWN: win_button(2, 1); return 0;
-    case WM_MBUTTONUP: win_button(2, 0); return 0;
+    case WM_LBUTTONDOWN: win_button(0, 1, b); return 0;
+    case WM_LBUTTONUP: win_button(0, 0, b); return 0;
+    case WM_RBUTTONDOWN: win_button(1, 1, b); return 0;
+    case WM_RBUTTONUP: win_button(1, 0, b); return 0;
+    case WM_MBUTTONDOWN: win_button(2, 1, b); return 0;
+    case WM_MBUTTONUP: win_button(2, 0, b); return 0;
     case WM_MOUSEWHEEL: game_event_wheel(-(short)HIWORD(a) / 120.0); return 0;
     case WM_PAINT: {
         PAINTSTRUCT p;

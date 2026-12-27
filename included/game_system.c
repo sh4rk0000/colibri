@@ -83,7 +83,7 @@ static LRESULT CALLBACK win_event(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_PAINT: {
         PAINTSTRUCT p;
         HDC dc = BeginPaint(w, &p);
-        if (game.px) win_paint(dc);
+        if (game.px && !card_shown()) win_paint(dc);
         EndPaint(w, &p);
         return 0;
     }

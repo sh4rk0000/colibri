@@ -25,7 +25,7 @@ static void game_triangles(ListF *l, Text *file, uint8_t light, int line) {
             if (!(o = op_new(TRIANGLES, game.x0, game.y0, game.x1, game.y1, (Paint){0, 255}))) return;
             ops.points -= (double)(game.x1 - game.x0) * (game.y1 - game.y0);
             o->triangles.p = p, o->triangles.how = how, o->triangles.first = ops.corners_n / CORNER;
-            if (how != FLAT && !ops.far) ops.far = 1;
+            if (how != FLAT && !ops.deep) ops.deep = 1;
         }
         if (ops.corners_n + 3 * CORNER > ops.corners_max) {
             ops.corners_max = ops.corners_max * 2 + 9216;
@@ -59,26 +59,26 @@ static uint32_t tile_color(const Picture *p, float u, float v) {
 INLINE float to_byte(float v) { return fminf(fmaxf(v, 0), 1) * 255 + .5f; }
 // Fills a part of a row. Once they are divided by the distance, the values change in a regular way
 // on the screen: `v` has them at the first point (1, red, green...), `by` is the change for one point.
-static void span_plain(uint32_t *restrict px, float *restrict far, int n, const float *restrict v, const float *restrict by) {
+static void span_plain(uint32_t *restrict px, float *restrict deep, int n, const float *restrict v, const float *restrict by) {
     float w = v[0], r = v[1], g = v[2], b = v[3], w1 = by[0], r1 = by[1], g1 = by[2], b1 = by[3];
     for (int i = 0; i < n; i++) { // without `if`, so that the processor does several points at once
         float k = (float)i, d = w + k * w1, z = 1 / d;
         uint32_t c = (uint32_t)(int)to_byte((r + k * r1) * z) << 16 | (uint32_t)(int)to_byte((g + k * g1) * z) << 8 | (uint32_t)(int)to_byte((b + k * b1) * z);
-        int seen = d > far[i];
+        int seen = d > deep[i];
         px[i] = seen ? c : px[i];
-        far[i] = seen ? d : far[i];
+        deep[i] = seen ? d : deep[i];
     }
 }
-static void span_all(uint32_t *px, float *far, int n, const float *v, const float *by, const Picture *p, int how) {
+static void span_all(uint32_t *px, float *deep, int n, const float *v, const float *by, const Picture *p, int how) {
     for (int i = 0; i < n; i++) {
         float k = (float)i, d = v[0] + k * by[0], z = 1 / d;
-        if (how != FLAT && !(d > far[i])) continue;
+        if (how != FLAT && !(d > deep[i])) continue;
         uint32_t t = p ? tile_color(p, (v[5] + k * by[5]) * z, (v[6] + k * by[6]) * z) : 0xffffffff;
         float a = (v[4] + k * by[4]) * z, o = fminf(fabsf(a), 1);
         uint32_t c = (uint32_t)((float)(t >> 24) * o + .5f) << 24;
         if (!c || (how == SOLID && t >> 31 == 0)) continue; // a hole in the picture
         for (int m = 1, at = 16; m < 4; m++, at -= 8) c |= (uint32_t)(fminf(fmaxf((v[m] + k * by[m]) * z, 0) * (float)(t >> at & 255), (float)(t >> 24)) * o + .5f) << at;
-        if (how == SOLID) far[i] = d;
+        if (how == SOLID) deep[i] = d;
         if (a >= 0) color_over(&px[i], c);
         else { // light: it adds itself
             uint32_t rb = (px[i] & 0xff00ff) + (c & 0xff00ff), g = (px[i] & 0xff00) + (c & 0xff00);
@@ -121,9 +121,9 @@ static void triangle_paint(const Op *o, const float *a, int y0, int y1) {
         double dx = x0 + .5 - a[0], dy = y - a[1];
         for (int k = 0; k < 7; k++) v[k] = (float)(at[k] + dx * right[k] + dy * down[k]);
         uint32_t *px = game_at(x0, j);
-        float *far = far_away ? far_away + (px - game.px) : NULL;
+        float *deep = far_away ? far_away + (px - game.px) : NULL;
         if (plain) {
-            span_plain(px, far, x1 - x0, v, step);
+            span_plain(px, deep, x1 - x0, v, step);
             continue;
         }
         const Picture *p = o->triangles.p;
@@ -135,7 +135,7 @@ static void triangle_paint(const Op *o, const float *a, int y0, int y1) {
             }
             for (; most > 1.5 && p->half; most /= 2) p = p->half;
         }
-        span_all(px, far, x1 - x0, v, step, p, o->triangles.how);
+        span_all(px, deep, x1 - x0, v, step, p, o->triangles.how);
     }
 }
 
@@ -145,14 +145,14 @@ static size_t bands;
 static void band_paint(size_t band) {
     int y0 = (int)((size_t)game.ph * band / bands), y1 = (int)((size_t)game.ph * (band + 1) / bands);
     uint32_t *room = NULL;
-    if (ops.far == 1) memset(far_away + (size_t)y0 * (size_t)game.pw, 0, (size_t)(y1 - y0) * (size_t)game.pw * sizeof(float));
+    if (ops.deep == 1) memset(far_away + (size_t)y0 * (size_t)game.pw, 0, (size_t)(y1 - y0) * (size_t)game.pw * sizeof(float));
     for (const Op *o = ops.list, *end = o + ops.n; o < end; o++) {
         int a = o->y0 > y0 ? o->y0 : y0, b = o->y1 < y1 ? o->y1 : y1;
         if (a >= b) continue;
         switch (o->kind) {
         case CLEAR: fill(game.px, a * game.pw, b * game.pw, o->rgb, 255); break;
         case PIXELS: pixels_paint(o, a, b); break;
-        case RECT: rect_paint(o, a, b); break;
+        case BOX: rect_paint(o, a, b); break;
         case CIRCLE: circle_paint(o, a, b); break;
         case LINE: line_paint(o, a, b); break;
         case LETTER: letter_paint(o, a, b); break;
@@ -172,7 +172,7 @@ static void draw_now(void) {
     if (!card_draw()) {
         static size_t far_n;
         size_t n = (size_t)game.pw * (size_t)game.ph;
-        if (ops.far && n != far_n) {
+        if (ops.deep && n != far_n) {
             free(far_away);
             if (!(far_away = calloc(n, sizeof(float)))) out_of_memory();
             far_n = n;
@@ -185,13 +185,13 @@ static void draw_now(void) {
     ops.n = 0;
     ops.points = 0;
     ops.corners_n = 0;
-    if (ops.far) ops.far = 2;
+    if (ops.deep) ops.deep = 2;
 }
 static void draw_here(void) {
     draw_now();
     card_read();
 }
 static void draw_new(void) {
-    ops.far = 0;
+    ops.deep = 0;
     card_next();
 }

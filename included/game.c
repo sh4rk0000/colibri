@@ -361,7 +361,7 @@ static int64_t game_size(uint8_t wide, int line) {
 // the program asks for the color of a point, the graphics card paints it (see game_card.c). Without
 // a card it is done here: the image is cut in bands, that the cores share.
 
-enum { CLEAR, PIXELS, RECT, CIRCLE, LINE, LETTER, IMAGE, TRIANGLES };
+enum { CLEAR, PIXELS, BOX, CIRCLE, LINE, LETTER, IMAGE, TRIANGLES };
 enum { FLAT, SOLID, THROUGH }; // triangles: one over the other, or with distances. We see through the last ones
 enum { CORNER = 9 };           // x, y, 1 / distance, red, green, blue, opacity, and the place in the picture
 typedef struct Picture Picture;
@@ -409,7 +409,7 @@ static struct {
     uint32_t *pixels; // of game.picture
     size_t pixels_max;
     double points; // to paint
-    int far;       // the distances of this image: 0 none, 1 start now, 2 there are some
+    int deep;       // the distances of this image: 0 none, 1 start now, 2 there are some
 } ops;
 
 typedef struct {
@@ -482,7 +482,7 @@ static Op *op_all(int kind, Paint c) { // it hides all that was drawn before
     ops.n = 0;
     ops.points = 0;
     ops.corners_n = 0;
-    ops.far = 0;
+    ops.deep = 0;
     return op_new(kind, 0, 0, game.pw, game.ph, c);
 }
 
@@ -497,7 +497,7 @@ static void game_rect(double x, double y, double w, double h, Text *paint, doubl
     x = game_limit(x) * s, y = game_limit(y) * s, w = game_limit(w) * s, h = game_limit(h) * s;
     double left = floor(x + .5), right = floor(x + w + .5), top = floor(y + .5), bottom = floor(y + h + .5);
     double r = fmin(game_limit(round) * s, fmin(right - left, bottom - top) / 2);
-    Op *o = op_new(RECT, cut_x(left), cut_y(top), cut_x(right), cut_y(bottom), c);
+    Op *o = op_new(BOX, cut_x(left), cut_y(top), cut_x(right), cut_y(bottom), c);
     if (o) o->rect.left = left, o->rect.top = top, o->rect.right = right, o->rect.bottom = bottom, o->rect.r = r;
 }
 static void rect_paint(const Op *o, int y0, int y1) {

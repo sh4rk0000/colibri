@@ -36,8 +36,8 @@ static void *sys_card_picture(const Picture *p, int tiles); // tiles: with small
 static void sys_card_forget(void *picture);
 static int sys_card_letter(const Drawn *d); // puts it at d->card_x, d->card_y. NULL: a new empty picture
 // Draws card.shapes and ops.corners in the order of card.runs. `start`: from nothing, with this color.
-// `far`: 0 no distances, 1 new ones, 2 those that are there. 0: it doesn't work any more.
-static int sys_card_draw(int start, uint32_t rgb, int far);
+// `deep`: 0 no distances, 1 new ones, 2 those that are there. 0: it doesn't work any more.
+static int sys_card_draw(int start, uint32_t rgb, int deep);
 static int sys_card_read(void);  // to game.px
 static int sys_card_write(void); // from game.px
 static int sys_card_show(void);
@@ -66,7 +66,7 @@ static void card_read(void) {
     if (!sys_card_read()) card_stop();
     card.fresh = 1;
     // then a point, then a color again... each time, everybody waits: here is better until the next clear()
-    if (++card.reads == 4 && !ops.far) card.on = 0;
+    if (++card.reads == 4 && !ops.deep) card.on = 0;
 }
 static int card_shown(void) {
     if (card.ready < 1) return 0;
@@ -75,9 +75,9 @@ static int card_shown(void) {
         if (sys_card_write()) card.on = card.fresh = 1;
     }
     if (card.on && sys_card_show()) return 1;
-    card_read();
+    int here = !card.on || card.fresh || sys_card_read();
     card_stop();
-    return 0;
+    return !here; // this image is lost with the card: the one before stays in the window
 }
 
 static Run *card_run(int kind, Picture *p) {
@@ -115,10 +115,10 @@ static void card_shape(const Op *o) {
     card_run(-1, p)->n++;
     Shape *s = &card.shapes[card.shapes_n++];
     *s = (Shape){{0}};
-    int kind = o->kind - RECT, turned = 0; // rect 0, circle 1, line 2, letter 3, image 4, pixels 5
+    int kind = o->kind - BOX, turned = 0; // rect 0, circle 1, line 2, letter 3, image 4, pixels 5
     double mx = (o->x0 + o->x1) / 2., my = (o->y0 + o->y1) / 2.; // the middle: far from it, the numbers of a card are not exact
     FOUR(s->box, o->x0, o->y0, o->x1, o->y1);
-    if (o->kind == RECT) FOUR(s->p, o->rect.left, o->rect.top, o->rect.right, o->rect.bottom), s->q[0] = (float)o->rect.r;
+    if (o->kind == BOX) FOUR(s->p, o->rect.left, o->rect.top, o->rect.right, o->rect.bottom), s->q[0] = (float)o->rect.r;
     else if (o->kind == CIRCLE) FOUR(s->p, o->circle.x, o->circle.y, o->circle.r, 0);
     else if (o->kind == LINE) { // its direction, where it starts and ends in this direction, and how far it is on the side
         double dx = o->line.bx - o->line.ax, dy = o->line.by - o->line.ay, l = sqrt(dx * dx + dy * dy), ax = o->line.ax - mx, ay = o->line.ay - my;
@@ -146,9 +146,9 @@ static void card_shape(const Op *o) {
     FOUR(s->c, o->rgb, o->a / 255., kind, turned);
 }
 static int card_send(int *start, uint32_t rgb) {
-    int ok = sys_card_draw(*start, rgb, ops.far);
+    int ok = sys_card_draw(*start, rgb, ops.deep);
     *start = card.shapes_n = card.runs_n = 0;
-    if (ops.far) ops.far = 2;
+    if (ops.deep) ops.deep = 2;
     return ok;
 }
 static int card_draw(void) {
@@ -196,7 +196,7 @@ gone:
 here:
     if (!whole) card_read();
     card.on = 0;
-    if (ops.far) ops.far = 1;
+    if (ops.deep) ops.deep = 1;
     return 0;
 }
 
@@ -304,7 +304,7 @@ typedef struct {
 static struct {
     int state; // 1: ready, -1: this Mac can't
     Id device, queue, pipes[2][2], fars[3], samplers[2]; // pipes: for shapes or triangles, without and with distances
-    Id target, far, letters, white, layer, last; // last: what the card is doing
+    Id target, deep, letters, white, layer, last; // last: what the card is doing
     int w, h;
 } metal;
 static Id mac_new(const char *name) { return SEND0(Id, CLASS(name), "new"); }
@@ -408,7 +408,7 @@ static int metal_ready(void) { // is the last work of the card all right? And is
     if (metal.last && SEND0(unsigned long, metal.last, "status") == 5) return 0;
     if (metal.target && metal.w == card.w && metal.h == card.h) return 1;
     mac_free(&metal.target);
-    mac_free(&metal.far);
+    mac_free(&metal.deep);
     metal.w = card.w, metal.h = card.h;
     return metal.w <= 16384 && metal.h <= 16384 && (metal.target = metal_texture(80, metal.w, metal.h, 0, 5)) != NULL;
 }
@@ -420,10 +420,10 @@ static void metal_go(Id todo) {
 static Id metal_buffer(const void *data, size_t n) { // the card reads it later
     return SEND0(Id, SEND(Id, metal.device, "newBufferWithBytes:length:options:", (Id, Id, const void *, unsigned long, unsigned long), data, (unsigned long)n, 0ul), "autorelease");
 }
-static int sys_card_draw(int start, uint32_t rgb, int far) {
+static int sys_card_draw(int start, uint32_t rgb, int deep) {
     void *pool = mac_push();
     int ok = metal_ready();
-    if (ok && far && !metal.far) ok = (metal.far = metal_texture(252, metal.w, metal.h, 0, 5)) != NULL;
+    if (ok && deep && !metal.deep) ok = (metal.deep = metal_texture(252, metal.w, metal.h, 0, 5)) != NULL;
     if (ok) {
         Id todo = SEND0(Id, metal.queue, "commandBuffer"), plan = SEND0(Id, CLASS("MTLRenderPassDescriptor"), "renderPassDescriptor");
         Id to = SEND1(Id, SEND0(Id, plan, "colorAttachments"), "objectAtIndexedSubscript:", unsigned long, 0);
@@ -434,10 +434,10 @@ static int sys_card_draw(int start, uint32_t rgb, int far) {
         SEND1(void, to, "setLoadAction:", unsigned long, start ? 2 : 1);
         SEND1(void, to, "setStoreAction:", unsigned long, 1);
         SEND1(void, to, "setClearColor:", __typeof__(color), color);
-        if (far) {
+        if (deep) {
             to = SEND0(Id, plan, "depthAttachment");
-            SEND1(void, to, "setTexture:", Id, metal.far);
-            SEND1(void, to, "setLoadAction:", unsigned long, far == 1 ? 2 : 1);
+            SEND1(void, to, "setTexture:", Id, metal.deep);
+            SEND1(void, to, "setLoadAction:", unsigned long, deep == 1 ? 2 : 1);
             SEND1(void, to, "setStoreAction:", unsigned long, 1);
             SEND1(void, to, "setClearDepth:", double, 0);
         }
@@ -452,8 +452,8 @@ static int sys_card_draw(int start, uint32_t rgb, int far) {
             Run r = card.runs[i];
             int triangles = r.kind >= 0;
             if (r.kind != before) {
-                SEND1(void, pen, "setRenderPipelineState:", Id, metal.pipes[triangles][far > 0]);
-                if (far) SEND1(void, pen, "setDepthStencilState:", Id, metal.fars[triangles ? r.kind : FLAT]);
+                SEND1(void, pen, "setRenderPipelineState:", Id, metal.pipes[triangles][deep > 0]);
+                if (deep) SEND1(void, pen, "setDepthStencilState:", Id, metal.fars[triangles ? r.kind : FLAT]);
                 SEND(void, pen, "setVertexBuffer:offset:atIndex:", (Id, Id, Id, unsigned long, unsigned long), buffers[triangles], 0ul, 0ul);
             }
             before = r.kind;
@@ -542,7 +542,7 @@ static int sys_card_show(void) {
 static void sys_card_stop(void) {
     void *pool = mac_push();
     if (metal.layer) SEND0(void, metal.layer, "removeFromSuperlayer");
-    Id *all[] = {&metal.layer, &metal.target, &metal.far, &metal.letters, &metal.last};
+    Id *all[] = {&metal.layer, &metal.target, &metal.deep, &metal.letters, &metal.last};
     for (int i = 0; i < 5; i++) mac_free(all[i]);
     mac_pop(pool);
 }
@@ -593,7 +593,7 @@ PAGE(card_start) int page_card_start(const char *shaders, size_t n);
 PAGE(card_picture) int page_card_picture(const uint32_t *px, int w, int h, int tiles); // gives its number, or 0
 PAGE(card_forget) void page_card_forget(int picture);
 PAGE(card_letter) void page_card_letter(const uint8_t *a, int x, int y, int w, int h);
-PAGE(card_begin) int page_card_begin(int w, int h, int start, double r, double g, double b, int far, const Shape *shapes, int numbers, const float *corners, int more);
+PAGE(card_begin) int page_card_begin(int w, int h, int start, double r, double g, double b, int deep, const Shape *shapes, int numbers, const float *corners, int more);
 PAGE(card_run) void page_card_run(int kind, int first, int n, int picture);
 PAGE(card_read) int page_card_read(uint32_t *px, int w, int h);
 PAGE(card_write) int page_card_write(const uint32_t *px, int w, int h);
@@ -612,8 +612,8 @@ static int sys_card_letter(const Drawn *d) {
     else page_card_letter(NULL, 0, 0, LETTERS, LETTERS);
     return 1;
 }
-static int sys_card_draw(int start, uint32_t rgb, int far) {
-    if (!page_card_begin(card.w, card.h, start, (rgb >> 16) / 255., (rgb >> 8 & 255) / 255., (rgb & 255) / 255., far, card.shapes, card.shapes_n * (int)(sizeof(Shape) / sizeof(float)), ops.corners, (int)ops.corners_n)) return 0;
+static int sys_card_draw(int start, uint32_t rgb, int deep) {
+    if (!page_card_begin(card.w, card.h, start, (rgb >> 16) / 255., (rgb >> 8 & 255) / 255., (rgb & 255) / 255., deep, card.shapes, card.shapes_n * (int)(sizeof(Shape) / sizeof(float)), ops.corners, (int)ops.corners_n)) return 0;
     for (int i = 0; i < card.runs_n; i++) page_card_run(card.runs[i].kind, card.runs[i].first, card.runs[i].n, card.runs[i].p ? (int)(uintptr_t)card.runs[i].p->card[card.runs[i].kind >= 0] : 0);
     return 1;
 }
@@ -622,13 +622,316 @@ static int sys_card_write(void) { return page_card_write(game.px, card.w, card.h
 static int sys_card_show(void) { return page_card_show(); }
 static void sys_card_stop(void) {}
 
+#elif defined _WIN32
+// ---------------------------------------------------------------- game: the graphics card of Windows (Direct3D 11)
+// Nothing here has to exist: without its files, or without a real card, the processor draws.
+#define COBJMACROS
+#include <d3d11.h>
+
+static const char win_shader[] =
+    "#define V2 float2\n#define V3 float3\n#define V4 float4\n#define mix lerp\n#define PICTURES\n#define PICTURE(at) pic.SampleLevel(near_by, at, 0)\n"
+    "#define PICTURE_SIZE picture_size()\n#define LETTER(at) letters.Load(int3(int2(at), 0)).r\n" SHADER(
+    cbuffer Window : register(b0) { V2 size; V2 nothing_more; };
+    Texture2D<V4> pic : register(t0);
+    Texture2D<V4> letters : register(t1);
+    SamplerState near_by : register(s0);
+    SamplerState tiles : register(s1);
+    V2 picture_size() {
+        float w; float h;
+        pic.GetDimensions(w, h);
+        return V2(w, h);
+    }) COMMON_PLACE COMMON_SHAPE COMMON_CORNER SHADER(
+    struct ShapeOut {
+        V4 at : SV_Position;
+        nointerpolation V2 middle : A0;
+        nointerpolation V4 p : A1;
+        nointerpolation V4 q : A2;
+        nointerpolation V4 s : A3;
+        nointerpolation V4 c : A4;
+        nointerpolation V2 kind : A5;
+    };
+    ShapeOut shape_in(uint v : SV_VertexID, V4 box : A0, V4 p : A1, V4 q : A2, V4 s : A3, V4 c : A4) {
+        ShapeOut o;
+        V2 at = place(V2(v % 2, v / 2), box, p, q, c.z) / size;
+        o.at = V4(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0);
+        o.middle = (box.xy + box.zw) * 0.5;
+        o.p = p; o.q = q; o.s = s;
+        o.c = V4(rgb(c.x), c.y);
+        o.kind = c.zw;
+        return o;
+    }
+    V4 shape_out(ShapeOut i) : SV_Target { return shape(i.at.xy, i.middle, i.p, i.q, i.s, i.c, i.kind); }
+    struct CornerOut {
+        V4 at : SV_Position;
+        V4 c : A0;
+        V2 uv : A1;
+    };
+    CornerOut corner_in(V3 at : A0, V4 c : A1, V2 uv : A2) {
+        CornerOut o;
+        o.at = V4(at.x / size.x * 2.0 - 1.0, 1.0 - at.y / size.y * 2.0, 0.0, 1.0) / at.z + V4(0.0, 0.0, 0.0005, 0.0);
+        o.c = c;
+        o.uv = uv;
+        return o;
+    }
+    V4 corner_out(CornerOut i) : SV_Target {
+        V4 t = pic.Sample(tiles, i.uv);
+        if (nothing(i.c.a, t.a)) discard;
+        return corner(i.c, t);
+    }
+);
+static const GUID win_texture_id = {0x6f15aaf2, 0xd208, 0x4e89, {0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}};
+static const GUID win_dxgi_id = {0x54ec77fa, 0x1377, 0x44e6, {0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}};
+static const GUID win_factory_id = {0x7b7166ec, 0x21c7, 0x44ae, {0xb2, 0x1a, 0xc9, 0xae, 0x32, 0x1a, 0xe3, 0x69}};
+typedef struct {
+    ID3D11Buffer *b;
+    size_t room;
+} WinBuffer;
+static struct {
+    LONG state; // 1: ready, -1: not here
+    ID3D11Device *device;
+    ID3D11DeviceContext *pen;
+    ID3D11VertexShader *in[2]; // for shapes, for triangles
+    ID3D11PixelShader *out[2];
+    ID3D11InputLayout *parts[2];
+    ID3D11DepthStencilState *deeps[3];
+    ID3D11SamplerState *samplers[2];
+    ID3D11RasterizerState *both_sides;
+    ID3D11BlendState *over;
+    WinBuffer numbers[2], size;
+    ID3D11Texture2D *target, *deep, *letters;
+    ID3D11RenderTargetView *to;
+    ID3D11DepthStencilView *to_deep;
+    ID3D11ShaderResourceView *see_letters, *white;
+    IDXGISwapChain *window;
+    int w, h, win_w, win_h;
+} d3d;
+#define FREE(x) ((x) ? (void)IUnknown_Release((IUnknown *)(x)) : (void)0, (x) = NULL)
+
+static ID3D11Texture2D *d3d_texture(DXGI_FORMAT format, int w, int h, UINT use, int tiles) {
+    D3D11_TEXTURE2D_DESC d = {.Width = (UINT)w, .Height = (UINT)h, .MipLevels = tiles ? 0 : 1, .ArraySize = 1, .Format = format, .SampleDesc = {1, 0}, .BindFlags = use, .MiscFlags = tiles ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0};
+    ID3D11Texture2D *t = NULL;
+    return SUCCEEDED(ID3D11Device_CreateTexture2D(d3d.device, &d, NULL, &t)) ? t : NULL;
+}
+static ID3D11ShaderResourceView *d3d_picture(const uint32_t *px, int w, int h, int tiles) {
+    ID3D11Texture2D *t = d3d_texture(DXGI_FORMAT_B8G8R8A8_UNORM, w, h, D3D11_BIND_SHADER_RESOURCE | (tiles ? D3D11_BIND_RENDER_TARGET : 0), tiles);
+    ID3D11ShaderResourceView *see = NULL;
+    if (!t) return NULL;
+    ID3D11DeviceContext_UpdateSubresource(d3d.pen, (ID3D11Resource *)t, 0, NULL, px, (UINT)w * 4, 0);
+    if (FAILED(ID3D11Device_CreateShaderResourceView(d3d.device, (ID3D11Resource *)t, NULL, &see))) see = NULL;
+    if (see && tiles) ID3D11DeviceContext_GenerateMips(d3d.pen, see);
+    FREE(t); // the view keeps it
+    return see;
+}
+static int d3d_device(int tests) {
+    HMODULE lib = LoadLibraryA("d3d11.dll");
+    HRESULT(WINAPI * make)(IDXGIAdapter *, D3D_DRIVER_TYPE, HMODULE, UINT, const D3D_FEATURE_LEVEL *, UINT, UINT, ID3D11Device **, D3D_FEATURE_LEVEL *, ID3D11DeviceContext **);
+    if (!lib || !(*(void **)&make = (void *)GetProcAddress(lib, "D3D11CreateDevice"))) return 0;
+    static const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
+    if (FAILED(make(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 3, D3D11_SDK_VERSION, &d3d.device, NULL, &d3d.pen)))
+        return tests && SUCCEEDED(make(NULL, D3D_DRIVER_TYPE_WARP, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 3, D3D11_SDK_VERSION, &d3d.device, NULL, &d3d.pen));
+    // Windows also has a card that is only a program: ours is faster. The tests take it
+    IDXGIDevice *d = NULL;
+    IDXGIAdapter *a = NULL;
+    DXGI_ADAPTER_DESC about = {.VendorId = 0x1414};
+    if (SUCCEEDED(ID3D11Device_QueryInterface(d3d.device, &win_dxgi_id, (void **)&d)) && SUCCEEDED(IDXGIDevice_GetAdapter(d, &a))) IDXGIAdapter_GetDesc(a, &about);
+    FREE(a);
+    FREE(d);
+    return tests || about.VendorId != 0x1414;
+}
+static int d3d_make(int tests) {
+    if (!d3d_device(tests)) return 0;
+    HMODULE lib = LoadLibraryA("d3dcompiler_47.dll");
+    HRESULT(WINAPI * compile)(const void *, SIZE_T, const char *, const void *, void *, const char *, const char *, UINT, UINT, ID3D10Blob **, ID3D10Blob **);
+    if (!lib || !(*(void **)&compile = (void *)GetProcAddress(lib, "D3DCompile"))) return 0;
+    for (int k = 0; k < 2; k++) {
+        ID3D10Blob *in = NULL, *out = NULL, *bad = NULL;
+        HRESULT ok = compile(win_shader, sizeof win_shader - 1, NULL, NULL, NULL, k ? "corner_in" : "shape_in", "vs_4_0", 0, 0, &in, &bad);
+        if (SUCCEEDED(ok)) FREE(bad), ok = compile(win_shader, sizeof win_shader - 1, NULL, NULL, NULL, k ? "corner_out" : "shape_out", "ps_4_0", 0, 0, &out, &bad);
+        if (FAILED(ok)) {
+            if (tests && bad) fprintf(stderr, "%s\n", (const char *)ID3D10Blob_GetBufferPointer(bad));
+            return 0;
+        }
+        FREE(bad);
+        D3D11_INPUT_ELEMENT_DESC parts[5];
+        for (UINT i = 0; i < 5; i++)
+            parts[i] = (D3D11_INPUT_ELEMENT_DESC){"A", i, k && i == 0 ? DXGI_FORMAT_R32G32B32_FLOAT : k && i == 2 ? DXGI_FORMAT_R32G32_FLOAT : DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, k ? D3D11_INPUT_PER_VERTEX_DATA : D3D11_INPUT_PER_INSTANCE_DATA, k ? 0 : 1};
+        ok = ID3D11Device_CreateVertexShader(d3d.device, ID3D10Blob_GetBufferPointer(in), ID3D10Blob_GetBufferSize(in), NULL, &d3d.in[k]);
+        if (SUCCEEDED(ok)) ok = ID3D11Device_CreatePixelShader(d3d.device, ID3D10Blob_GetBufferPointer(out), ID3D10Blob_GetBufferSize(out), NULL, &d3d.out[k]);
+        if (SUCCEEDED(ok)) ok = ID3D11Device_CreateInputLayout(d3d.device, parts, k ? 3 : 5, ID3D10Blob_GetBufferPointer(in), ID3D10Blob_GetBufferSize(in), &d3d.parts[k]);
+        FREE(in);
+        FREE(out);
+        if (FAILED(ok)) return 0;
+        D3D11_SAMPLER_DESC s = {.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR, .MaxAnisotropy = 1, .ComparisonFunc = D3D11_COMPARISON_NEVER, .MaxLOD = D3D11_FLOAT32_MAX};
+        s.AddressU = s.AddressV = s.AddressW = k ? D3D11_TEXTURE_ADDRESS_WRAP : D3D11_TEXTURE_ADDRESS_CLAMP;
+        if (FAILED(ID3D11Device_CreateSamplerState(d3d.device, &s, &d3d.samplers[k]))) return 0;
+    }
+    for (int how = FLAT; how <= THROUGH; how++) {
+        D3D11_DEPTH_STENCIL_DESC d = {.DepthEnable = how != FLAT, .DepthWriteMask = how == SOLID ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO, .DepthFunc = D3D11_COMPARISON_GREATER};
+        d.FrontFace = d.BackFace = (D3D11_DEPTH_STENCILOP_DESC){D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_COMPARISON_ALWAYS};
+        if (FAILED(ID3D11Device_CreateDepthStencilState(d3d.device, &d, &d3d.deeps[how]))) return 0;
+    }
+    D3D11_RASTERIZER_DESC r = {.FillMode = D3D11_FILL_SOLID, .CullMode = D3D11_CULL_NONE, .DepthClipEnable = TRUE};
+    D3D11_BLEND_DESC b = {.RenderTarget = {{TRUE, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL}}};
+    uint32_t dot = 0xffffffff;
+    return SUCCEEDED(ID3D11Device_CreateRasterizerState(d3d.device, &r, &d3d.both_sides)) && SUCCEEDED(ID3D11Device_CreateBlendState(d3d.device, &b, &d3d.over)) &&
+           (d3d.white = d3d_picture(&dot, 1, 1, 0)) != NULL && sys_card_letter(NULL);
+}
+static DWORD WINAPI d3d_start(void *tests) { // the shaders take a moment: the game starts without waiting
+    LONG state = d3d_make(tests != NULL) ? 1 : -1;
+    InterlockedExchange(&d3d.state, state);
+    return 0;
+}
+static void sys_card_start(int wait) {
+    if (wait) {
+        d3d_start(&d3d);
+        return;
+    }
+    HANDLE t = CreateThread(NULL, 0, d3d_start, getenv("COLIBRI_CARD") ? &d3d : NULL, 0, NULL);
+    if (t) CloseHandle(t);
+    else d3d.state = -1;
+}
+static int sys_card_ready(void) { return (int)InterlockedCompareExchange(&d3d.state, 0, 0); }
+static void *sys_card_picture(const Picture *p, int tiles) { return d3d_picture(p->px, p->w, p->h, tiles); }
+static void sys_card_forget(void *picture) { FREE(picture); }
+static int sys_card_letter(const Drawn *d) {
+    if (d) {
+        D3D11_BOX box = {(UINT)d->card_x, (UINT)d->card_y, 0, (UINT)(d->card_x + d->w), (UINT)(d->card_y + d->h), 1};
+        ID3D11DeviceContext_UpdateSubresource(d3d.pen, (ID3D11Resource *)d3d.letters, 0, &box, d->a, (UINT)d->w, 0);
+        return 1;
+    }
+    FREE(d3d.see_letters);
+    FREE(d3d.letters);
+    d3d.letters = d3d_texture(DXGI_FORMAT_R8_UNORM, LETTERS, LETTERS, D3D11_BIND_SHADER_RESOURCE, 0);
+    return d3d.letters && SUCCEEDED(ID3D11Device_CreateShaderResourceView(d3d.device, (ID3D11Resource *)d3d.letters, NULL, &d3d.see_letters));
+}
+static int d3d_ready(void) { // is the card still there? And is there a picture to draw in?
+    if (FAILED(ID3D11Device_GetDeviceRemovedReason(d3d.device))) return 0;
+    if (d3d.to && d3d.w == card.w && d3d.h == card.h) return 1;
+    FREE(d3d.to);
+    FREE(d3d.target);
+    FREE(d3d.to_deep);
+    FREE(d3d.deep);
+    d3d.w = card.w, d3d.h = card.h;
+    d3d.target = d3d_texture(DXGI_FORMAT_B8G8R8A8_UNORM, d3d.w, d3d.h, D3D11_BIND_RENDER_TARGET, 0);
+    return d3d.target && SUCCEEDED(ID3D11Device_CreateRenderTargetView(d3d.device, (ID3D11Resource *)d3d.target, NULL, &d3d.to));
+}
+static int d3d_fill(WinBuffer *b, const void *data, size_t n, UINT use) {
+    if (n > b->room) {
+        D3D11_BUFFER_DESC d = {.ByteWidth = (UINT)(n + n / 2 + 15) & ~15u, .Usage = D3D11_USAGE_DYNAMIC, .BindFlags = use, .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE};
+        FREE(b->b);
+        b->room = 0;
+        if (n > (size_t)1 << 30 || FAILED(ID3D11Device_CreateBuffer(d3d.device, &d, NULL, &b->b))) return 0;
+        b->room = d.ByteWidth;
+    }
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (n && FAILED(ID3D11DeviceContext_Map(d3d.pen, (ID3D11Resource *)b->b, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return 0;
+    if (n) memcpy(m.pData, data, n), ID3D11DeviceContext_Unmap(d3d.pen, (ID3D11Resource *)b->b, 0);
+    return 1;
+}
+static int sys_card_draw(int start, uint32_t rgb, int deep) {
+    float size[4] = {(float)card.w, (float)card.h, 0, 0}, color[4] = {(float)(rgb >> 16) / 255, (float)(rgb >> 8 & 255) / 255, (float)(rgb & 255) / 255, 1};
+    if (!d3d_ready()) return 0;
+    if (deep && !d3d.to_deep) {
+        d3d.deep = d3d_texture(DXGI_FORMAT_D32_FLOAT, d3d.w, d3d.h, D3D11_BIND_DEPTH_STENCIL, 0);
+        if (!d3d.deep || FAILED(ID3D11Device_CreateDepthStencilView(d3d.device, (ID3D11Resource *)d3d.deep, NULL, &d3d.to_deep))) return 0;
+    }
+    if (!d3d_fill(&d3d.size, size, sizeof size, D3D11_BIND_CONSTANT_BUFFER) || !d3d_fill(&d3d.numbers[0], card.shapes, (size_t)card.shapes_n * sizeof(Shape), D3D11_BIND_VERTEX_BUFFER) ||
+        !d3d_fill(&d3d.numbers[1], ops.corners, ops.corners_n * sizeof(float), D3D11_BIND_VERTEX_BUFFER)) return 0;
+    ID3D11DeviceContext *pen = d3d.pen;
+    D3D11_VIEWPORT all = {0, 0, size[0], size[1], 0, 1};
+    if (start) ID3D11DeviceContext_ClearRenderTargetView(pen, d3d.to, color);
+    if (deep == 1) ID3D11DeviceContext_ClearDepthStencilView(pen, d3d.to_deep, D3D11_CLEAR_DEPTH, 0, 0);
+    ID3D11DeviceContext_OMSetRenderTargets(pen, 1, &d3d.to, deep ? d3d.to_deep : NULL);
+    ID3D11DeviceContext_OMSetBlendState(pen, d3d.over, NULL, 0xffffffff);
+    ID3D11DeviceContext_RSSetState(pen, d3d.both_sides);
+    ID3D11DeviceContext_RSSetViewports(pen, 1, &all);
+    ID3D11DeviceContext_VSSetConstantBuffers(pen, 0, 1, &d3d.size.b);
+    ID3D11DeviceContext_PSSetSamplers(pen, 0, 2, d3d.samplers);
+    ID3D11DeviceContext_PSSetShaderResources(pen, 1, 1, &d3d.see_letters);
+    for (int i = 0, before = -2; i < card.runs_n; i++) {
+        Run r = card.runs[i];
+        int k = r.kind >= 0;
+        if (r.kind != before) {
+            UINT row = k ? CORNER * sizeof(float) : sizeof(Shape), from = 0;
+            ID3D11DeviceContext_IASetInputLayout(pen, d3d.parts[k]);
+            ID3D11DeviceContext_IASetPrimitiveTopology(pen, k ? D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST : D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            ID3D11DeviceContext_IASetVertexBuffers(pen, 0, 1, &d3d.numbers[k].b, &row, &from);
+            ID3D11DeviceContext_VSSetShader(pen, d3d.in[k], NULL, 0);
+            ID3D11DeviceContext_PSSetShader(pen, d3d.out[k], NULL, 0);
+            ID3D11DeviceContext_OMSetDepthStencilState(pen, d3d.deeps[k ? r.kind : FLAT], 0);
+        }
+        before = r.kind;
+        ID3D11ShaderResourceView *see = r.p ? r.p->card[k] : d3d.white;
+        ID3D11DeviceContext_PSSetShaderResources(pen, 0, 1, &see);
+        if (k) ID3D11DeviceContext_Draw(pen, (UINT)r.n, (UINT)r.first);
+        else ID3D11DeviceContext_DrawInstanced(pen, 4, (UINT)r.n, 0, (UINT)r.first);
+    }
+    return 1;
+}
+static int sys_card_read(void) {
+    D3D11_TEXTURE2D_DESC d = {.Width = (UINT)d3d.w, .Height = (UINT)d3d.h, .MipLevels = 1, .ArraySize = 1, .Format = DXGI_FORMAT_B8G8R8A8_UNORM, .SampleDesc = {1, 0}, .Usage = D3D11_USAGE_STAGING, .CPUAccessFlags = D3D11_CPU_ACCESS_READ};
+    ID3D11Texture2D *t = NULL;
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (!d3d.target || FAILED(ID3D11Device_CreateTexture2D(d3d.device, &d, NULL, &t))) return 0;
+    ID3D11DeviceContext_CopyResource(d3d.pen, (ID3D11Resource *)t, (ID3D11Resource *)d3d.target);
+    int ok = SUCCEEDED(ID3D11DeviceContext_Map(d3d.pen, (ID3D11Resource *)t, 0, D3D11_MAP_READ, 0, &m));
+    for (int y = 0; ok && y < d3d.h; y++) memcpy(game.px + (size_t)y * (size_t)d3d.w, (const char *)m.pData + (size_t)y * m.RowPitch, (size_t)d3d.w * 4);
+    if (ok) ID3D11DeviceContext_Unmap(d3d.pen, (ID3D11Resource *)t, 0);
+    FREE(t);
+    return ok;
+}
+static int sys_card_write(void) {
+    if (!d3d_ready()) return 0;
+    ID3D11DeviceContext_UpdateSubresource(d3d.pen, (ID3D11Resource *)d3d.target, 0, NULL, game.px, (UINT)d3d.w * 4, 0);
+    return 1;
+}
+static int d3d_window(void) {
+    IDXGIDevice *d = NULL;
+    IDXGIAdapter *a = NULL;
+    IDXGIFactory *f = NULL;
+    // this kind of window (DISCARD) still lets the processor draw in it, if the card goes away
+    DXGI_SWAP_CHAIN_DESC about = {.BufferDesc = {.Width = (UINT)game.win_w, .Height = (UINT)game.win_h, .Format = DXGI_FORMAT_B8G8R8A8_UNORM}, .SampleDesc = {1, 0}, .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT, .BufferCount = 1, .OutputWindow = win, .Windowed = TRUE, .SwapEffect = DXGI_SWAP_EFFECT_DISCARD};
+    int ok = SUCCEEDED(ID3D11Device_QueryInterface(d3d.device, &win_dxgi_id, (void **)&d)) && SUCCEEDED(IDXGIDevice_GetAdapter(d, &a)) && SUCCEEDED(IDXGIAdapter_GetParent(a, &win_factory_id, (void **)&f)) &&
+             SUCCEEDED(IDXGIFactory_CreateSwapChain(f, (IUnknown *)d3d.device, &about, &d3d.window));
+    if (ok) IDXGIFactory_MakeWindowAssociation(f, win, DXGI_MWA_NO_WINDOW_CHANGES); // Alt and Enter are for the program
+    FREE(f);
+    FREE(a);
+    FREE(d);
+    d3d.win_w = game.win_w, d3d.win_h = game.win_h;
+    return ok;
+}
+static int sys_card_show(void) {
+    if (IsIconic(win)) return 1;
+    if (!d3d.window && !d3d_window()) return 0;
+    if (d3d.win_w != game.win_w || d3d.win_h != game.win_h) {
+        if (FAILED(IDXGISwapChain_ResizeBuffers(d3d.window, 1, (UINT)game.win_w, (UINT)game.win_h, DXGI_FORMAT_B8G8R8A8_UNORM, 0))) return 0;
+        d3d.win_w = game.win_w, d3d.win_h = game.win_h;
+    }
+    ID3D11Texture2D *screen = NULL;
+    ID3D11RenderTargetView *all = NULL;
+    static const float black[4] = {0, 0, 0, 1};
+    if (FAILED(IDXGISwapChain_GetBuffer(d3d.window, 0, &win_texture_id, (void **)&screen))) return 0;
+    if ((card.w < game.win_w || card.h < game.win_h) && SUCCEEDED(ID3D11Device_CreateRenderTargetView(d3d.device, (ID3D11Resource *)screen, NULL, &all))) ID3D11DeviceContext_ClearRenderTargetView(d3d.pen, all, black);
+    ID3D11DeviceContext_CopySubresourceRegion(d3d.pen, (ID3D11Resource *)screen, 0, (UINT)game.px_x, (UINT)game.px_y, 0, (ID3D11Resource *)d3d.target, 0, NULL);
+    FREE(all);
+    FREE(screen);
+    return SUCCEEDED(IDXGISwapChain_Present(d3d.window, 0, 0)); // windows are always shown without tearing
+}
+static void sys_card_stop(void) {
+    FREE(d3d.window);
+    FREE(d3d.to);
+    FREE(d3d.target);
+    FREE(d3d.to_deep);
+    FREE(d3d.deep);
+}
+
 #else
 static void sys_card_start(int wait) { (void)wait; }
 static int sys_card_ready(void) { return -1; }
 static void *sys_card_picture(const Picture *p, int tiles) { return (void)p, (void)tiles, NULL; }
 static void sys_card_forget(void *picture) { (void)picture; }
 static int sys_card_letter(const Drawn *d) { return (void)d, 0; }
-static int sys_card_draw(int start, uint32_t rgb, int far) { return (void)start, (void)rgb, (void)far, 0; }
+static int sys_card_draw(int start, uint32_t rgb, int deep) { return (void)start, (void)rgb, (void)deep, 0; }
 static int sys_card_read(void) { return 0; }
 static int sys_card_write(void) { return 0; }
 static int sys_card_show(void) { return 0; }

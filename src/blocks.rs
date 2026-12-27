@@ -1,7 +1,8 @@
 //! `coli blocks`: Blockibri on this computer. A small web server for one page (the folder `blocks`),
 //! that really runs, saves and builds the programs of the folder where it was started.
 //! Only this computer can reach it, and only with the secret that is in its address: another web
-//! page can't use it. It stops by itself when its page is closed.
+//! page can't use it. The browser gets this address in a way that the other users of the computer don't
+//! see, or their questions are refused (see `open` and `stranger`). It stops by itself when its page is closed.
 
 use crate::{check, language, stop, syntax, tidy, trace, tree};
 use std::hash::{BuildHasher, Hash, Hasher};
@@ -140,19 +141,52 @@ fn secret() -> String {
     (0..2u8).map(|i| format!("{:016x}", keys.hash_one(i))).collect()
 }
 
+/// All the users of a Mac or a Linux can see the words given to a program, and the secret is in the address.
+/// So on a Mac it goes another way; on Linux `stranger` refuses the others; Windows hides these words.
 fn open(address: &str) {
     let mut c = if cfg!(target_os = "macos") {
-        Command::new("open")
+        Command::new("/usr/bin/osascript")
     } else if cfg!(windows) {
         let mut c = Command::new("rundll32");
-        c.arg("url.dll,FileProtocolHandler");
+        c.args(["url.dll,FileProtocolHandler", address]);
         c
     } else {
-        Command::new("xdg-open")
+        let mut c = Command::new("xdg-open");
+        c.arg(address);
+        c
     };
-    if c.arg(address).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_err() {
+    let started = c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let done = started.and_then(|mut c| {
+        let mut input = c.stdin.take().unwrap(); // closed at the end: nothing more comes
+        if cfg!(target_os = "macos") { input.write_all(format!("open location \"{address}\"\n").as_bytes()) } else { Ok(()) }
+    });
+    if done.is_err() {
         println!("Open this address in your browser.");
     }
+}
+
+/// Is it somebody else of this computer? Linux says who has each connection in /proc/net/tcp:
+/// "1: 0100007F:9C40 0100007F:12F2 01 00000000:00000000 00:00000000 00000000 1000 ...", with the ports in
+/// base 16, 01 for a connection that both sides hold, and the number of the user. 0 is the system, that
+/// brings the questions of the browser of Windows to a Linux inside it.
+#[cfg(any(test, target_os = "linux"))]
+fn stranger(table: &str, from: u16, to: u16, me: u32) -> bool {
+    let port = |t: &str| t.rsplit_once(':').and_then(|(_, p)| u16::from_str_radix(p, 16).ok());
+    let rows = || table.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|r| r.len() > 7);
+    let known = rows().any(|r| port(r[1]) == Some(to) && r[3] == "0A"); // our own door: else this system doesn't tell
+    let fine = |r: Vec<&str>| (port(r[1]), port(r[2]), r[3]) == (Some(from), Some(to), "01") && r[7].parse().is_ok_and(|u: u32| u == me || u == 0);
+    known && !rows().any(fine) // who has already left is not there: a browser waits for the answer
+}
+#[cfg(target_os = "linux")]
+fn from_stranger(c: &TcpStream) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let table = |n: &str| std::fs::read_to_string(n).unwrap_or_default();
+    let (Ok(from), Ok(to), Ok(me)) = (c.peer_addr(), c.local_addr(), std::fs::metadata("/proc/self")) else { return false };
+    stranger(&(table("/proc/net/tcp") + &table("/proc/net/tcp6")), from.port(), to.port(), me.uid())
+}
+#[cfg(not(target_os = "linux"))]
+fn from_stranger(_: &TcpStream) -> bool {
+    false
 }
 
 /// Only a file of this folder, never a hidden one or a path.
@@ -275,7 +309,7 @@ impl Server {
         let mut words = first.split(' ');
         let (method, place) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
         let host = header("Host").unwrap_or_default();
-        let ours = self.host.contains(&host) && header("Origin").is_none_or(|o| o == format!("http://{host}"));
+        let ours = !from_stranger(c) && self.host.contains(&host) && header("Origin").is_none_or(|o| o == format!("http://{host}"));
         let (place, query) = place.split_once('?').unwrap_or((place, ""));
         let path = place.strip_prefix('/').and_then(|p| p.strip_prefix(&self.secret)).and_then(|p| p.strip_prefix('/'));
         let (Some(path), true) = (path, ours) else { return Ok(Err("403")) };
@@ -529,4 +563,17 @@ fn page(c: &mut TcpStream, path: &str) -> std::io::Result<()> {
         return send(c, "200", kind, text.as_bytes());
     }
     send(c, "200", kind, bytes)
+}
+
+#[test]
+fn the_other_users_of_a_linux_are_refused() {
+    let row = |from: &str, to: &str, state: &str, user: u32| ["1:", &format!("0100007F:{from}"), &format!("0100007F:{to}"), state, "0:0", "0:0", "0", &user.to_string(), "0"].join(" ") + "\n";
+    let door = row("12F2", "0000", "0A", 1000);
+    let mine = door + &row("12F2", "9C40", "01", 1000); // and our side of the connection
+    let asks = |line: &str| stranger(&(mine.clone() + line), 0x9C40, 0x12F2, 1000);
+    assert!(!asks(&row("9C40", "12F2", "01", 1000)) && !asks(&row("9C40", "12F2", "01", 0)));
+    assert!(asks(&row("9C40", "12F2", "01", 1001)));
+    assert!(asks(&row("9C41", "12F2", "01", 1000)) && asks("")); // somebody else is not enough
+    assert!(asks(&row("9C40", "12F2", "06", 0))); // it left at once: Linux has forgotten who it was
+    assert!(!stranger("", 0x9C40, 0x12F2, 1000) && !stranger(&row("0016", "0000", "0A", 0), 0x9C40, 0x12F2, 1000)); // this system says nothing
 }

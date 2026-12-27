@@ -450,3 +450,12 @@ print(net.Client().zzz)
 ---
 line 2: a net.Client has no `zzz`
 Hint: it has: open, news, text, name, host
+===
+rows = [[1, 2], [3, 4], [5, 6], [7, 8]]
+t = 0
+for i in 0 to 1
+    t += rows[0][i]
+    t += rows[pi][i]
+print(t)
+---
+line 5: a whole number is needed here, but this is 3.14159265358979 (you can use round)

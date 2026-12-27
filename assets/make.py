@@ -8,13 +8,17 @@ MONO = "ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',m
 
 # name, what it measures, seconds for Colibri, Rust, Python (from bench/run.py on an Apple M4)
 SPEED = [
-    ("matrix", "decimals in lists", 0.053, 0.105, 14.6),
-    ("sort", "5 million numbers", 0.061, 0.109, 3.2),
-    ("words", "texts and maps", 0.208, 0.274, 1.5),
-    ("fib", "function calls", 0.226, 0.174, 14.2),
-    ("sieve", "true/false list", 0.046, 0.033, 3.1),
-    ("nbody", "decimals in things", 0.179, 0.124, 31.2),
-    ("trees", "many small objects", 0.104, 0.095, 14.2),
+    ("matrix", "decimals in lists", 0.053, 0.105, 13.9),
+    ("sort", "5 million numbers", 0.057, 0.105, 2.9),
+    ("fib", "function calls", 0.115, 0.168, 13.9),
+    ("chains", "a map of numbers", 0.076, 0.105, 0.7),
+    ("words", "texts and maps", 0.197, 0.270, 1.5),
+    ("people", "sorting things", 0.041, 0.051, 1.3),
+    ("letters", "a text, letter by letter", 0.134, 0.152, 4.8),
+    ("sieve", "true/false list", 0.025, 0.027, 2.9),
+    ("trees", "many small objects", 0.090, 0.090, 11.9),
+    ("image", "lists of lists", 0.067, 0.059, 13.4),
+    ("nbody", "decimals in things", 0.176, 0.123, 30.3),
 ]
 THEMES = {
     "light": dict(ink="#191919", soft="#59636e", line="#d1d9e0", word="#0b1f1c", a="#00b894", b="#f47230",
@@ -249,7 +253,7 @@ def speed(t, c):
             b += f'<text x="{x0 + w + 8:.1f}" y="{yy + 11.500}" font-size="12.500" font-weight="{600 if best else 400}" fill="{c["ink"] if best else c["soft"]}">{v[j] * 1000:.0f}</text>'
         b += f'<text x="960" y="{y + 23}" text-anchor="end" fill="{c["soft"]}">{v[2] / v[0]:.0f}× as long</text>'
     b += f'<path d="M{x0 - .5} {top - 4}V{h - 14}" stroke="{c["line"]}"/></g>'
-    save(f"speed-{t}.svg", 960, h, b, "Time of seven programs in Colibri and Rust. The numbers are in the table below the picture.")
+    save(f"speed-{t}.svg", 960, h, b, "Time of eleven programs in Colibri and Rust. The numbers are in the table below the picture.")
 
 # ------------------------------------------------------------------ how it works
 def how(t, c):

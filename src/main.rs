@@ -286,16 +286,17 @@ impl Compiler {
         }
         #[cfg(target_arch = "x86_64")]
         if self.zig.is_some() && self.target.is_none() {
-            // this program stays on this computer: it can use all of the processor
-            for (has, flag) in [
-                (is_x86_feature_detected!("avx2"), "-mavx2"),
-                (is_x86_feature_detected!("bmi1"), "-mbmi"),
-                (is_x86_feature_detected!("bmi2"), "-mbmi2"),
-                (is_x86_feature_detected!("lzcnt"), "-mlzcnt"),
-                (is_x86_feature_detected!("popcnt"), "-mpopcnt"),
+            // this program stays on this computer: it can use all of the processor. Said this way only
+            // for our own file: -mavx2 would also make zig prepare the C libraries again
+            for (has, feature) in [
+                (is_x86_feature_detected!("avx2"), "+avx2"),
+                (is_x86_feature_detected!("bmi1"), "+bmi"),
+                (is_x86_feature_detected!("bmi2"), "+bmi2"),
+                (is_x86_feature_detected!("lzcnt"), "+lzcnt"),
+                (is_x86_feature_detected!("popcnt"), "+popcnt"),
             ] {
                 if has {
-                    c.arg(flag);
+                    c.args(["-Xclang", "-target-feature", "-Xclang", feature]);
                 }
             }
         }
@@ -366,8 +367,8 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
         } else {
             c.arg("-lm");
         }
-        if target.is_some() {
-            c.arg("-s");
+        if cc.zig.is_some() {
+            c.arg("-s"); // always: zig has other C libraries for programs without it
         }
         c.output().unwrap_or_else(|e| {
             let _ = std::fs::remove_dir_all(&work);

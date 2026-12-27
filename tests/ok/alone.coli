@@ -1,0 +1,245 @@
+# Small things that only one place knows are not made in the memory. Everything here
+# would print something else if the compiler was wrong about who knows them.
+thing Vec
+    x = 0.0
+    y = 0.0
+
+    func plus(b)
+        return Vec(x + b.x, y + b.y)
+    func times(k)
+        return Vec(x * k, y * k)
+    func turn()
+        x, y = -y, x
+        return self
+    func same(other)
+        return self == other
+    func show()
+        return "({x}, {y})"
+    func both(b, c)
+        return plus(b).plus(c)
+
+# ---- variables
+a = Vec(1, 2)
+b = a                                   # two names
+b.x = 10
+a = a.plus(a)
+print(a.show(), b.show(), a == b, b == b, b.same(b), b.same(a))
+
+func names()
+    a = Vec(1, 2)
+    old = a
+    a = Vec(3, 4)                       # another one: `old` must not see it
+    a.x += 1
+    old.y += 1
+    c = Vec(5, 6)
+    c = c.plus(c).times(2)
+    c = c.times(c.x)
+    d, e = Vec(1, 1), Vec(2, 2)
+    d, e = e, d
+    d.x = 7
+    return [a.show(), old.show(), c.show(), d.show(), e.show()]
+print(names().join(" "))
+
+func best(n)                            # the one of another turn
+    top = Vec()
+    all = Vec()
+    for i in 1 to n
+        v = Vec(i * 7 % 11, i)
+        if v.x > top.x
+            top = v
+        v.y += 100
+        all = all.plus(v)
+    return [top, all]
+print(best(9))
+
+func self_given()
+    v = Vec(1, 2)
+    w = v.turn()                        # gives v itself
+    w.x = 50
+    return v.show() + w.show()
+print(self_given())
+
+func choose(yes)
+    v = Vec(1, 1) if yes else Vec(2, 2)
+    w = v if yes else Vec(3, 3)
+    w.x += 5
+    return v.show() + w.show() + (Vec(7, 8) if yes else v).show()
+print(choose(true), choose(false))
+
+# ---- functions that give a new thing, or not always
+func middle(a, b)
+    m = a.plus(b)
+    m = m.times(0.5)
+    return m
+func first(a, b)
+    return a if a.x < b.x else b
+func sometimes(a, new)
+    if new
+        return Vec(a.x, a.y)
+    return a
+func far(n, v)
+    if n == 0
+        return v.times(1)
+    return far(n - 1, v.plus(Vec(1, n)))
+func test_functions()
+    a = Vec(1, 2)
+    b = Vec(3, 4)
+    first(a, b).x = 100
+    sometimes(a, true).y = 200
+    sometimes(a, false).y = 300
+    m = middle(a, b)
+    middle(a, b).x = 9
+    far(3, m)
+    return [a, b, m, far(1000, m), middle(a, middle(b, m)).both(a, b)]
+print(test_functions())
+hidden = Vec(4, 4)
+func from_main()
+    return hidden
+from_main().x = 5
+print(hidden, Vec(1, 2).plus(Vec(3, 4)), "{Vec(5, 6).times(2)}", text(Vec(7, 8)))
+
+# ---- fields
+thing Bit
+    pos = Vec()
+    vel = Vec(1, 1)
+    old = Vec()
+    name = ""
+
+    func move(dt)
+        pos = pos.plus(vel.times(dt))
+        return pos.x
+    func remember()
+        old = pos                       # two fields know it
+    func jump()
+        pos = Vec(1000, 1000)
+        return 1
+
+bits = [Bit(Vec(i, i), name = "b{i}") for i in 1 to 3]
+for b in bits
+    b.move(0.5)
+    b.remember()
+    b.move(1)
+print(bits)
+bits[0].pos.x = 77
+print(bits[0].old.x, bits[0].pos.x)
+
+# the thing of a field is given to a function, that changes this field at the same time
+thing Ship
+    at = Vec(1, 2)
+    speed = Vec(3, 4)
+    aim = Vec(5, 6)
+    home = Vec(7, 8)
+
+    func go(from)
+        at = Vec(100, 200)
+        return from.x
+    func stop()
+        speed = Vec()
+        return 1
+    func deep()
+        return stop() + 1
+    func turned()
+        aim = Vec(aim.y, aim.x)
+        return aim.x
+    func back(s)
+        s.home = Vec(0, 0)
+        return s.home.x + x_of(s.home)
+func x_of(v)
+    return v.x
+func add(v, n)
+    return v.x + v.y + n
+s = Ship()
+print(s.go(s.at), s.at.x, add(s.speed, s.deep()), s.speed.x, s.aim.x + s.turned(), s.back(s))
+s.aim.x += s.turned()
+print(s.aim)
+t = Ship(at = s.at, aim = Vec(1, 1).plus(s.home))
+t.at.x = -1
+print(s.at, t.aim)
+
+# ---- lists, maps, functions as values
+list = [Vec(3, 1), Vec(1, 2), Vec(2, 3)]
+v = Vec(9, 9)
+list.add(v)
+v.x = 0
+list.sort_by("x")
+for p in list
+    p.y += 10
+print(list, v)
+for i in 0 to len(list) - 1
+    list[i] = list[i].plus(list[0])
+print(list, v, v in list, list[0] in list)
+map = {"a": Vec(1, 1)}
+m = map.get("b", Vec(2, 2))
+m.x = 3
+n = map["a"]
+n.x = 4
+print(map, m)
+func grow(v)
+    return v.times(3)
+func keep(v)
+    list.add(v)
+    return v
+for f in [grow, keep, v.plus]
+    print(f(Vec(1, 2)))
+print(len(list), list[4])
+list.sort_by(first_y)
+func first_y(v)
+    return v.times(-1).y
+print(list[0].y)
+turn = v.turn
+turn()
+print(v)
+
+# ---- things with lists and texts inside
+thing Bag
+    items = []
+    size = Vec()
+    label = "bag"
+    func with(x)
+        return Bag(items + [x], size.plus(Vec(1, x)), label + "{x}")
+func fill(n)
+    b = Bag()
+    for i in 1 to n
+        b = b.with(i)
+        c = b.with(-1)
+        c.items.add(5)
+    return b
+big = fill(20)
+print(big.items, big.size, big.label, fill(2))
+
+# ---- a try, and several cores
+func risky(n)
+    v = Vec(n, n)
+    try
+        v = v.plus(Vec(1, 1))
+        v.x += 1
+        print(10 // n)
+        v = Vec(50, 50)
+    catch
+        v.y = -1
+    return v
+print(risky(0), risky(5))
+func work(n, from)
+    total = Vec()
+    here = Vec(n, 0)
+    here.y = 2
+    for i in 1 to 10
+        total = total.plus(here).plus(from)
+    b = Bit(total)
+    b.move(1)
+    b.pos.x += 1
+    return b.pos
+base = Vec(1, 1)
+func all_work()
+    from = Vec(1, 1)
+    from = from.times(2)
+    return parallel [work(n, from).plus(base).times(from.x) for n in 1 to 4]
+print(all_work())
+func shift(v)
+    v.x += 1
+    return v.x
+print(parallel [shift(Vec(n, n)) for n in 1 to 3])
+try
+    print(parallel [shift(base) for n in 1 to 3])
+catch problem
+    print(problem)

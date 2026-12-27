@@ -73,7 +73,7 @@ pub fn start(args: &[String]) {
     let quiet = args.iter().any(|a| a == "--no-browser");
     let files: Vec<&String> = args.iter().filter(|a| *a != "--no-browser").collect();
     if let Some(o) = files.iter().find(|a| a.starts_with('-')) {
-        stop(&format!("Error: I don't know the option {o}\nHint: coli blocks game.coli"));
+        stop(&format!("Error: I don't know the option {o}\nHint: coli blocks app.coli"));
     }
     let mut first = String::new();
     if let Some(f) = files.first() {
@@ -82,7 +82,7 @@ pub fn start(args: &[String]) {
         if !name.is_empty() {
             first = if name.ends_with(".coli") { name.to_string() } else { format!("{name}.coli") };
             if !good_name(&first) {
-                stop(&format!("Error: `{name}` can't be the name of a program\nHint: use letters, digits, - and _, for example: coli blocks game.coli"));
+                stop(&format!("Error: `{name}` can't be the name of a program\nHint: use letters, digits, - and _, for example: coli blocks app.coli"));
             }
         }
         if !folder.as_os_str().is_empty() {

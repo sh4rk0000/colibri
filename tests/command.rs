@@ -28,7 +28,7 @@ fn commands() {
     good("", "coli new hello");
     assert_eq!(coli(""), coli("help"));
     assert_eq!(coli(""), coli("run --help"));
-    bad("run", "which file?\nHint: coli run game.coli   (no program yet? coli new game)");
+    bad("run", "which file?\nHint: coli run app.coli   (no program yet? coli new app)");
     bad("new", "which name?\nHint: coli new hello");
     bad("new a/b", "`a/b` can't be the name of a program\nHint: use letters, digits, - and _, for example: coli new hello");
     good("new game", "coli run game.coli");
@@ -54,8 +54,8 @@ fn commands() {
     bad("rum zoo.coli", "I don't know the command rum\nHint: did you mean coli run?");
     bad("dance", "I don't know the command dance\nHint: coli help shows them all");
     bad("build --windows", "which file?\nHint: coli build zoo.coli");
-    bad("build zoo.coli --mak", "I don't know the option --mak\nHint: coli build game.coli --windows --linux --mac --web -o name");
-    bad("tidy --chek zoo.coli", "I don't know the option --chek\nHint: coli tidy --check game.coli");
+    bad("build zoo.coli --mak", "I don't know the option --mak\nHint: coli build app.coli --windows --linux --mac --web -o name");
+    bad("tidy --chek zoo.coli", "I don't know the option --chek\nHint: coli tidy --check app.coli");
 
     // a file with the name of a module: the closest name comes first
     std::fs::write(dir.join("net.coli"), "x = 1\n").unwrap();

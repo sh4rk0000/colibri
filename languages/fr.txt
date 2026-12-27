@@ -723,28 +723,28 @@ use something inside it, like {name}.name(...)
 
 // ------------------------------------------------------------ the command line
 
-Colibri, the tiny fast language
-    Colibri, le petit langage rapide
+Colibri, the small fast language for servers, tools and apps
+    Colibri, le petit langage rapide pour les serveurs, les outils et les applis
 coli new hello            start a new program
     coli new hello            commencer un nouveau programme
-coli run game.coli        run a program
-    coli run game.coli        lancer un programme
-coli watch game.coli      the same, and it starts again each time that you save
-    coli watch game.coli      pareil, et il repart à chaque fois que tu enregistres
-coli step game.coli       run it line by line, and see its variables
-    coli step game.coli       le lancer ligne par ligne, et voir ses variables
-coli speed game.coli      run it, then see which lines take the time
-    coli speed game.coli      le lancer, puis voir quelles lignes prennent du temps
-coli check game.coli      look for mistakes without running
-    coli check game.coli      chercher les erreurs sans lancer
-coli tidy game.coli       put its spaces and empty lines in order (or a whole folder)
-    coli tidy game.coli       ranger ses espaces et ses lignes vides (ou tout un dossier)
-coli build game.coli      make the programs for Windows, Linux and Mac
-    coli build game.coli      créer les programmes pour Windows, Linux et Mac
+coli run app.coli         run a program
+    coli run app.coli         lancer un programme
+coli watch app.coli       the same, and it starts again each time that you save
+    coli watch app.coli       pareil, et il repart à chaque fois que tu enregistres
+coli step app.coli        run it line by line, and see its variables
+    coli step app.coli        le lancer ligne par ligne, et voir ses variables
+coli speed app.coli       run it, then see which lines take the time
+    coli speed app.coli       le lancer, puis voir quelles lignes prennent du temps
+coli check app.coli       look for mistakes without running
+    coli check app.coli       chercher les erreurs sans lancer
+coli tidy app.coli        put its spaces and empty lines in order (or a whole folder)
+    coli tidy app.coli        ranger ses espaces et ses lignes vides (ou tout un dossier)
+coli build app.coli       make the programs for Windows, Linux and Mac
+    coli build app.coli       créer les programmes pour Windows, Linux et Mac
 coli blocks               Blockibri: make a program by moving blocks, in your browser
     coli blocks               Blockibri : faire un programme en déplaçant des blocs, dans ton navigateur
-coli find game            look for a package, official or made by others
-    coli find game            chercher un paquet, officiel ou fait par d'autres
+coli find csv             look for a package, official or made by others
+    coli find csv             chercher un paquet, officiel ou fait par d'autres
 coli add table            get a package, then write `import table`
     coli add table            prendre un paquet, puis écrire `import table`
 coli add user/project     the same, from github.com/user/project
@@ -771,8 +771,8 @@ not inside, because the program writes it: {names} (--with puts it in)
     pas dedans, parce que le programme l'écrit : {names} (--with l'y met)
 not inside, because these are links to other places: {names}
     pas dedans, parce que ce sont des liens vers d'autres endroits : {names}
-coli build --web game.coli  make a web page that plays it
-    coli build --web game.coli  créer une page web qui y joue
+coli build --web app.coli  make a web page that runs it
+    coli build --web app.coli  créer une page web qui le fait marcher
 coli build --web --with levels        also put this file or folder in the page
     coli build --web --with levels        mettre aussi ce fichier ou ce dossier dans la page
 coli build --windows --linux --mac    only these systems
@@ -790,8 +790,8 @@ The guide: https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md
 
 which file?
     quel fichier ?
-coli {command} game.coli   (no program yet? coli new game)
-    coli {command} game.coli   (pas encore de programme ? coli new game)
+coli {command} app.coli   (no program yet? coli new app)
+    coli {command} app.coli   (pas encore de programme ? coli new app)
 {file} is a folder, not a program
     {file} est un dossier, pas un programme
 give the name of a file that ends with .coli
@@ -850,8 +850,8 @@ No mistakes found.
     Aucune erreur trouvée.
 Not checked, because nothing uses them yet: {names}
     Pas vérifié, parce que rien ne les utilise encore : {names}
-write it like this: coli check --json game.coli --text game.coli
-    écris-le comme ça : coli check --json game.coli --text game.coli
+write it like this: coli check --json app.coli --text app.coli
+    écris-le comme ça : coli check --json app.coli --text app.coli
 can't read the text of {file} ({reason})
     impossible de lire le texte de {file} ({reason})
 can't create the folder {file} ({reason})
@@ -1036,8 +1036,8 @@ Worlds made of squares for `game`: a map that you draw with letters, walls and j
 // "this list", "this text"
 
 // coli blocks
-use letters, digits, - and _, for example: coli blocks game.coli
-    prends des lettres, des chiffres, - et _, par exemple : coli blocks game.coli
+use letters, digits, - and _, for example: coli blocks app.coli
+    prends des lettres, des chiffres, - et _, par exemple : coli blocks app.coli
 can't open the folder {folder} ({why})
     impossible d'ouvrir le dossier {folder} ({why})
 can't read the program ({why})
@@ -1540,8 +1540,8 @@ The language of what Colibri says. When it is empty: English, or what COLIBRI_LA
     La langue de ce que dit Colibri. Quand c'est vide : l'anglais, ou ce que demande COLIBRI_LANG.
 The program that you run starts again each time that you save one of its files (coli watch).
     Le programme que tu lances repart à chaque fois que tu enregistres un de ses fichiers (coli watch).
-Run Colibri programs (.coli), see mistakes while typing, suggestions, colors and snippets
-    Lance les programmes Colibri (.coli), montre les erreurs pendant que tu tapes, avec suggestions, couleurs et modèles
+Colibri (.coli), the small language for servers, tools and apps: run programs, see mistakes while typing, go line by line, suggestions, colors and snippets
+    Colibri (.coli), le petit langage pour les serveurs, les outils et les applis : lancer les programmes, voir les erreurs en tapant, avancer ligne par ligne, des suggestions, des couleurs et des modèles
 Colors, snippets and suggestions work. Programs are not started and mistakes are not shown until you trust the folder.
     Les couleurs, les modèles et les suggestions marchent. Pour lancer les programmes et voir les erreurs, il faut faire confiance au dossier.
 Only colors and snippets.

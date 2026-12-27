@@ -20,7 +20,7 @@ const NOT_MESSAGES: &[&str] = &[
     // code that a hint shows
     "a if test else b", "catch error", "for i in 1 to 10", "[x * 2 for x in list]", "\u{1} = 0", "import \u{1}", "func \u{1}()",
     "results = parallel [work(x) for x in list]", "coli \u{1} \u{1}", "coli new hello", "coli add table", "coli remove \u{1}", "coli remove table",
-    "coli run \u{1}", "cd \u{1}", "coli tidy --check game.coli", "coli build game.coli --windows --linux --mac --web -o name",
+    "coli run \u{1}", "cd \u{1}", "coli tidy --check app.coli", "coli build app.coli --windows --linux --mac --web -o name",
     "coli version    coli update    coli uninstall", "for color_name in [\"red\", \"yellow\", \"green\"]", "print(color(\"Colibri\", color_name))",
     "irm \u{1}/install.ps1 | iex", "curl -fsSL \u{1}/install.sh | sh", "& ([scriptblock]::Create((irm \u{1}/install.ps1))) uninstall", "colibri \u{1}",
     // for people who work on Colibri
@@ -43,7 +43,7 @@ const NOT_MESSAGES: &[&str] = &[
     "Cache-Control: no-storer", "Referrer-Policy: no-referrerr", "X-Content-Type-Options: nosniffr", "Connection: closer",
     "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'r",
     "text/html; charset=utf-8", "text/css; charset=utf-8", "text/javascript; charset=utf-8", "text/plain; charset=utf-8",
-    "Blockibri: \u{1}", "coli blocks game.coli",
+    "Blockibri: \u{1}", "coli blocks app.coli",
     "data-place=\"computer\" data-language=\"\u{1}\"", "open location \"\u{1}\"",
 ];
 
@@ -400,7 +400,7 @@ fn the_program_and_the_system_choose() {
 fn the_command_line_in_french() {
     let dir = temp("command");
     let coli = |args: &[&str]| both(&coli("fr", &dir.0, args));
-    assert!(coli(&[]).starts_with("Colibri, le petit langage rapide\n\n  coli new hello            commencer un nouveau programme\n"));
+    assert!(coli(&[]).starts_with("Colibri, le petit langage rapide pour les serveurs, les outils et les applis\n\n  coli new hello            commencer un nouveau programme\n"));
     assert_eq!(coli(&["run", "jeu"]), "Erreur : le fichier jeu n'existe pas\nConseil : va d'abord dans le dossier de ton programme : cd dossier\n");
     assert!(coli(&["new", "jeu"]).ends_with("\nPour le lancer :\n  cd jeu\n  coli run jeu.coli\n"));
     let program = text(&dir.0.join("jeu/jeu.coli"));

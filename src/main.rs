@@ -2,7 +2,7 @@
 
 /// All that `coli` says goes through these two, that show it in the language of the user.
 /// `print` and `std::eprintln` are for what must stay as it is.
-/// When nobody reads it any more, like in `coli build game.coli | head -1`, the work goes on.
+/// When nobody reads it any more, like in `coli build app.coli | head -1`, the work goes on.
 macro_rules! print {
     ($($x:tt)*) => { drop(std::io::Write::write_all(&mut std::io::stdout(), format!($($x)*).as_bytes())) };
 }
@@ -126,7 +126,7 @@ fn check_for_editors(args: &[String]) -> ! {
     let (file, changed) = match args {
         [file] => (file, None),
         [file, flag, changed] if flag == "--text" => (file, Some(changed)),
-        _ => stop("Error: write it like this: coli check --json game.coli --text game.coli"),
+        _ => stop("Error: write it like this: coli check --json app.coli --text app.coli"),
     };
     let mut files = syntax::Files::default();
     if let Some(name) = changed {
@@ -542,7 +542,7 @@ fn build(opts: &[String]) {
             "--web" => web = true,
             "--with" => with.push(it.next().unwrap_or_else(|| stop("Error: --with needs the name of a file or a folder")).clone()),
             f if !f.starts_with('-') && file.is_none() => file = Some(f),
-            _ => stop(&format!("Error: I don't know the option {o}\nHint: coli build game.coli --windows --linux --mac --web -o name")),
+            _ => stop(&format!("Error: I don't know the option {o}\nHint: coli build app.coli --windows --linux --mac --web -o name")),
         }
     }
     let file = &program(file, "build");
@@ -626,7 +626,7 @@ fn start() {
         Some("tidy") => {
             let (options, places): (Vec<_>, Vec<_>) = after.iter().cloned().partition(|a| a.starts_with('-'));
             if let Some(o) = options.iter().find(|o| *o != "--check") {
-                stop(&format!("Error: I don't know the option {o}\nHint: coli tidy --check game.coli"));
+                stop(&format!("Error: I don't know the option {o}\nHint: coli tidy --check app.coli"));
             }
             if places.is_empty() {
                 program(None, "tidy");

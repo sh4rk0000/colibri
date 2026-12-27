@@ -198,13 +198,13 @@ def hero(t, c):
     save(f"hero-{t}.svg", 960, 280, body, "Colibri. Easy to write. Fast to run.")
 
 # ------------------------------------------------------------------ the code window
-KEYS = {"thing", "func", "for", "in", "if", "else", "repeat", "to", "return", "while"}
+KEYS = {"import", "thing", "func", "for", "in", "if", "else", "repeat", "to", "return", "while"}
 def paint(line, c):
     import re
     out = []
     for m in re.finditer(r'"[^"]*"|\d+|\w+|\s+|.', line):
         w, nxt = m.group(), line[m.end():m.end() + 1]
-        col = c["str"] if w[0] == '"' else c["num"] if w[0].isdigit() else c["key"] if w in KEYS else c["fn"] if nxt == "(" or w == "Player" else None
+        col = c["str"] if w[0] == '"' else c["num"] if w[0].isdigit() else c["key"] if w in KEYS else c["fn"] if nxt == "(" else None
         if w[0] == '"' and "{" in w:
             for part in re.split(r"(\{[^}]*\})", w):
                 out.append(f'<tspan fill="{c["ink"] if part[:1] == "{" else c["str"]}">{esc(part)}</tspan>')
@@ -212,16 +212,16 @@ def paint(line, c):
             out.append(f'<tspan fill="{col}">{esc(w)}</tspan>' if col else esc(w))
     return "".join(out).replace("  ", "\u00a0\u00a0")  # normal spaces at the start are not shown
 
-SHELL = [("$", "coli run game.coli"), ("", "Zoe has 70 HP"), ("", "Max has 100 HP"), ("", ""), ("$", "coli build game.coli")] + [
-    ("+", s) for s in ("game-windows.exe", "game-linux", "game-linux-arm", "game-mac", "game-mac-intel")]
+SHELL = [("$", "curl localhost:8000/blog"), ("", '{"visits": 1}'), ("$", "curl localhost:8000/blog"), ("", '{"visits": 2}'), ("", ""), ("$", "coli build visits.coli")] + [
+    ("+", s) for s in ("visits-windows.exe", "visits-linux", "visits-linux-arm", "visits-mac", "visits-mac-intel")]
 
 def code(t, c):
-    src = open(os.path.join(here, "..", "examples", "game.coli")).read().rstrip().split("\n")
+    src = open(os.path.join(here, "..", "examples", "visits.coli")).read().rstrip().split("\n")[1:] # without its first comment
     h = 74 + len(src) * 25 + 18
     b = f'<rect x="1" y="1" width="958" height="{h - 2}" rx="14" fill="{c["card"]}" stroke="{c["edge"]}"/>'
     b += f'<path d="M1 45V15A14 14 0 0 1 15 1H945A14 14 0 0 1 959 15V45Z" fill="{c["bar"]}"/><path d="M1 45.500H959M560.500 45V{h - 1}" stroke="{c["edge"]}"/>'
     b += "".join(f'<circle cx="{24 + i * 20}" cy="23" r="6" fill="{k}"/>' for i, k in enumerate(("#ff5f57", "#febc2e", "#28c840")))
-    b += f'<g font-family="{MONO}" font-size="13" fill="{c["soft"]}"><text x="92" y="28">game.coli</text><text x="584" y="28">terminal</text></g>'
+    b += f'<g font-family="{MONO}" font-size="13" fill="{c["soft"]}"><text x="92" y="28">visits.coli</text><text x="584" y="28">terminal</text></g>'
     b += f'<g font-family="{MONO}" font-size="15.500" fill="{c["ink"]}">'
     for i, l in enumerate(src):
         y = 80 + i * 25
@@ -230,8 +230,8 @@ def code(t, c):
         y = 80 + i * 25
         if k == "$": b += f'<text x="584" y="{y}"><tspan fill="{c["a"]}" font-weight="700">$</tspan> {l}</text>'
         elif k == "+": b += f'<text x="584" y="{y}" fill="{c["soft"]}"><tspan fill="{c["a"]}">✓</tspan> {l}</text>'
-        else: b += f'<text x="584" y="{y}">{l}</text>'
-    save(f"code-{t}.svg", 960, h, b + "</g>", "A short Colibri program, its result, and the five programs made by coli build")
+        else: b += f'<text x="584" y="{y}">{esc(l)}</text>'
+    save(f"code-{t}.svg", 960, h, b + "</g>", "A web server of ten lines, its answers, and the five programs made by coli build")
 
 # ------------------------------------------------------------------ the speed chart
 def speed(t, c):
@@ -266,7 +266,7 @@ def how(t, c):
     def arrow(path, x, y):
         nonlocal b
         b += f'<path d="{path}" fill="none" stroke="{c["soft"]}" stroke-width="1.500"/><path d="M{x} {y}l-7-4v8z" fill="{c["soft"]}"/>'
-    xs = [(1, 104, "Your code", "game.coli"), (137, 118, "Read", "syntax.rs"), (287, 140, "Work out types", "check.rs"), (459, 118, "Write C", "gen.rs"), (609, 128, "Zig + LLVM", "optimize")]
+    xs = [(1, 104, "Your code", "app.coli"), (137, 118, "Read", "syntax.rs"), (287, 140, "Work out types", "check.rs"), (459, 118, "Write C", "gen.rs"), (609, 128, "Zig + LLVM", "optimize")]
     for i, (x, w, title, file) in enumerate(xs):
         box(x, 76, w, title, file, i == 0)
         if i: arrow(f"M{sum(xs[i - 1][:2]) + 6} 105H{x - 10}", x - 4, 105)

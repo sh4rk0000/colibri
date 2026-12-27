@@ -1,7 +1,7 @@
 {
   "name": "colibri",
   "displayName": "Colibri",
-  "description": "Run Colibri programs (.coli), see mistakes while typing, suggestions, colors and snippets",
+  "description": "Colibri (.coli), the small language for servers, tools and apps: run programs, see mistakes while typing, go line by line, suggestions, colors and snippets",
   "version": "0.4.0",
   "publisher": "sh4rk0000",
   "license": "MIT",

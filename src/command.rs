@@ -6,20 +6,20 @@ use crate::stop;
 use std::path::Path;
 
 pub const HELP: &str = "\
-Colibri, the tiny fast language
+Colibri, the small fast language for servers, tools and apps
 
   coli new hello            start a new program
-  coli run game.coli        run a program
-  coli watch game.coli      the same, and it starts again each time that you save
-  coli step game.coli       run it line by line, and see its variables
-  coli speed game.coli      run it, then see which lines take the time
-  coli check game.coli      look for mistakes without running
-  coli tidy game.coli       put its spaces and empty lines in order (or a whole folder)
-  coli build game.coli      make the programs for Windows, Linux and Mac
-  coli build --web game.coli  make a web page that plays it
+  coli run app.coli         run a program
+  coli watch app.coli       the same, and it starts again each time that you save
+  coli step app.coli        run it line by line, and see its variables
+  coli speed app.coli       run it, then see which lines take the time
+  coli check app.coli       look for mistakes without running
+  coli tidy app.coli        put its spaces and empty lines in order (or a whole folder)
+  coli build app.coli       make the programs for Windows, Linux and Mac
+  coli build --web app.coli  make a web page that runs it
   coli blocks               Blockibri: make a program by moving blocks, in your browser
 
-  coli find game            look for a package, official or made by others
+  coli find csv             look for a package, official or made by others
   coli add table            get a package, then write `import table`
   coli add user/project     the same, from github.com/user/project
   coli add                  get again all those of packages.txt
@@ -63,7 +63,7 @@ pub fn program(file: Option<&str>, cmd: &str) -> String {
         let here = programs(Path::new("."));
         match here.first() {
             Some(f) => hint("which file?".into(), format!("coli {cmd} {}", quoted(f))),
-            None => hint("which file?".into(), format!("coli {cmd} game.coli   (no program yet? coli new game)")),
+            None => hint("which file?".into(), format!("coli {cmd} app.coli   (no program yet? coli new app)")),
         }
     };
     let path = Path::new(file);

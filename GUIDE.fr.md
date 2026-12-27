@@ -1,6 +1,8 @@
 # Le guide de Colibri
 
-Tout le langage tient sur cette page. Un programme est un fichier texte qui finit par `.coli`. Pour le lancer : `coli run fichier.coli`.
+Colibri est d'abord fait pour les serveurs et les API, les outils réseau et les programmes qui travaillent sur des données. Il fait aussi des fenêtres et des jeux. Tout le langage tient sur cette page : apprends-le dans l'ordre, jusqu'à la partie sur les programmes en plusieurs fichiers, puis va à ce qui t'intéresse. Pour un serveur, c'est [Ton propre site web ou ton API](#ton-propre-site-web-ou-ton-api).
+
+Un programme est un fichier texte qui finit par `.coli`. Pour le lancer : `coli run fichier.coli`.
 
 *[In English](GUIDE.md)*
 
@@ -387,7 +389,9 @@ print(web.encode("two words"))          # sans danger dans une adresse : two%20w
 
 Une page qui ne répond pas est une erreur, que `try` peut rattraper. `web` utilise le programme `curl`, présent sur Windows, Mac et la plupart des Linux.
 
-## Ton propre site web
+## Ton propre site web ou ton API
+
+C'est pour cela que Colibri est fait d'abord. Un site attend quelqu'un, regarde ce qu'il veut, et répond :
 
 ```python
 import web
@@ -432,7 +436,57 @@ repeat
         print(error)
 ```
 
-Regarde [`examples/site.coli`](examples/site.coli) : un livre d'or.
+### Une vraie API
+
+Elle garde des notes dans un fichier, répond en JSON, et dit ce qui ne va pas dans une demande cassée. Elle est dans [`examples/api.coli`](examples/api.coli) :
+
+```python
+import json
+import store
+import web
+
+thing Note
+    id = 0
+    text = ""
+
+notes = store.open("notes.db")
+site = web.serve(8000)
+print("Listening on {site.address}")
+
+repeat
+    page = site.next()
+    try
+        if page.path == "/notes" and page.method == "POST"
+            id = len(notes.names()) + 1
+            note = Note(id, json.read(page.body).text("text"))
+            notes.set("/notes/{id}", note)
+            page.json(note, 201)
+        elif page.path == "/notes" and page.method == "GET"
+            page.json([notes.get(name, Note()) for name in notes.names()])
+        elif notes.has(page.path) and page.method == "GET"
+            page.json(notes.get(page.path, Note()))
+        else
+            page.json({"error": "there is no {page.method} {page.path}"}, 404)
+    catch error                          # what the visitor sent is not right
+        page.json({"error": error}, 400)
+```
+
+```console
+$ curl localhost:8000/notes -d '{"text": "Buy milk"}'
+{"id": 1, "text": "Buy milk"}
+$ curl localhost:8000/notes
+[{"id": 1, "text": "Buy milk"}]
+$ curl localhost:8000/notes/1
+{"id": 1, "text": "Buy milk"}
+$ curl localhost:8000/notes/2
+{"error": "there is no GET /notes/2"}
+```
+
+Le statut dit comment ça s'est passé : 201 pour quelque chose de nouveau, 404 quand il n'y a rien là, 400 quand la demande est fausse. [Le README](README.fr.md#la-mettre-sur-un-serveur) montre comment la mettre sur un serveur Linux : un seul fichier à copier.
+
+Ce qui n'est pas encore là : une base de données SQL, les websockets, HTTP/2, et ce qu'il faut pour des comptes (rien ne protège un mot de passe, et `random` n'est pas fait pour des secrets). Un site travaille aussi sur une demande après l'autre : une page qui calcule longtemps fait attendre les autres.
+
+Pour des pages, regarde [`examples/site.coli`](examples/site.coli) : un livre d'or.
 
 ### Les fichiers envoyés par les visiteurs
 
@@ -749,7 +803,7 @@ Tab, Entrée, Espace et les flèches marchent partout, et une page trop longue d
 
 ## Le changer pendant qu'il marche
 
-`coli watch jeu.coli` lance un programme, et le relance à chaque fois que tu l'enregistres. Les fichiers qu'il importe comptent aussi, et les images, les sons et les pages qu'il nomme.
+`coli watch app.coli` lance un programme, et le relance à chaque fois que tu l'enregistres. Les fichiers qu'il importe comptent aussi, et les images, les sons et les pages qu'il nomme.
 
 - Tant qu'il y a une erreur, elle est montrée une fois, et la dernière version qui marchait continue.
 - Une fenêtre se rouvre à la même place, et le clavier reste dans ton éditeur. Le programme repart de son début.
@@ -758,7 +812,7 @@ Tab, Entrée, Espace et les flèches marchent partout, et une page trop longue d
 
 ## Voir chaque ligne : pas à pas
 
-`coli step jeu.coli` s'arrête avant chaque ligne, et montre les valeurs des variables. Une étoile veut dire qu'une valeur vient de changer.
+`coli step app.coli` s'arrête avant chaque ligne, et montre les valeurs des variables. Une étoile veut dire qu'une valeur vient de changer.
 
 ```
     1  func twice(n)                                dans twice, appelée à la ligne 7
@@ -786,7 +840,7 @@ Pas à pas, un programme ne peut pas tout faire : les fichiers qu'il écrit rest
 
 ## Voir ce qui est lent
 
-`coli speed jeu.coli` lance un programme aussi vite que d'habitude, puis dit où passe le temps :
+`coli speed app.coli` lance un programme aussi vite que d'habitude, puis dit où passe le temps :
 
 ```
 jeu.coli a duré 344 ms, avec 341 ms de travail.
@@ -806,13 +860,13 @@ Le temps passé à attendre, une réponse ou `wait`, n'est pas du travail. Avec 
 
 ## Ranger ton programme
 
-`coli tidy game.coli` met les espaces en ordre : 4 par niveau, un autour de `=` et `+`, un après une virgule, une ligne vide entre les longues fonctions. `coli tidy .` range tous les programmes d'un dossier.
+`coli tidy app.coli` met les espaces en ordre : 4 par niveau, un autour de `=` et `+`, un après une virgule, une ligne vide entre les longues fonctions. `coli tidy .` range tous les programmes d'un dossier.
 
 Seuls les espaces et les lignes vides changent, jamais ce que fait le programme. Les commentaires et les nombres que tu as alignés restent alignés. S'il y a une erreur dans le programme, rien n'est écrit. `coli tidy --check .` dit seulement quels fichiers ne sont pas rangés.
 
 ## Partager ton programme
 
-`coli build game.coli` crée `game-windows.exe`, `game-linux`, `game-linux-arm`, `game-mac` et `game-mac-intel`. Chacun marche seul, sans rien installer.
+`coli build app.coli` crée `app-windows.exe`, `app-linux`, `app-linux-arm`, `app-mac` et `app-mac-intel`. Chacun marche seul, sans rien installer.
 
 ### Le mettre sur le web
 
@@ -831,5 +885,5 @@ Seuls les espaces et les lignes vides changent, jamais ce que fait le programme.
 - Un nombre entier va jusqu'à environ 9 milliards de milliards. Au-delà, le programme s'arrête avec une erreur au lieu de donner un résultat faux.
 - Les nombres à virgule affichent 15 chiffres au maximum.
 - Une fonction que personne n'appelle n'est pas vérifiée entièrement. `coli check` te dit lesquelles.
-- Colibri parle anglais sur tous les ordinateurs. Pour le français, ou un peu d'espagnol, mets `COLIBRI_LANG=fr` ou `COLIBRI_LANG=es` devant la commande : `COLIBRI_LANG=fr coli run game.coli`. Dans PowerShell : `$env:COLIBRI_LANG = "fr"`. Les programmes que tu fais l'écoutent aussi, et une page faite avec `COLIBRI_LANG=fr coli build --web game.coli` reste en français. Les pages web ont un menu pour ça, et VS Code le réglage `colibri.language`. Pour ajouter ta langue, traduis une copie de [`languages/fr.txt`](languages/fr.txt).
+- Colibri parle anglais sur tous les ordinateurs. Pour le français, ou un peu d'espagnol, mets `COLIBRI_LANG=fr` ou `COLIBRI_LANG=es` devant la commande : `COLIBRI_LANG=fr coli run app.coli`. Dans PowerShell : `$env:COLIBRI_LANG = "fr"`. Les programmes que tu fais l'écoutent aussi, et une page faite avec `COLIBRI_LANG=fr coli build --web game.coli` reste en français. Les pages web ont un menu pour ça, et VS Code le réglage `colibri.language`. Pour ajouter ta langue, traduis une copie de [`languages/fr.txt`](languages/fr.txt).
 - Quelques erreurs ne se rattrapent pas, comme un ordinateur qui n'a plus de mémoire.

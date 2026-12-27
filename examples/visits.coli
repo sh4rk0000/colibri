@@ -1,0 +1,12 @@
+# Counts the visits of each page, and still knows them after a restart.
+import store
+import web
+
+visits = store.open("visits.db")
+site = web.serve(8000)
+
+repeat
+    page = site.next()
+    n = visits.get(page.path, 0) + 1
+    visits.set(page.path, n)
+    page.json({"visits": n})

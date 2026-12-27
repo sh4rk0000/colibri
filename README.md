@@ -5,14 +5,15 @@
   <img alt="Colibri. Easy to write. Fast to run." src="assets/hero-light.svg" width="860">
 </picture>
 
-A tiny programming language that compiles to small native programs for Windows, Linux and Mac.
+A small language for servers, APIs, network tools and data programs, that become one small native file.<br>
+It also makes windows, games and web pages. For Linux, Windows and Mac.
 
 [![Tests](../../actions/workflows/test.yml/badge.svg)](../../actions/workflows/test.yml)
 [![Version](https://img.shields.io/github/v/release/sh4rk0000/colibri?style=flat&label=version&color=00a888)](../../releases/latest)
 ![Windows, Linux, Mac](https://img.shields.io/badge/makes-Windows%20%C2%B7%20Linux%20%C2%B7%20Mac-00a888?style=flat)
 [![MIT license](https://img.shields.io/badge/license-MIT-00a888?style=flat)](LICENSE)
 
-[**Try it in your browser**](https://sh4rk0000.github.io/colibri/) · [**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Blockibri**](https://sh4rk0000.github.io/colibri/blocks/) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**README en français**](README.fr.md) · [**Guide en français**](GUIDE.fr.md)
+[**Try it in your browser**](https://sh4rk0000.github.io/colibri/) · [**Start**](#start) · [**A server**](#a-real-api) · [**Tour**](#a-one-minute-tour) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**README en français**](README.fr.md) · [**Guide en français**](GUIDE.fr.md)
 
 </div>
 
@@ -20,7 +21,7 @@ A tiny programming language that compiles to small native programs for Windows, 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/code-dark.svg">
-  <img alt="A short Colibri program, its result, and the five programs made by coli build" src="assets/code-light.svg" width="100%">
+  <img alt="A web server of ten lines, its answers, and the five programs made by coli build" src="assets/code-light.svg" width="100%">
 </picture>
 
 <br><br>
@@ -54,18 +55,16 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 
 ### 📦 Alone
 
-`coli build` makes one file per system, around 100 KB for a small program. Nothing to install on the other side.
+`coli build` makes one file per system: around 100 KB for a small program, 200 KB for the server below. Nothing to install on the other side.
 
 </td>
 </tr>
 </table>
 
 > [!NOTE]
-> Colibri is young. It is great for small tools and for learning, and the language may still change. Something odd? [Tell us](../../issues).
+> Colibri is young. It is great for small services, for tools and for learning, and the language may still change: see [what a server doesn't have yet](#what-a-server-doesnt-have-yet). Something odd? [Tell us](../../issues).
 
 ## Start
-
-**Never programmed? [Blockibri](https://sh4rk0000.github.io/colibri/blocks/)**: move blocks, and they become a real Colibri program that you see growing next to them. It works in your browser, with nothing to install. On your computer, `coli blocks` opens it for the programs of a folder, and also makes them for Windows, Linux and Mac.
 
 **Mac and Linux**, in a terminal:
 
@@ -79,31 +78,135 @@ curl -fsSL https://raw.githubusercontent.com/sh4rk0000/colibri/main/install.sh |
 irm https://raw.githubusercontent.com/sh4rk0000/colibri/main/install.ps1 | iex
 ```
 
-Then open a new terminal and make your first program:
+Then open a new terminal: `coli new hello` makes a first program.
+
+## A real API
+
+This one keeps notes. Write it in `app.coli`, or take [`examples/api.coli`](examples/api.coli):
+
+```python
+import json
+import store
+import web
+
+thing Note
+    id = 0
+    text = ""
+
+notes = store.open("notes.db")
+site = web.serve(8000)
+print("Listening on {site.address}")
+
+repeat
+    page = site.next()
+    try
+        if page.path == "/notes" and page.method == "POST"
+            id = len(notes.names()) + 1
+            note = Note(id, json.read(page.body).text("text"))
+            notes.set("/notes/{id}", note)
+            page.json(note, 201)
+        elif page.path == "/notes" and page.method == "GET"
+            page.json([notes.get(name, Note()) for name in notes.names()])
+        elif notes.has(page.path) and page.method == "GET"
+            page.json(notes.get(page.path, Note()))
+        else
+            page.json({"error": "there is no {page.method} {page.path}"}, 404)
+    catch error                          # what the visitor sent is not right
+        page.json({"error": error}, 400)
+```
+
+`coli watch app.coli` runs it, and starts it again each time you save. Then ask it something:
+
+```console
+$ curl localhost:8000/notes -d '{"text": "Buy milk"}'
+{"id": 1, "text": "Buy milk"}
+$ curl localhost:8000/notes
+[{"id": 1, "text": "Buy milk"}]
+$ curl localhost:8000/notes/1
+{"id": 1, "text": "Buy milk"}
+$ curl localhost:8000/notes/2
+{"error": "there is no GET /notes/2"}
+```
+
+A broken request gets an answer 400 that says why, and the notes are still there after a restart, or a crash.
+
+### Put it on a server
+
+Make the program for Linux on your own computer, and copy this one file. The server needs nothing else: no Colibri, no libraries.
 
 ```sh
-coli new hello
+coli build --linux app.coli
+scp app-linux you@example.com:
 ```
+
+(`app-linux-arm` is for the servers with an ARM processor.) On the server, put it in its place with `sudo install app-linux /usr/local/bin/app`, and write this in `/etc/systemd/system/app.service`:
+
+```ini
+[Unit]
+Description=My API
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/app
+DynamicUser=yes
+StateDirectory=app
+WorkingDirectory=/var/lib/app
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`sudo systemctl enable --now app` starts it, now and each time the server starts. It has its own user, not root, and its files are in `/var/lib/app`.
+
+`web.serve(8000)` only answers its own computer. To open it to the world with a name and https, the simplest is to put [Caddy](https://caddyserver.com) in front, or use `web.serve_https`: [the guide](GUIDE.md#https) shows both.
+
+### What a server doesn't have yet
+
+- No SQL database: `store` keeps values in one file, for one program at a time.
+- No websockets, and no HTTP/2: a server like Caddy can speak it for you.
+- One request after the other: many visitors can be connected at once, but a page that computes for a long time makes the others wait.
+- Nothing to hash passwords or to sign sessions, so no accounts yet. And `random` is not made for secrets.
+
+It is right for small services, tools for a team and prototypes. For something big, or before it handles money, health or many people's data, have it looked at by an expert.
+
+## What is included
+
+Everything here comes with Colibri: there is nothing to add.
+
+```python
+import web
+import json
+import store
+import net
+
+site = web.serve(8000)                                      # your own site or API
+page = web.get("https://example.com/user")                  # ask another one
+name = json.read(page).text("user.name")                    # JSON
+kept = store.open("app.db")                                 # what stays between two runs
+server = net.server(4000)                                   # TCP and UDP, server and client
+pages = parallel [web.get(a) for a in addresses]            # on every core of the computer
+```
+
+- **`web.serve`** answers JSON, texts, pages and the files of a folder. It reads forms, cookies and the files that visitors send: [a photo album](examples/photos.coli). **`web.serve_https`** does the same with https.
+- **`web.get`** and `web.post` ask other sites, with the program `curl`, that Windows, Mac and most Linux systems have.
+- **`store`** keeps numbers, texts, lists or whole things in a file, that a crash doesn't break: [a guest book](examples/site.coli).
+- **`net`** speaks TCP and UDP, as a server or a client: [a chat](examples/chat.coli).
+- **`parallel`** shares a loop between all the cores. Starting it costs a few millionths of a second.
+- **Files and texts** are part of the language, and `csv`, `dates`, `stats` or `table` are [one command away](#packages).
+- **Functions are values.** Give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn.
+
+## Commands
 
 | Command | What it does |
 |:--|:--|
-| `coli new hello` | makes a folder with a first program |
-| `coli run game.coli` | runs the program |
-| `coli watch game.coli` | runs it, and starts it again each time you save |
-| `coli step game.coli` | shows it line by line with its variables, even backwards |
-| `coli speed game.coli` | says which lines take the time |
-| `coli build game.coli` | makes the Windows, Linux and Mac programs |
-| `coli build --web game.coli` | makes one web page that runs it |
-| `coli blocks` | opens Blockibri in your browser |
-| `coli check game.coli` | looks for mistakes without running |
-| `coli tidy game.coli` | puts the spaces in order |
-| `coli find game` | looks for a [package](#packages) |
-| `coli add table` | gets a package |
-| `coli update` | gets the newest Colibri |
-
-The page of `coli build --web` works in any recent browser, on phones too: put it on GitHub Pages or itch.io, or just send the file. [Some games to try](https://sh4rk0000.github.io/colibri/games.html).
-
-The first `coli run` or `coli build` takes a few seconds, the next ones less than one.
+| `coli new app` | makes a folder with a first program |
+| `coli run app.coli` | runs the program |
+| `coli watch app.coli` | runs it, and starts it again each time you save |
+| `coli step app.coli` | shows it line by line with its variables, even backwards |
+| `coli speed app.coli` | says which lines take the time |
+| `coli build app.coli` | makes the Windows, Linux and Mac programs |
+| The first `coli run` or `coli build` takes a few seconds, the next ones less than one.
 
 **VS Code:** the extension in [`editors/vscode`](editors/vscode) adds a Run button (F5), underlines mistakes while you type, suggests functions with examples, and goes through a program line by line. Download [colibri-vscode.vsix](../../releases/latest/download/colibri-vscode.vsix), then choose **Install from VSIX** in the `…` menu of the extensions.
 
@@ -157,42 +260,6 @@ catch error                          # nothing crashes
     print(color("Oops: {error}", "red"))
 ```
 
-**Everything is included**
-
-```python
-import web
-import json
-import net
-import store
-import game
-
-page = web.get("https://example.com")                       # the Internet
-name = json.read(page).text("user.name")                    # JSON
-site = web.serve(8000)                                      # your own web site
-scores = store.open("scores.db")                            # what stays between two runs
-server = net.server(4000)                                   # TCP and UDP, server and client
-game.open("My game", 800, 600)                              # a window, to draw and to play
-pages = parallel [web.get(a) for a in addresses]            # on every core of the computer
-```
-
-<p align="center">
-<a href="examples/nectar/nectar.coli"><img src="assets/nectar.png" height="320" alt="A hummingbird made of triangles flies over a river, between flowers, trees and mountains"></a>
-<a href="examples/calculator.coli"><img src="assets/calculator.png" height="320" alt="A calculator with dark buttons"></a>
-<br>
-<sub>Both are plain Colibri: a 3D game with <a href="examples/nectar/engine.coli">its own 3D engine</a>, and a calculator in 60 lines. No picture is loaded: the programs draw everything.</sub>
-</p>
-
-- **`game`** has pictures, animations, music, gamepads and full screen, and `game.triangles` for 3D. [Play Nectar](https://sh4rk0000.github.io/colibri/play/nectar.html), the 3D one, or read [a smaller game](examples/flappy.coli).
-- **The graphics card** draws your games on a Mac and in a web page, with nothing to change in the program: an Apple M4 moves 5,000 pictures at 60 images per second. On Windows and Linux, all the cores of the processor draw them.
-- **`ui`** makes windows with buttons, fields, lists and sliders in a few lines, like [the calculator](examples/calculator.coli).
-- **`web.serve`** makes a web site in five lines, and takes the files that visitors send. **`web.serve_https`** makes the same one with https. See [a photo album](examples/photos.coli).
-- **`store`** keeps scores, texts or whole things between two runs, without a database, like in [this guest book](examples/site.coli).
-- **Functions are values.** Give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn.
-
-Use every core with one word: `parallel`. Starting it costs a few millionths of a second, so even a game can do it in every picture.
-
-[A chat](examples/chat.coli), [the weather](examples/weather.coli) and more are in the [examples](examples). Each one becomes a small program for Windows, Linux and Mac.
-
 **The same thing, with less around it**
 
 <table>
@@ -234,7 +301,7 @@ print(f"{rex.name} is {rex.age}")
 **Errors that help**
 
 ```text
-Error in game.coli, line 2: `nmae` doesn't exist
+Error in app.coli, line 2: `nmae` doesn't exist
 
   2 | print(nmae)
     |       ^
@@ -242,7 +309,7 @@ Hint: did you mean `name`?
 ```
 
 ```text
-Error in game.coli, line 2: `age` is a number, it can't become a text
+Error in app.coli, line 2: `age` is a number, it can't become a text
 
   2 | age = "twelve"
     |       ^
@@ -270,7 +337,7 @@ table.show([["Zoe", "12"], ["Max", "7.5"]], "name, points")
 └──────┴────────┘
 ```
 
-`coli find game` looks for packages, and [the page Packages](https://sh4rk0000.github.io/colibri/packages/) shows them all with their functions and their source: dates, menus, dice, tile maps, Markdown... To share yours, give your GitHub project the topic `colibri-package`.
+`coli find csv` looks for packages, and [the page Packages](https://sh4rk0000.github.io/colibri/packages/) shows them all with their functions and their source: spreadsheets, dates, Markdown, charts, menus... To share yours, give your GitHub project the topic `colibri-package`.
 
 ## Speed
 
@@ -306,6 +373,23 @@ Apple M4, best of 10 runs (2 for Python), Rust with `opt-level=3`. The [three ve
 All this uses one core. With [`parallel`](GUIDE.md#use-every-core-of-the-computer), counting prime numbers went 4.9 times faster on the same computer (4 fast cores, 6 slow ones).
 
 </details>
+
+## And also: windows, games and blocks
+
+- **`ui`** makes windows with buttons, fields, lists and sliders in a few lines, like [the calculator](examples/calculator.coli).
+- **`game`** has pictures, animations, music, gamepads and full screen, and `game.triangles` for 3D. [Play Nectar](https://sh4rk0000.github.io/colibri/play/nectar.html), or read [a smaller game](examples/flappy.coli). On a Mac and in a web page, the graphics card draws your games: an Apple M4 moves 5,000 pictures at 60 images per second. On Windows and Linux, all the cores of the processor draw them.
+- **`coli build --web`** makes one web page of a program with a window or in the terminal. It works in any recent browser, on phones too: put it on GitHub Pages or itch.io, or just send the file. [Some to try](https://sh4rk0000.github.io/colibri/games.html).
+
+<p align="center">
+<a href="examples/nectar/nectar.coli"><img src="assets/nectar.png" height="300" alt="A hummingbird made of triangles flies over a river, between flowers, trees and mountains"></a>
+<a href="examples/calculator.coli"><img src="assets/calculator.png" height="300" alt="A calculator with dark buttons"></a>
+<br>
+<sub>Both are plain Colibri: a 3D game with <a href="examples/nectar/engine.coli">its own 3D engine</a>, and a calculator in 60 lines. No picture is loaded: the programs draw everything.</sub>
+</p>
+
+**Never programmed?** [Blockibri](https://sh4rk0000.github.io/colibri/blocks/) is a small studio: blocks on one side, your game running on the other, and the real Colibri program under it. It works in your browser, with nothing to install. On your computer, `coli blocks` opens it for the programs of a folder.
+
+<p align="center"><a href="https://sh4rk0000.github.io/colibri/blocks/"><img src="assets/blockibri.png" width="860" alt="Blockibri: colored blocks in the middle, a game that runs at the top right, and its program in Colibri below"></a></p>
 
 ## How it works
 

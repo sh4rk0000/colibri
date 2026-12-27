@@ -878,3 +878,60 @@ web.serve_https(0)
     std::fs::remove_dir_all(dir).unwrap();
     std::fs::remove_dir_all(dir2).unwrap();
 }
+
+/// The API of the README and of the guides is examples/api.coli, and it really answers what they say.
+#[test]
+fn the_api_of_the_readme() {
+    let text = |f: &str| std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(f)).unwrap().replace("\r\n", "\n");
+    let program = text("examples/api.coli");
+    let (_, shown) = program.trim_end().split_once('\n').unwrap(); // without its first comment
+    let pages = ["README.md", "README.fr.md", "GUIDE.md", "GUIDE.fr.md"].map(text);
+    let talks = pages.each_ref().map(|t| t.split("```console\n").nth(1).unwrap().split("```").next().unwrap());
+    for (t, talk) in pages.iter().zip(talks) {
+        assert!(t.contains(&format!("```python\n{shown}\n```")) && talk == talks[0]);
+    }
+    let dir = std::env::temp_dir().join(format!("colibri-api-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("api.coli"), program.replace("web.serve(8000)", "web.serve(0)")).unwrap();
+    let start = || {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
+        let mut p = c.args(["run", "api.coli"]).current_dir(&dir).env("COLIBRI_LANG", "en").stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(p.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let port: u16 = line.trim().rsplit(':').next().unwrap().parse().unwrap_or_else(|_| panic!("{line}"));
+        (p, port)
+    };
+    let ask = |port: u16, path: &str, body: Option<&str>| {
+        let (method, body) = (if body.is_some() { "POST" } else { "GET" }, body.unwrap_or(""));
+        let (first, _, said) = raw(port, format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+        (first.split(' ').nth(1).unwrap().to_string(), said)
+    };
+    let (mut p, port) = start();
+    let mut lines = talks[0].lines();
+    let mut answers = vec![];
+    while let Some(l) = lines.next() {
+        let asked = l.strip_prefix("$ curl localhost:8000").unwrap();
+        let (path, body) = asked.split_once(" -d ").map_or((asked, None), |(p, b)| (p, Some(b.trim_matches('\''))));
+        let (status, said) = ask(port, path, body);
+        assert_eq!(said, lines.next().unwrap(), "{l}");
+        answers.push(status);
+    }
+    assert_eq!(answers, ["201", "200", "200", "404"]);
+    assert_eq!(ask(port, "/notes", Some("{\"text\": ")).0, "400");
+    assert_eq!(ask(port, "/notes", Some("{\"other\": 1}")), ("400".into(), "{\"error\": \"there is no \\\"text\\\" in this JSON\"}".into()));
+    // killed without a word, it still knows its notes
+    #[cfg(unix)]
+    {
+        p.kill().unwrap();
+        p.wait().unwrap();
+        let (again, port) = start();
+        p = again;
+        assert_eq!(ask(port, "/notes/1", None).1, "{\"id\": 1, \"text\": \"Buy milk\"}");
+    }
+    #[cfg(windows)] // there, the program is a child of our child
+    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &p.id().to_string()]).output();
+    let _ = p.kill();
+    p.wait().unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -46,6 +46,9 @@ jobs:
       - name: Another user of the computer can't use coli blocks (Linux)
         if: runner.os == 'Linux'
         run: bash .github/show.sh bash .github/other-user.sh target/release/coli
+      - name: The server of the README, started by systemd (Linux)
+        if: runner.os == 'Linux'
+        run: bash .github/show.sh bash .github/service.sh target/release/coli
       - name: The installer
         if: runner.os != 'Linux'
         shell: bash

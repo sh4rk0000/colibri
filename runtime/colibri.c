@@ -105,6 +105,11 @@ INLINE void out_end(void) {
 // The messages of this file and of the modules are in English. `languages` has their translations,
 // and nothing is looked up before the first error. The same search is explained in src/language.rs.
 
+static void copy_name(char *to, int room, const char *from) {
+    int n = 0;
+    while (n < room - 1 && from[n]) to[n] = from[n], n++;
+    to[n] = 0;
+}
 // The first language of the settings of the computer, like "fr-FR".
 static void system_language(char *name, int room) {
     name[0] = 0;
@@ -121,7 +126,7 @@ static void system_language(char *name, int room) {
     for (int i = 0; i < n; i++) {
         const char *e = getenv(where[i]);
         if (!e || !e[0]) continue;
-        snprintf(name, (size_t)room, "%s", e);
+        copy_name(name, room, e);
         return;
     }
 #ifdef __APPLE__
@@ -142,7 +147,7 @@ static const char *find_words(void) {
     if (w) return w;
     char name[64];
     const char *asked = getenv("COLIBRI_LANG");
-    if (asked && asked[0]) snprintf(name, sizeof name, "%s", asked);
+    if (asked && asked[0]) copy_name(name, sizeof name, asked);
     else system_language(name, sizeof name);
     size_t n = 0;
     while ((name[n] | 32) >= 'a' && (name[n] | 32) <= 'z') name[n] |= 32, n++;
@@ -193,16 +198,16 @@ static int words_fit(const char *w, const char *key, const char *t, size_t n, Ho
 static const char *words_find(const char *w, char list, const char *t, size_t n, Hole *holes, int *score) {
     const char *best = NULL;
     *score = 0;
-    for (const char *p = w; *p;) {
-        const char *key = p + 1, *says = key + strlen(key) + 1;
+    for (const char *p = w; *p; p += (unsigned char)p[1] + 200 * (unsigned char)p[2]) {
+        const char *key = p + 3;
+        if (*p != list || (*key != 1 && (!n || *key != *t))) continue; // nearly all of them
         Hole h[HOLES];
-        int s = *p == list ? words_fit(w, key, t, n, h) : -1;
+        int s = words_fit(w, key, t, n, h);
         if (s > *score) {
             *score = s;
-            best = says;
+            best = key + strlen(key) + 1;
             memcpy(holes, h, sizeof h);
         }
-        p = says + strlen(says) + 1;
     }
     return best;
 }

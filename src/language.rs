@@ -215,7 +215,7 @@ fn windows() -> Option<String> {
 /// See `translate` in runtime/colibri.c, that reads them.
 ///
 /// For each message: a letter for its list ('.' for a message, '!' for what goes around it),
-/// the English, a 0, the translation, a 0. A hole is a 1 then the letter of its list ('-': none)
+/// its whole size in two bytes (the second counts 200), the English, a 0, the translation, a 0. A hole is a 1 then the letter of its list ('-': none)
 /// in the English, and a 1 then its number ('0' is the first) in the translation.
 pub fn for_programs(modules: &[&str]) -> String {
     let mut out = String::from("static const char *const languages[][2] = {\n");
@@ -229,7 +229,7 @@ pub fn for_programs(modules: &[&str]) -> String {
         let mut i = 0;
         while let Some((title, is_list, key, says)) = used.get(i) {
             i += 1;
-            let mut line = String::from(if *is_list { letter(title) } else if *title == "errors" { '!' } else { '.' });
+            let mut line = String::new();
             let mut names = vec![];
             for p in parts(key) {
                 match p {
@@ -254,7 +254,9 @@ pub fn for_programs(modules: &[&str]) -> String {
                     }
                 }
             }
-            out += "\n\"";
+            let size = line.len() + 4; // with the 0 at the end
+            let list = if *is_list { letter(title) } else if *title == "errors" { '!' } else { '.' };
+            out += &format!("\n\"{list}\\{:03o}\\{:03o}", size % 200, size / 200);
             for c in line.chars() {
                 match c {
                     '\0' => out += "\\000",

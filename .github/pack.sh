@@ -11,10 +11,21 @@ alone() { env -u COLIBRI_CACHE COLIBRI_LANG=en COLIBRI_ZIG="$zig" HOME="$temp/ho
 
 # Zig prepares its C libraries for every system, which takes minutes: here, once for all
 zig=$PWD/colibri/zig/zig; [ "$RUNNER_OS" = Windows ] && zig=$zig.exe
-alone ./colibri/coli build examples/hello.coli -o "$temp/hello"
+coli=./colibri/coli
+# The pack of a Mac made on Linux: its programs don't start here, so those of this computer prepare the
+# same libraries (what Zig prepares doesn't depend on where it runs), and nothing can be tried here.
+if [ -d toolchain/zig-here ]; then
+    zig=$PWD/toolchain/zig-here/zig coli=target/release/coli
+    python3 .github/signed.py colibri/coli
+fi
+alone "$coli" build examples/hello.coli -o "$temp/hello"
 mv "$(find "$temp/home" -type d -path '*colibri/zig')" colibri/zig/ready
 rm -rf colibri/zig/ready/z colibri/zig/ready/tmp "$temp/home" # not needed any more
 mkdir "$temp/home"
+if [ -d toolchain/zig-here ]; then
+    tar -cJf "colibri-$1.tar.xz" colibri
+    exit
+fi
 
 # the packed copy works far from the sources (Apple chips can start the Intel one), and at once
 cp -r colibri "$temp/try" && cd "$temp/try"

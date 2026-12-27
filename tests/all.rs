@@ -131,15 +131,19 @@ fn the_cache_survives_everything() {
     let dir = std::env::temp_dir().join(format!("colibri-cache-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    let source = |n: usize| dir.join(format!("{n}.coli"));
     let run = |n: usize| {
-        let f = dir.join(format!("{n}.coli"));
-        std::fs::write(&f, format!("print(\"number {n}\")")).unwrap();
+        let f = source(n);
+        if !f.exists() {
+            std::fs::write(&f, format!("print(\"number {n}\")")).unwrap();
+        }
         let o = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(&f).env("COLIBRI_CACHE", dir.join("cache")).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&o.stderr), "");
-        assert_eq!(String::from_utf8_lossy(&o.stdout), format!("number {n}\n"));
+        assert!(o.status.success() && o.stderr.is_empty() && o.stdout == format!("number {n}\n").as_bytes(), "number {n}: {o:?}");
     };
     let files = |sub: &str| -> Vec<PathBuf> { std::fs::read_dir(dir.join("cache").join(sub)).unwrap().map(|f| f.unwrap().path()).collect() };
-    // many at the same time, some with the same program, from an empty cache
+    // many at the same time, some with the same program, from an empty cache. The programs are written
+    // before: one that is read while it is being written again is empty, and prints nothing
+    (0..6).for_each(|n| std::fs::write(source(n), format!("print(\"number {n}\")")).unwrap());
     std::thread::scope(|s| {
         for i in 0..16 {
             s.spawn(move || run(i % 6));

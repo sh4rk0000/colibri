@@ -63,12 +63,13 @@ fn update(mut list: Vec<u8>, zig: &Path, ours: &Path, known: &mut HashMap<Vec<u8
     while at + 1 < list.len() {
         let start = at + 40;
         let end = start + 1 + list.get(start + 1..)?.iter().position(|b| *b == 0)?;
+        let path = Path::new(std::str::from_utf8(&list[start + 1..end]).ok()?);
         let from = match list[start] >> 2 {
+            0 if path.is_absolute() => PathBuf::new(),
             1 => zig.with_file_name("lib"),
             3 => ours.to_path_buf(),
             _ => return None,
         };
-        let path = std::str::from_utf8(&list[start + 1..end]).ok()?;
         let (size, ino, date) = (*known.entry(list[start..end].to_vec()).or_insert_with(|| stat(&from.join(path))))?;
         if list[at..at + 8] != size.to_le_bytes() {
             return None;

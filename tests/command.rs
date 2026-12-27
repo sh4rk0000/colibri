@@ -79,3 +79,26 @@ fn commands() {
     assert!(o.status.success() && o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Apple's tools can be there and not start: with the Intel `coli` when they are only for Apple chips, for
+/// example. Then Zig does the work, and nobody hears about it.
+#[cfg(target_os = "macos")]
+#[test]
+fn apple_tools_that_do_not_start() {
+    let ours = std::env::var_os("COLIBRI_ZIG").and_then(|z| Some(std::path::PathBuf::from(z).parent()?.to_path_buf()));
+    let mut path: Vec<_> = std::env::split_paths(&std::env::var_os("PATH").unwrap()).collect();
+    path.extend(ours);
+    if !path.iter().any(|d| d.join("zig").is_file()) {
+        assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "GitHub has Zig");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("colibri-apple-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // never the same program twice: it must really be compiled
+    std::fs::write(dir.join("a.coli"), format!("print(\"I am {}\")\n", std::process::id())).unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
+    c.arg("run").arg(dir.join("a.coli")).env_remove("COLIBRI_ZIG").env("PATH", std::env::join_paths(path).unwrap());
+    let o = c.env("DEVELOPER_DIR", "/nowhere").output().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap()), (format!("I am {}\n", std::process::id()), String::new()));
+}

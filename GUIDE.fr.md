@@ -448,6 +448,8 @@ site = web.serve_https(443, certificate = "site.crt", key = "site.key", everybod
 
 Sur Linux, les ports 80 et 443 et ces fichiers sont réservés à l'administrateur (`sudo`) : une raison de plus de préférer Caddy.
 
+Colibri est jeune : avant qu'un site s'occupe d'argent, de santé ou des données de beaucoup de gens, fais-le regarder par un expert en sécurité, ou mets-le derrière un serveur connu comme Caddy.
+
 `https` utilise [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), avec TLS 1.2 et 1.3. Il n'est que dans les programmes qui utilisent `serve_https` (environ 250 Ko). Si tu donnes un tel programme à d'autres, donne [`LICENSES.txt`](LICENSES.txt) avec.
 
 ## Garder des choses entre deux lancements : `store`

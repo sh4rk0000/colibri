@@ -9,6 +9,7 @@
 - **See what your program does.** `coli watch` starts your program again each time you save, `coli step` shows it line by line with its variables, even backwards, and `coli speed` tells you which line is slow.
 - **Faster games.** On a Mac and in a web page, your games are drawn by the graphics card, with nothing to install and nothing to change: 5,000 moving pictures at 60 images per second, and real 3D with `game.triangles`. Elsewhere, all the cores of the processor draw them.
 - **Functions are values:** give a function to another one, keep it in a list or a map, and choose with `match`: no new signs to learn, and no speed lost. `pass` is a line that does nothing yet.
+- **Faster small things.** Points, vectors and colors cost nothing to make: a small thing made of numbers that only one place knows never goes through the memory.
 - **[The page to try Colibri](https://sh4rk0000.github.io/colibri/)** now runs games and windows too.
 
 ## Install

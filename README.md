@@ -278,6 +278,8 @@ table.show([["Zoe", "12"], ["Max", "7.5"]], "name, points")
 
 Out of eleven small programs, eight are faster in Colibri than in Rust, one takes the same time, and two are slower: `image` (1.1 times) and `nbody` (1.4 times). And Colibri always checks that whole numbers don't overflow.
 
+Points, vectors and colors cost nothing to make: a small thing made of numbers that only one place knows never goes through the memory.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
   <img alt="Time of eleven programs in Colibri and Rust. The numbers are in the table below." src="assets/speed-light.svg" width="100%">

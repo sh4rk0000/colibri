@@ -12,7 +12,7 @@ Un petit langage de programmation qui crée de petits programmes rapides pour Wi
 </div>
 
 - **Facile.** Pas de types à écrire, pas de `:`, pas de `self.`, pas de null. Tout le langage tient sur [une page](GUIDE.fr.md).
-- **Rapide.** Aussi rapide que Rust sur la plupart des petits programmes, et 8 à 260 fois plus rapide que Python : [les mesures](README.md#speed).
+- **Rapide.** Aussi rapide que Rust sur la plupart des petits programmes, et 8 à 260 fois plus rapide que Python : [les mesures](README.md#speed). Les points, les vecteurs et les couleurs ne coûtent rien à créer : une petite chose faite de nombres, connue d'un seul endroit, ne passe jamais par la mémoire.
 - **Sûr.** La plupart des erreurs sont trouvées avant de lancer le programme, et expliquées en français.
 - **Tout seul.** `coli build` crée un fichier par système, d'environ 100 Ko pour un petit programme. Rien à installer de l'autre côté.
 

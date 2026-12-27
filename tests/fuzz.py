@@ -77,10 +77,12 @@ def mutate(i):
 
 EDGE = ["9223372036854775807", "(-9223372036854775807)", "4611686018427387904", "(-4611686018427387904)", "3037000500", "1000000000000000000"]
 class Gen:
-    """The same random program in both languages (numbers, decimals, texts, lists, lists of lists, things, functions)."""
+    """The same random program in both languages (numbers, decimals, texts, lists, lists of lists, things, small things, functions)."""
     def __init__(self, r):
         self.r = r; self.n = 0; self.loops = 0; self.calls = True
-        self.vars = {"int": ["i0", "gi"], "dec": ["d0", "gd"], "text": ["t0"], "list": ["l0", "l1", "gl"], "grid": ["g0", "gg"], "thing": ["p0", "p1", "gp"], "fun": ["fv", "gv"]}
+        self.vars = {"int": ["i0", "gi"], "dec": ["d0", "gd"], "text": ["t0"], "list": ["l0", "l1", "gl"], "grid": ["g0", "gg"], "thing": ["p0", "p1", "gp"], "fun": ["fv", "gv"], "vec": ["v0", "v1", "gw"]}
+        self.wild = r.random() < .5  # two names for the thing in the field `way`
+        self.most = r.choice([28, 34, 34, 60])  # some programs are mostly about small things
     def list(self):
         r = self.r
         if r.random() < .15: return f"{r.choice(self.vars['thing'])}.items"
@@ -157,10 +159,66 @@ class Gen:
         if r.random() < .3: return f"({self.int(d - 1)} / {r.choice([2, 4, -8])})"
         if r.random() < .1: return f"({self.dec(d - 1)} % {r.choice([7.0, -3.0, 2.5])})"
         if r.random() < .1: return f"{r.choice(self.vars['thing'])}.c"
+        if r.random() < .2: return self.number()
         if r.random() < .1 and self.calls: return f"([half, neg][{self.int(0)} % 2]({self.int(d - 1)}) + 0.0)"
         return f"({self.dec(d - 1)} {r.choice('+-*')} {self.dec(d - 1) if r.random() < .5 else self.int(d - 1)})"
+    def vec(self, d):
+        """A small thing: often a new one that nobody else knows"""
+        r = self.r
+        c = r.randrange(12) if d else 8
+        if c == 0: return f"V({self.dec(d - 1)}, {self.dec(0)})"
+        if c == 1: return f"{self.vec(d - 1)}.plus({self.vec(d - 1)})"
+        if c == 2: return f"{self.vec(d - 1)}.times({self.dec(0)})"
+        if c == 3: return f"({self.vec(d - 1)} if {self.bool(0)} else {self.vec(d - 1)})"
+        if c == 4: return f"mid({self.vec(d - 1)}, {self.vec(d - 1)})"
+        if c == 5: return f"away({self.int(0)} % 5, {self.vec(d - 1)})"
+        if c == 6 and self.calls: return f"{self.vec(d - 1)}.turn()"
+        if c == 7: return f"vl[{self.int(0)} % len(vl)]"
+        if c == 9: return r.choice(['vm["a"]', f'vm.get("c", {self.vec(d - 1)})'])
+        if c == 10: return f"[mid, first][{self.int(0)} % 2]({self.vec(d - 1)}, {self.vec(d - 1)})"
+        if c == 11: return f"[{self.vec(d - 1)}.plus, {self.vec(d - 1)}.plus][{self.int(0)} % 2]({self.vec(d - 1)})"
+        return r.choice(self.vars["vec"] * 2 + [f"{r.choice(self.vars['thing'])}.{'way' if self.wild and r.random() < .3 else 'at'}"])
+    def seen(self):
+        """A thing of which only a number is read"""
+        r = self.r
+        return f"{r.choice(self.vars['thing'])}.way" if r.random() < .3 else self.vec(r.randrange(3))
+    def number(self):
+        """What functions do with small things, while they change the fields where these are"""
+        r = self.r
+        p = r.choice(self.vars["thing"])
+        v = f"{r.choice([p, p, r.choice(self.vars['thing'])])}.way" if r.random() < .5 else self.vec(1)
+        if not self.calls or r.random() < .4: return f"{self.seen()}.{r.choice('xy')}"
+        return r.choice([f"{p}.jump({v})", f"{p}.deep({v})", f"{p}.move({v})", f"{v}.over({p}.jump({v}), {p}.way)", f"{v}.push({p})", f"keep({self.vec(1)})", f"{v}.over({p}.move({v}), {v})"])
+    def new(self):
+        r = self.r
+        return r.choice([f"V({self.dec(1)}, {self.dec(0)})", f"{self.seen()}.plus({self.seen()})", f"{self.seen()}.times({self.dec(0)})", f"new({self.dec(1)})", f"away({self.int(0)} % 5, new({self.dec(0)}))"])
+    def small(self, both):
+        """A line about small things"""
+        r = self.r
+        c = r.randrange(18)
+        p = r.choice(self.vars["thing"]); v = r.choice([x for x in self.vars["vec"] if not x.startswith("it")])
+        if c < 2: both(f"{v} = {self.vec(2)}")
+        elif c == 2:
+            self.n += 1; n = f"v{self.n}x"
+            both(f"{n} = {self.new()}"); self.vars["vec"].append(n)
+        elif c == 3: both(f"{v} = {self.new()}")
+        elif c == 4: both(f"{p}.way = {self.new()}")
+        elif c == 5: both(f"{p}.{'way' if self.wild else 'at'} = {self.vec(2)}")
+        elif c == 6: both(f"{r.choice([v, p + '.at', p + '.way'])}.{r.choice('xy')} = {self.dec(1)} % 100.0")
+        elif c == 7: both(f"{r.choice([v, p + '.at', p + '.way'])}.x += {self.still(self.dec, 0)}")
+        elif c == 8:
+            w = r.choice(self.vars["vec"]); both(f"{v}, {w} = {self.vec(1)}, {self.vec(1)}")
+        elif c == 9: both(f"vl[{self.int(0)} % len(vl)] = {self.vec(1)}")
+        elif c == 10: return f"vl.{r.choice(['add', 'sort_by', 'only', 'pop'])}"
+        elif c == 12: both(r.choice([f"{p}.way = V({p}.way.y, {p}.way.x)", f"{p}.way.x, {p}.way.y = {p}.way.y, {p}.way.x"]))
+        elif c == 13:
+            q = r.choice(self.vars["thing"]); both(f"{p}.at, {q}.{'way' if self.wild else 'at'} = {q}.{'way' if self.wild else 'at'}, {p}.at")
+        elif c == 14: both(f'vm["{r.choice("ab")}"] = {self.vec(1)}')
+        elif c in (15, 16, 17): return ["parallel", "try", "tall"][c - 15]
+        else: both(f"{p}.at, {p}.way = {self.new()}, {self.new()}")
     def bool(self, d):
         r = self.r
+        if r.random() < .04: return f"({self.vec(1)} {r.choice(['==', '!='])} {self.vec(1)})"
         c = r.randrange(7)
         if r.random() < .04: return f"({self.fun()} {r.choice(['==', '!='])} {self.fun()})"
         op = r.choice(["<", "<=", "==", "!=", ">", ">="])
@@ -238,7 +296,7 @@ class Gen:
         if ind and r.random() < .04: return [(pad + "pass",) * 2]
         saved = {k: list(v) for k, v in self.vars.items()}
         for _ in range(r.randrange(2, 6)):
-            c = r.randrange(28)
+            c = r.randrange(self.most)
             if c < 4:
                 k = r.choice(["int", "dec", "text"])
                 e = {"int": self.int, "dec": self.dec, "text": self.text}[k](2)
@@ -313,7 +371,30 @@ class Gen:
             elif c == 26:
                 l = r.choice(self.vars["list"]); f = r.choice(["neg", "small", "half"])
                 out.append((pad + f"{l}.sort_by({f})", pad + f"{l}.sort(key={f})"))
-            elif c == 27 and r.random() < .3: both("pass")
+            elif c == 27: both("pass" if r.random() < .3 else f"print({self.vec(2)})")
+            elif c > 27 and r.random() < .3: out.append((pad + f"print({(e := self.number())})", pad + f"print(dec({e}))"))
+            elif c > 27:
+                w = self.small(both)
+                if not w: continue
+                self.n += 1; n = f"it{self.n}"
+                if w == "vl.add": e = self.vec(1); out.append((pad + f"vl = vl[0 to 20] + [{e}]", pad + f"vl = vl[0:21] + [{e}]"))
+                elif w == "vl.sort_by": out.append((pad + 'vl.sort_by("x")', pad + "vl.sort(key=lambda v: v.x)"))
+                elif w == "tall": out.append((pad + "vl.sort_by(tall)", pad + "vl.sort(key=tall)"))
+                elif w == "parallel":
+                    e = f"[made({n}, {self.vec(0)}.plus({self.vec(0)})) for {n} in "  # `mid` can change what it gets
+                    out.append((pad + f"vl = parallel {e}1 to 4]", pad + f"vl = {e}range(1, 5)]"))
+                elif w == "try":
+                    p = r.choice(self.vars["thing"]); x = r.choice([f"{p}.way", f"{p}.at", "v0"])
+                    out.append((pad + "try", pad + "try:")); both(f"    {x} = {self.new()}"); both(f"    {x} = risky({self.int(0)}, {p}, {self.vec(1)})")
+                    out.append((pad + "catch", pad + "except Exception:")); both(f"    {x} = {x}.plus({p}.way)")
+                elif w == "vl.pop":
+                    out.append((pad + f"for {n} in vl", pad + f"for {n} in vl:"))
+                    both(f"    {n}.y = ({n}.x + 1.5) % 100.0")
+                    if r.random() < .3: both(f"    {n} = {n}.times(2)"); both(f"    {n}.x = 1.5")
+                    if r.random() < .5: both(f"    {n}.x = {n}.plus({r.choice(self.vars['thing'])}.way).x")
+                else:
+                    self.vars["vec"].append(n); a, b = self.still(self.vec, 1), self.bool(0); self.vars["vec"].remove(n)
+                    both(f"vl = [{a} for {n} in vl if {b}] + [{self.new()}]")
             elif c == 21:
                 x = r.choice(self.vars["int"])
                 if not x.startswith("it"): both(f"{x} {r.choice(['+=', '-=', '*='])} {self.still(self.int, 1)}")
@@ -327,6 +408,98 @@ class Gen:
         return out
 
 LETTERS = ['"a"', '"b"', '"é"', '"abc"', '""', '"x"', '"héllo"']
+SMALL = ("""thing V
+    x = 0.0
+    y = 0.0
+    func plus(b)
+        return V((x + b.x) % 1000.0, (y + b.y) % 1000.0)
+    func times(k)
+        return V(x * k % 1000.0, y * k % 1000.0)
+    func turn()
+        x, y = y, (x + 1) % 1000.0
+        return TURN
+    func over(n, b)
+        return (x + n * 2 + b.y) % 1000.0
+    func push(p)
+        p.way = V(y, 1)
+        return x + p.way.x
+func mid(a, b)
+    MID
+func away(n, v)
+    if n == 0
+        return LAST
+    return away(n - 1, v.plus(V(n, 1)))
+func new(n)
+    m = V(n, 2)
+    m.y += n
+    return m
+func first(a, b)
+    return a
+func tall(v)
+    return v.times(-1).y
+func made(n, v)
+    p = P()
+    p.at = v.plus(V(n, 1))
+    p.move(p.at)
+    p.way = V(p.way.y, p.jump(p.way))
+    return p.way.plus(p.at)
+func risky(n, p, v)
+    m = v.plus(V(1, n))
+    p.way = m.times(2)
+    p.at = V(10 // (n % 3), 1)
+    return LAST
+func keep(v)
+    global gw
+    KEEP
+    return v.x
+""", """class V:
+    def __init__(self, x=0.0, y=0.0): self.x, self.y = float(x), float(y)
+    def __repr__(self): return "V(x=%s, y=%s)" % (dec(self.x), dec(self.y))
+    def plus(self, b): return V((self.x + b.x) % 1000.0, (self.y + b.y) % 1000.0)
+    def times(self, k): return V(self.x * k % 1000.0, self.y * k % 1000.0)
+    def turn(self):
+        self.x, self.y = self.y, (self.x + 1) % 1000.0
+        return TURN
+    def over(self, n, b): return (self.x + n * 2 + b.y) % 1000.0
+    def push(self, p):
+        p.way = V(self.y, 1)
+        return self.x + p.way.x
+def mid(a, b):
+    MID
+def away(n, v):
+    if n == 0:
+        return LAST
+    return away(n - 1, v.plus(V(n, 1)))
+def new(n):
+    m = V(n, 2)
+    m.y += n
+    return m
+def first(a, b): return a
+def tall(v): return v.times(-1).y
+def made(n, v):
+    p = P()
+    p.at = v.plus(V(n, 1))
+    p.move(p.at)
+    p.way = V(p.way.y, p.jump(p.way))
+    return p.way.plus(p.at)
+def risky(n, p, v):
+    m = v.plus(V(1, n))
+    p.way = m.times(2)
+    p.at = V(10 // (n % 3), 1)
+    return LAST
+def keep(v):
+    global gw
+    KEEP
+    return v.x
+""")
+def small(r):
+    """Things with two numbers, and functions that give a new one, or one that somebody knows."""
+    a, b = SMALL
+    turn, last = r.choice(["self", "V(x, y)"]), r.choice(["v", "v.times(2)", "V(v.y, v.x)"])
+    mid = r.choice(["m = a.plus(b)\n    m.x += 1\n    return m", "return a.times(0.5).plus(b)", "m = a\n    m = m.plus(b)\n    a.x = 1.0\n    return m", "m = V(1, 1)\n    n = m\n    m = a.plus(m)\n    n.x = b.x\n    return m.plus(n)", "return a if a.x < b.x else b", "a = a.plus(b)\n    a.x = 5.0\n    return a", "return b", "m = a.plus(b)\n    m = V(m.y, m.x)\n    a.y = m.x\n    return m"])
+    keep = r.choice(["gw = v", "gw = v.times(1)", "gw = V(v.y, gw.x)", "gw.x = v.y"])
+    for k, v in (("LAST", last), ("MID", mid), ("KEEP", keep)): a, b = a.replace(k, v), b.replace(k, v)
+    return a.replace("TURN", turn), b.replace("TURN", turn.replace("(x, y)", "(self.x, self.y)"))
 def functions(r):
     """Functions that read and change the main variables, lists and things, or call themselves."""
     k, a, b, m = r.randrange(1, 4), r.randrange(1, 3), r.randrange(1, 3), r.choice([97, 1009, 9223372036854775807])
@@ -365,6 +538,17 @@ thing P
     act = {r.choice(["neg", "bump", "small"])}
     c = 1.5
     items = [1, 2, 3]
+    at = V(1, 2)
+    way = V(3, 4)
+    func move(v)
+        at = at.plus(v)
+        {r.choice(["way = way.plus(v).times(0.5)", "way = V(v.y, way.x)", "way.x = v.y"])}
+        return {r.choice(["at.x", "way.y", "v.x"])}
+    func jump(v)
+        way = {r.choice(["V(v.y, v.x)", "new(v.x)", "v.plus(way)"])}
+        return v.x + way.x
+    func deep(v)
+        return jump(v) - v.y
     func hit(n)
         a = (a + n) % 1000
         {r.choice(["items.add(n)", "c = c / 2", "items = [n, a]"])}
@@ -379,15 +563,16 @@ thing P
 """
     python = []
     for line in text.split("\n"):  # the same in Python
-        if line.startswith("thing"): line = "class P:\n    def __init__(self): self.a, self.c, self.items, self.act = %s, 1.5, [1, 2, 3], %s" % (re.search(r"    a = (\d)", text)[1], re.search(r"    act = (\w+)", text)[1])
-        elif re.match(r"    (a|c|items|act) = (\d|\[1|\w+$)", line): continue
+        if line.startswith("thing"): line = "class P:\n    def __init__(self): self.a, self.c, self.items, self.act, self.at, self.way = %s, 1.5, [1, 2, 3], %s, V(1, 2), V(3, 4)" % (re.search(r"    a = (\d)", text)[1], re.search(r"    act = (\w+)", text)[1])
+        elif re.match(r"    (a|c|items|act|at|way) = (\d|\[1|\w+$|V)", line): continue
         elif line.startswith("    func"): line = re.sub(r"func (\w+)\(", r"def \1(self, ", line) + ":"
-        elif line.startswith("        ") and python and "self" in "".join(python): line = re.sub(r"\b(?<!\.)(a|c|items)\b", r"self.\1", line)
+        elif line.startswith("        ") and python and "self" in "".join(python): line = line.replace("jump(", "self.jump("); line = re.sub(r"\b(?<!\.)(a|c|items|at|way)\b", r"self.\1", line)
         line = re.sub(r"^func", "def", line).replace(" to 40", ":41").replace(".add(", ".append(")
         line = re.sub(r"for i in 0 to (.*) - 1$", r"for i in range(0, \1)", line)
         if re.match(r"(def |  *(if|else|for)\b)", line) and not line.endswith(":"): line += ":"
         python.append(line)
-    return text, "\n".join(python)
+    a, b = small(r)
+    return a + text, b + "\n".join(python)
 
 PYTHON = """import sys, ast, operator
 sys.stdout.reconfigure(encoding="utf-8")
@@ -426,8 +611,8 @@ class Like(ast.NodeTransformer):
         return self.visit(ast.Assign([s.target], ast.BinOp(old, s.op, s.value)))
 exec(compile(ast.fix_missing_locations(Like().visit(ast.parse(PROGRAM))), "program", "exec"))
 """
-START = "i0 = 3\nd0 = 1.5\nt0 = \"héllo\"\nl0 = [4, 8, 15, 16]\nl1 = [23, 42]\ng0 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]\np0 = P()\np1 = P()\nfv = neg\n"
-MAIN = "gi = 5\ngd = 0.5\ngl = [3, 1, 2]\ngg = [[60, 70, 80, 90], [1, 2, 3, 4]]\ngp = P()\ngv = small\nfs = [neg, bump, small]\n"
+START = "i0 = 3\nd0 = 1.5\nt0 = \"héllo\"\nl0 = [4, 8, 15, 16]\nl1 = [23, 42]\ng0 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]\np0 = P()\np1 = P()\nfv = neg\nv0 = V(1, 2)\nv1 = V()\nvl = [V(1, 1), v0]\n"
+MAIN = "gi = 5\ngd = 0.5\ngl = [3, 1, 2]\ngg = [[60, 70, 80, 90], [1, 2, 3, 4]]\ngp = P()\ngw = V(3, 4)\nvm = {\"a\": V(5, 6), \"b\": V()}\ngv = small\nfs = [neg, bump, small]\n"
 JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
 engine = None if "web" not in sys.argv else [JSC, here + "/page.js", "--"] if os.path.exists(JSC) else ["node", here + "/page.js"]
 def in_page(f, src, r, want):
@@ -449,11 +634,11 @@ def in_page(f, src, r, want):
     if want.strip() != re.sub(rb"^ERROR .*\n+", b"", got).strip(): return ("different in a web page", src, got.decode()[-600:])
 def compare(i):
     r = random.Random(seed * 7919 + i)
-    body = Gen(r).block(3, 0) + [("print(i0, gi, t0, l0, l1, gl, len(l0), g0, gg, p0.a, gp.a, p1.items)",) * 2]
+    body = Gen(r).block(3, 0) + [("print(i0, gi, t0, l0, l1, gl, len(l0), g0, gg, p0.a, gp.a, p1.items, v0, v1, gw, vm[\"a\"], vm[\"b\"], vl, p0.at, p0.way, p1.way, gp.at)",) * 2]
     head = functions(r)
     a, b = (START + "\n".join(x[k] for x in body) + "\n" for k in (0, 1))
     if r.random() < .5:  # the variables of a function are not kept like those of the main program
-        inside = lambda s: "    global gi, gd, gl, gg, gp, gv\n" + "".join(f"    {l}\n" for l in s.split("\n"))
+        inside = lambda s: "    global gi, gd, gl, gg, gp, gv, gw\n" + "".join(f"    {l}\n" for l in s.split("\n"))
         a, b = f"func main()\n{inside(a)}main()\n", f"def main():\n{inside(b)}main()\n"
     a = head[0] + MAIN + a
     b = "PROGRAM = " + ascii(head[1] + "\n" + MAIN + b) + "\n" + PYTHON

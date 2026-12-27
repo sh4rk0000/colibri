@@ -136,8 +136,16 @@ static CHOSEN: OnceLock<Option<Language>> = OnceLock::new();
 
 /// "fr", "fr_FR.UTF-8" and "fr-FR" are all French. A language that is not there is English.
 pub fn named(name: &str) -> Option<Language> {
+    known(name).map(|l| Language::new(l.1))
+}
+fn known(name: &str) -> Option<&'static (&'static str, &'static str)> {
     let short = name.split(|c: char| !c.is_ascii_alphabetic()).next()?.to_ascii_lowercase();
-    ALL.iter().find(|l| l.0 == short).map(|l| Language::new(l.1))
+    ALL.iter().find(|l| l.0 == short)
+}
+/// The short name of the language of the user, for the page of `coli blocks`.
+#[allow(dead_code)]
+pub fn current() -> &'static str {
+    system().and_then(|n| known(&n)).map_or("en", |l| l.0)
 }
 /// For the web page, before the first message: there is no system there.
 #[allow(dead_code)]

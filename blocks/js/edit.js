@@ -3,7 +3,7 @@
 import { CALLS, COLORS, KEYS, MODULES, SHADES, SIGN_GROUPS, WORDS, keyOf, paramAt } from "./catalog.js";
 import { PAINT } from "./draw.js";
 import * as M from "./model.js";
-import { $, askName, close, el, menu, popup, settle, t } from "./ui.js";
+import { $, askName, close, el, keyName, menu, popup, settle, t } from "./ui.js";
 
 let app;
 export const start = a => { app = a; };
@@ -130,7 +130,7 @@ function chooseColor(e, n) {
   popup(e, (box, shut) => {
     box.classList.add("paints");
     const pick = c => { shut(); swap(n.id, { ...M.make("text", c), id: n.id }); };
-    box.append(...COLORS.map(c => el("button.paint" + (c === n.text ? ".on" : ""), { type: "button", title: c, "aria-label": c, style: `--p:${PAINT[c]}`, onclick: () => pick(c) })));
+    box.append(...COLORS.map(c => el("button.paint" + (c === n.text ? ".on" : ""), { type: "button", title: app.words.values[c], "aria-label": app.words.values[c], style: `--p:${PAINT[c]}`, onclick: () => pick(c) })));
     const other = el("input", { type: "color", value: PAINT[n.text] ?? (/^#[\da-f]{6}$/i.test(n.text) ? n.text : "#00b894") });
     other.onchange = () => pick(other.value);
     box.append(el("label.other", {}, t("otherColor"), other));
@@ -155,10 +155,10 @@ function choose(e, n) {
     arrows(box, 9);
   });
   const files = app.files.filter(f => type === "sound" ? /\.wav$/i.test(f) : /\.(png|jpe?g)$/i.test(f));
-  const list = { shade: SHADES, look: ["light", "dark"], align: ["left", "center", "right"], color: COLORS }[type] ?? files;
+  const list = { shade: SHADES, look: ["light", "dark"], align: ["left", "center", "right"], side: ["left", "middle", "right"], color: COLORS }[type] ?? files;
   const own = [t("typed") + "…", () => typeIn(elementOf(n.id), n.text, pick)];
   if (!list.length) return own[1]();
-  menu(e, [...list.map(v => [v, () => pick(v), { on: v === n.text, color: type === "shade" ? PAINT[v] : undefined }]), ...list === files ? [null, own] : []]);
+  menu(e, [...list.map(v => [list === files ? v : app.words.values[v], () => pick(v), { on: v === n.text, color: type === "shade" ? PAINT[v] : undefined }]), ...list === files ? [null, own] : []]);
 }
 function chooseSign(e, n) {
   const index = +e.dataset.index, now = n.kind === "chain" ? n.names[index] : n.text, group = SIGN_GROUPS.find(g => g.includes(now)) ?? [now];
@@ -271,7 +271,7 @@ export function click(target) {
     case "note": typeIn(e, bare(n.text), v => put(id, { text: v.split("\n").map(l => "# " + l).join("\n") }), { lines: true }); break;
     case "code": typeCode(e, n); break;
     case "said": comment(id); break;
-    case "module": n.kind === "use" ? newName(e, t("name"), n.text.replace(/"/g, ""), [], v => put(id, { text: `"${v}"` })) : menu(e, MODULES.map(m => [m, () => put(id, { text: m }), { on: m === n.text }])); break;
+    case "module": n.kind === "use" ? newName(e, t("name"), n.text.replace(/"/g, ""), [], v => put(id, { text: `"${v}"` })) : menu(e, MODULES.map(m => [`${m} (${app.words.modules[m]})`, () => put(id, { text: m }), { on: m === n.text }])); break;
     case "define": n.kind === "has" ? renameIt(e, "field", n.text) : renameIt(e, "function", n.text); break;
     case "named": {
       const now = n.names?.[index] ?? n.text;
@@ -286,7 +286,7 @@ export function click(target) {
 
 // ---- the menu of a block
 
-const mac = /Mac|iP/.test(navigator.platform), key = k => (mac ? "⌘" : "Ctrl ") + k;
+const key = k => keyName("Ctrl " + k);
 export function blockMenu(id, anchor) {
   const n = nodeOf(id), line = M.lineOf(root(), id), value = M.isValue(root(), id), call = (n.kind === "call" || n.kind === "method") && CALLS.get(keyOf(n)), args = n.args ?? [], act = app.act;
   const from = n.kind === "method" ? 1 : 0, given = new Set(args.map((_, i) => paramAt(n, i)));
@@ -298,7 +298,7 @@ export function blockMenu(id, anchor) {
   const last = args.length > from && (["list", "map"].includes(n.kind) || n.kind === "case" && args.length > 1 || ["print", "write"].includes(n.text) || (call ? call.params[paramAt(n, args.length - 1)]?.start : false));
   menu(anchor ?? elementOf(id), [
     ...parts, ...drop,
-    ...options.map(p => [t("addOption", p.name), () => { const names = args.map((_, i) => n.names?.[i] ?? ""); put(id, { args: [...args, start0(p.type, p.start)], names: [...names, p.name] }); }, { icon: "plus" }]),
+    ...options.map(p => [t("addOption", app.words.options[p.name] ?? p.name), () => { const names = args.map((_, i) => n.names?.[i] ?? ""); put(id, { args: [...args, start0(p.type, p.start)], names: [...names, p.name] }); }, { icon: "plus" }]),
     last && [t("dropValue"), () => put(id, { args: args.slice(0, n.kind === "map" ? -2 : -1), ...n.names && { names: n.names.slice(0, -1) } }), { icon: "minus" }],
     n.kind === "return" && !args.length && [t("addValue"), () => put(id, { args: [M.make("number", "0")] }), { icon: "plus" }],
     parts.length || drop.length || options.length || last ? null : false,
@@ -308,6 +308,6 @@ export function blockMenu(id, anchor) {
     line.kind !== "code" && line.kind !== "note" && [t("toText"), () => asText(id), { icon: "text" }],
     null,
     !value && [t("up"), () => act.move(id, false), { icon: "up" }], !value && [t("down"), () => act.move(id, true), { icon: "down" }],
-    [t("remove"), () => app.throwAway([id]), { icon: "bin", keys: "⌫" }],
+    [t("remove"), () => app.throwAway([id]), { icon: "bin", keys: keyName(app.words.shortcuts[6][0]) }],
   ]);
 }

@@ -125,4 +125,7 @@ export function sound(note, long = .05) {
   o.start();
   o.stop(now + long);
 }
+const mac = /Mac|iP/.test(navigator.platform);
+/** The keys of this computer: "Ctrl D" is ⌘D on a Mac. */
+export const keyName = k => mac ? k.replace("Ctrl ", "⌘").replace("Alt ", "⌥ ").replace(/^(Delete|Suppr)$/, "⌫") : k;
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");

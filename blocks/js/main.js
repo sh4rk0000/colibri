@@ -12,7 +12,7 @@ import { Projects } from "./projects.js";
 import { Result } from "./run.js";
 import { Text } from "./text.js";
 import * as tour from "./tour.js";
-import { $, close, el, icon, keep, kept, menu, sound, soundsOn, speak, t, toast } from "./ui.js";
+import { $, close, el, icon, keep, kept, keyName, menu, sound, soundsOn, speak, t, toast } from "./ui.js";
 
 const LANGUAGES = ["en", "fr"]; // each one has its file in words/ and its ready projects in start/
 const body = document.body;
@@ -239,7 +239,7 @@ class App {
     }
   }
   async changeLanguage(name) {
-    keep("language", name);
+    keep(CHOSEN, name);
     await this.setLanguage(name);
     this.engine.speak(name);
     this.kit = await makeKit(this.engine, this.words);
@@ -340,7 +340,7 @@ class App {
   shortcuts() {
     const box = $("gallery"), shut = () => box.close();
     box.replaceChildren(el("header", {}, el("h2", {}, t("keyboard")), el("button.round", { type: "button", "aria-label": t("close"), onclick: shut }, icon("close"))),
-      el("dl.shortcuts", {}, ...this.words.shortcuts.flatMap(([k, what]) => [el("dt", {}, el("kbd", {}, k)), el("dd", {}, what)])));
+      el("dl.shortcuts", {}, ...this.words.shortcuts.flatMap(([k, what]) => [el("dt", {}, el("kbd", {}, keyName(k))), el("dd", {}, what)])));
     box.showModal();
     box.onclick = e => { if (e.target === box) shut(); };
   }
@@ -364,9 +364,12 @@ function free(name, all) {
   const base = name.replace(/\d+$/, "");
   for (let i = 2; ; i++) if (!all.functions.has(base + i) && !all.things.has(base + i)) return base + i;
 }
-/** The same choice as on the page to try Colibri: the browser keeps it in one place. */
+/** On the web, the same choice as on the page to try Colibri, or the language of the browser. On the
+ *  computer, the one that `coli` speaks: a browser can be in English on a French computer. That choice
+ *  has its own name, because all that was ever shown at this address shares what the browser keeps. */
+const CHOSEN = onComputer ? "blockibri language" : "language";
 function wantedLanguage() {
-  const list = [kept("language") ?? "", ...navigator.languages ?? []];
+  const list = [kept(CHOSEN) ?? "", document.documentElement.dataset.language ?? "", ...navigator.languages ?? []];
   return list.map(l => l.slice(0, 2)).find(l => LANGUAGES.includes(l)) ?? "en";
 }
 

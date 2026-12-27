@@ -29,7 +29,7 @@ export async function makeKit(engine, words) {
   const translate = n => {
     const out = { ...n };
     delete out.src; delete out.col; delete out.gap;
-    if (["text", "part", "name", "func", "has", "thing", "catch"].includes(n.kind) || n.kind === "call" && n.text === "greet") out.text = say(n.text);
+    if (["text", "part", "name", "func", "has", "thing", "catch", "use"].includes(n.kind) || n.kind === "call" && n.text === "greet") out.text = say(n.text);
     if (n.names && !["call", "method", "chain"].includes(n.kind)) out.names = n.names.map(say);
     for (const k of ["args", "body", "next"]) if (n[k]) out[k] = n[k].map(translate);
     return out;

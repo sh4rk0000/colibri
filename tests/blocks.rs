@@ -41,13 +41,16 @@ impl Drop for Blocks {
 }
 impl Blocks {
     fn start(name: &str) -> Blocks {
+        Blocks::start_in(name, "en")
+    }
+    fn start_in(name: &str, language: &str) -> Blocks {
         let dir = std::env::temp_dir().join(format!("colibri-blocks-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("in")).unwrap();
         std::fs::write(dir.join("secret.coli"), "print(1)\n").unwrap();
         std::fs::write(dir.join("in/first.coli"), "print(\"first\")\n").unwrap();
         let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
-        c.args(["blocks", "in/first.coli", "--no-browser"]).env("COLIBRI_LANG", "en").env("COLIBRI_NO_WINDOW", "3").current_dir(&dir);
+        c.args(["blocks", "in/first.coli", "--no-browser"]).env("COLIBRI_LANG", language).env("COLIBRI_NO_WINDOW", "3").current_dir(&dir);
         let mut child = c.stdout(Stdio::piped()).stdin(Stdio::null()).spawn().unwrap();
         let mut line = String::new();
         BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut line).unwrap();
@@ -237,7 +240,7 @@ fn the_page_is_whole() {
     let mut size = 0;
     for f in &all {
         let real = std::fs::read(root().join(f)).unwrap();
-        size += if f.contains("/start/") { 0 } else { real.len() };
+        size += if f.contains("/start/") || f == "blocks/words/en.js" { 0 } else { real.len() };
         let given = b.get(f);
         if f == "blocks/index.html" {
             assert!(String::from_utf8(given).unwrap().contains("data-place=\"computer\""));
@@ -297,8 +300,17 @@ fn each_language_has_all_the_words() {
         v.sort();
         v
     };
+    // what a translation may leave as it is
+    let same = [
+        "Blockibri", "Colibri", "OK", "Menu", "Pause", "Variables", "Maths", "Quiz", "Ctrl D", "Ctrl C, X, V", "Ctrl Z", "M", "Alt ↑ ↓", "Alt ← →", "tab", // the page, the keys
+        "minus", "orange", "volume", "Internet", "dates", "terminal", // both languages have these words
+    ];
     for f in files("blocks/words") {
         let mine = whole(&f);
+        for (_, t) in en.iter().zip(&mine).filter(|(a, b)| !a.0 && a.1 == b.1 && f != "blocks/words/en.js").map(|(a, _)| a) {
+            let letters: String = t.replace("%f", "").replace("%s", "").chars().filter(|c| c.is_alphabetic()).collect();
+            assert!(letters.len() < 2 || same.contains(&t.as_str()), "{f}: \"{t}\" is still in English");
+        }
         for (a, b) in en.iter().zip(&mine) {
             assert!(a.0 == b.0 && if a.0 { a.1 == b.1 } else { holes(&a.1) == holes(&b.1) }, "{f}: {a:?} is not like {b:?}");
         }
@@ -316,6 +328,59 @@ fn each_language_has_all_the_words() {
         }
     }
     assert!(used > 100, "{used}");
+}
+
+/// The blocks of all the functions that a program can use have words, not only their English name.
+#[test]
+fn each_function_has_its_words() {
+    let words = text("blocks/words/en.js");
+    let inside = text("src/included.rs"); // what a program can't use is named there
+    let mut missing = vec![];
+    let mut need = |key: String| if !words.contains(&format!("    \"{key}\": ")) { missing.push(key) };
+    let all = text("editors/vscode/words.json");
+    let part = |name: &str| all.split_once(&format!("\"{name}\": [")).unwrap().1.split_once("\n  ]").unwrap().0.to_string();
+    let uses = |t: &str| t.split("\"use\": \"").skip(1).map(|p| p.split(['(', '"']).next().unwrap().to_string()).collect::<Vec<_>>();
+    uses(&part("functions")).iter().filter(|n| *n != "pi").for_each(|n| need(if n == "pick" { "pick_item".into() } else { n.clone() }));
+    for kind in ["list", "text", "map"] {
+        uses(&part(kind)).iter().for_each(|n| need(format!(".{}", n.rsplit('.').next().unwrap())));
+    }
+    for f in files("included").into_iter().chain(files("packages")).filter(|f| f.ends_with(".coli")) {
+        let module = Path::new(&f).file_stem().unwrap().to_string_lossy().into_owned();
+        let t = text(&f);
+        // in a package, what serves only inside is not in the comment at its top or in its README
+        let shown = |n: &str| f.starts_with("included") && !inside.contains(&format!("\"{n}\"")) || text("packages/README.md").contains(&format!("{module}.{n}("));
+        t.lines().filter_map(|l| l.strip_prefix("func ")).map(|l| l.split('(').next().unwrap()).filter(|n| shown(n)).for_each(|n| need(format!("{module}.{n}")));
+    }
+    assert!(missing.is_empty(), "blocks/words/en.js has nothing for {missing:?}");
+}
+
+/// The examples of the blocks are in the language of the page too.
+#[test]
+fn the_examples_are_translated() {
+    let t = text("blocks/js/catalog.js");
+    let (_, t) = t.split_once("FAMILIES = [").unwrap();
+    let t = t.split_once("export const FIRST_FAMILIES").unwrap().0.replace("\\\"", "\u{1}");
+    // values of Colibri, letters, names of people
+    let same = ["Zoe", "Max", "Li", "kiwi", "black", "white", "red", "orange", "green", "right", "space", "dark"];
+    for f in files("blocks/words").into_iter().filter(|f| f != "blocks/words/en.js") {
+        let words = text(&f);
+        let samples = words.split_once("samples: {").unwrap().1.split_once("\n  },").unwrap().0;
+        for s in t.split('\u{1}').skip(1).step_by(2).filter(|s| !same.contains(s) && s.chars().filter(|c| c.is_alphabetic()).count() > 1) {
+            let s = s.split('{').next().unwrap();
+            assert!(samples.contains(&format!("\"{s}\": ")) || samples.contains(&format!("\"\\\"{s}\\\"\": ")) || samples.contains(&format!("\"{}\": ", s.trim())), "{f}: samples has nothing for \"{s}\"");
+        }
+    }
+}
+
+/// The page starts in the language that `coli` speaks, not in the one of the browser.
+#[test]
+fn the_page_speaks_like_coli() {
+    for (language, want) in [("fr_FR.UTF-8", "fr"), ("en", "en"), ("xx", "en")] {
+        let b = Blocks::start_in(&format!("speaks-{want}-{}", language.len()), language);
+        let page = String::from_utf8(b.get("blocks/")).unwrap();
+        assert!(page.contains(&format!("data-place=\"computer\" data-language=\"{want}\"")), "{language}");
+    }
+    assert!(!text("blocks/index.html").contains("data-language"));
 }
 
 #[test]

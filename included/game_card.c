@@ -125,7 +125,7 @@ static void card_shape(const Op *o) {
         if (l > 0) dx /= l, dy /= l;
         else dx = 1, dy = 0;
         FOUR(s->p, dx, dy, ax * dx + ay * dy, ax * dx + ay * dy + l);
-        FOUR(s->q, ay * dx - ax * dy, o->line.r, 0, 0);
+        FOUR(s->q, ay * dx - ax * dy, o->line.r, (o->x1 - o->x0) / 2., (o->y1 - o->y0) / 2.);
     } else if (o->kind == LETTER) FOUR(s->p, o->letter.d->card_x - o->letter.x, o->letter.d->card_y - o->letter.y, 0, 0);
     else if (o->kind == PIXELS) {
         double kx = (double)o->pixels.w / game.pw, ky = (double)o->pixels.h / game.ph;
@@ -201,12 +201,22 @@ here:
 }
 
 #define SHADER(...) #__VA_ARGS__
-// What is the same in the three languages of the cards. `at`: the middle of the point.
+// What is the same in the three languages of the cards. `place`: the corner of a shape, where k is
+// (0, 0), (1, 0), (0, 1) or (1, 1); for a line, it is a thin rectangle that leans. `shape`: the color
+// of a shape at the middle of a point. `nothing`: there is a hole in the picture `t` at this point.
 static const char card_shader[] = SHADER(
     V3 rgb(float c) {
         float r = floor(c / 65536.0);
         float g = floor((c - r * 65536.0) / 256.0);
         return V3(r, g, c - r * 65536.0 - g * 256.0) / 255.0;
+    }
+    V2 place(V2 k, V4 box, V4 p, V4 q, float kind) {
+        if (kind != 2.0) return mix(box.xy, box.zw, k);
+        float r = q.y + 1.0;
+        float most = length(q.zw);
+        float along = mix(max(p.z - r, 0.0 - most), min(p.w + r, most), k.x);
+        float side = q.x + mix(0.0 - r, r, k.y);
+        return (box.xy + box.zw) * 0.5 + p.xy * along + V2(0.0 - p.y, p.x) * side;
     }
     V4 shape(V2 at, V2 middle, V4 p, V4 q, V4 s, V4 c, V2 kind PICTURES) {
         V2 d = at - middle;
@@ -227,6 +237,7 @@ static const char card_shader[] = SHADER(
             float along = dot(d, p.xy);
             float side = d.y * p.x - d.x * p.y - q.x;
             cover = q.y - length(V2(max(max(p.z - along, along - p.w), 0.0), side)) + 0.5;
+            if (abs(d.x) > q.z || abs(d.y) > q.w) cover = 0.0;
         } else if (kind.x > 0.5) cover = p.z - length(at - p.xy) + 0.5;
         else {
             V2 e = q.x - min(at - p.xy, p.zw - at);
@@ -235,6 +246,7 @@ static const char card_shader[] = SHADER(
         cover = clamp(cover, 0.0, 1.0) * c.a;
         return V4(c.rgb * cover, cover);
     }
+    bool nothing(float a, float t) { return a > 1.5 ? t < 0.5 : a > -0.001 && a * t < 0.002; }
     V4 corner(V4 c, V4 t) {
         float a = min(abs(c.a), 1.0);
         return V4(min(max(c.rgb, V3(0.0, 0.0, 0.0)) * t.rgb, V3(t.a, t.a, t.a)) * a, c.a < 0.0 ? 0.0 : t.a * a);
@@ -262,7 +274,7 @@ static const char mac_shader_ends[] = SHADER(
     };
     vertex ShapeOut shape_in(uint v [[vertex_id]], uint i [[instance_id]], const device Shape *all [[buffer(0)]], constant V2 &size [[buffer(1)]]) {
         Shape s = all[i];
-        V2 at = V2(v % 2 ? s.box.z : s.box.x, v / 2 ? s.box.w : s.box.y) / size;
+        V2 at = place(V2(v % 2, v / 2), s.box, s.p, s.q, s.c.z) / size;
         return { V4(at.x * 2 - 1, 1 - at.y * 2, 0, 1), (s.box.xy + s.box.zw) / 2, s.p, s.q, s.s, V4(rgb(s.c.x), s.c.y), s.c.zw };
     }
     fragment V4 shape_out(ShapeOut i [[stage_in]], texture2d<float> pic [[texture(0)]], texture2d<float> letters [[texture(1)]], sampler near_by [[sampler(0)]]) {
@@ -280,9 +292,9 @@ static const char mac_shader_ends[] = SHADER(
         return { V4(c.at.x / size.x * 2 - 1, 1 - c.at.y / size.y * 2, 0, 1) * w + V4(0, 0, 0.0005, 0), V4(c.c), V2(c.uv) };
     }
     fragment V4 corner_out(CornerOut i [[stage_in]], texture2d<float> pic [[texture(0)]], sampler tiles [[sampler(1)]]) {
-        V4 c = corner(i.c, pic.sample(tiles, i.uv));
-        if (c.a == 0 && i.c.a >= 0) discard_fragment();
-        return c;
+        V4 t = pic.sample(tiles, i.uv);
+        if (nothing(i.c.a, t.a)) discard_fragment();
+        return corner(i.c, t);
     }
 );
 typedef struct {

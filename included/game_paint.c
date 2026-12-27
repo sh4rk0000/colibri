@@ -35,7 +35,7 @@ static void game_triangles(ListF *l, Text *file, uint8_t light, int line) {
         for (c = l->data + i; c < l->data + i + 3 * CORNER; c += CORNER, to += CORNER) {
             to[0] = (float)(c[0] * s), to[1] = (float)(c[1] * s), to[2] = flat ? 1 : (float)(1 / fmax(c[2], 1e-3));
             for (int k = 3; k < 6; k++) to[k] = (float)(fmax(c[k], 0) / 255);
-            to[6] = (float)fmax(0, fmin(1, c[6])) * (light ? -1 : 1); // below 0: light
+            to[6] = (float)fmax(0, fmin(1, c[6])) * (light ? -1 : how == SOLID ? 2 : 1); // below 0: light, 2: solid
             to[7] = (float)c[7], to[8] = (float)c[8];
         }
         ops.corners_n += 3 * CORNER;
@@ -76,7 +76,7 @@ static void span_all(uint32_t *px, float *far, int n, const float *v, const floa
         uint32_t t = p ? tile_color(p, (v[5] + k * by[5]) * z, (v[6] + k * by[6]) * z) : 0xffffffff;
         float a = (v[4] + k * by[4]) * z, o = fminf(fabsf(a), 1);
         uint32_t c = (uint32_t)((float)(t >> 24) * o + .5f) << 24;
-        if (!c) continue;
+        if (!c || (how == SOLID && t >> 31 == 0)) continue; // a hole in the picture
         for (int m = 1, at = 16; m < 4; m++, at -= 8) c |= (uint32_t)(fminf(fmaxf((v[m] + k * by[m]) * z, 0) * (float)(t >> at & 255), (float)(t >> 24)) * o + .5f) << at;
         if (how == SOLID) far[i] = d;
         if (a >= 0) color_over(&px[i], c);

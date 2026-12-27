@@ -1,22 +1,64 @@
-
 // ---------------------------------------------------------------- game: what is the same everywhere
-// Everything is drawn in memory, then the system only shows the result. `COLIBRI_NO_WINDOW=60`
-// draws 60 images without a window, for the tests.
+// Everything is drawn in memory, then the system only shows the result. This file, game_pictures.c
+// and game_sound.c never talk to the system: game_system.c does, with the functions `sys_...` below,
+// and it tells what happens with the functions `game_event_...`.
 
-enum { KEYS = 47 };
+enum { KEYS = 52, PADS = 4 };
 static const char *const key_names[KEYS] = {
     "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
-    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "left", "right", "up", "down", "space", "enter", "escape", "tab", "backspace", "shift", "ctrl"};
-enum { KEY_LEFT = 36, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_SPACE, KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE, KEY_SHIFT, KEY_CTRL };
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "left", "right", "up", "down", "space", "enter", "escape", "tab", "backspace",
+    "delete", "home", "end", "pageup", "pagedown", "shift", "ctrl"};
+enum { KEY_LEFT = 36, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_SPACE, KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, KEY_PAGEUP, KEY_PAGEDOWN, KEY_SHIFT, KEY_CTRL };
+enum { PAD_BUTTONS = 16 };
+static const char *const pad_names[PAD_BUTTONS] = {"a", "b", "x", "y", "l", "r", "l2", "r2", "l3", "r3", "select", "start", "left", "right", "up", "down"};
+typedef struct {
+    int here;           // plugged in
+    uint32_t down, hit; // one bit for each button
+    double stick[4];    // x, y, x2, y2: from -1 to 1, down is 1
+} Pad;
+typedef struct { // a letter, or the name of a key that edits a text, like "shift left"
+    char t[24];
+    uint8_t name;
+} Typed;
+
 static struct {
-    int open, closed, w, h, scale; // scale: real points for one point of the program
-    int pw, ph;                    // the real size
-    uint32_t *px;                  // blue, green, red, nothing
-    uint8_t down[KEYS], hit[KEYS];
-    int mouse_x, mouse_y, mouse_down, clicked;
-    int hidden, left; // without a window: images left
+    int open, closed;
+    int w, h;            // the size for the program
+    double scale, base;  // real points for one point of the program: now, and in a window that nobody touched
+    int follow;          // when the window changes, the program gets another size instead of another scale
+    int win_w, win_h;    // the real size inside the window
+    int new_w, new_h;    // what it becomes with the next image
+    int pw, ph, px_x, px_y; // the real size of the drawing, and its place in the window
+    int x0, y0, x1, y1;  // only this part can change (see game_clip)
+    uint32_t *px;        // blue, green, red, nothing
+    uint8_t down[KEYS], hit[KEYS], again[KEYS], shortcut; // shortcut: the key for "copy" is down
+    int mouse_x, mouse_y;
+    uint8_t button[3], click[3]; // left, right, middle
+    double wheel;
+    int typing; // the program reads what is typed
+    Typed *typed;
+    int typed_n, typed_max;
+    Pad pads[PADS], raw[PADS]; // raw: what the system says
+    int with_pads;
+    int news, calm; // did something happen, and for how many images did nothing happen
+    const char *play; // without a window: what the user does, and how many images are left
+    int hidden, images, image;
+    char *copied;
+    size_t copied_n;
     double next;
 } game;
+
+static void sys_open(const char *title, int line); // sets game.base, and says the size with game_event_size
+static void sys_events(void);
+static void sys_wait(double most); // until something happens
+static void sys_show(void);
+static void sys_close(void);
+static void sys_full_screen(int on);
+static void sys_pads(void); // fills game.raw
+static void sys_copy(const char *text, size_t n);
+static char *sys_paste(size_t *n);   // for free(), or NULL
+static int sys_sound_start(void);    // from now on, calls sound_mix from another thread. 0: no sound here
+static void sys_sound_lock(int on);
 
 static int key_of_letter(uint32_t c) {
     if (c >= 'a' && c <= 'z') return (int)c - 'a';
@@ -24,64 +66,239 @@ static int key_of_letter(uint32_t c) {
     if (c >= '0' && c <= '9') return (int)c - '0' + 26;
     return -1;
 }
-static void game_event_key(int k, int down) {
+static void game_type(const char *t, size_t n, int name) {
+    if (!game.typing || n >= sizeof game.typed->t || game.typed_n > 100000) return;
+    if (game.typed_n == game.typed_max) {
+        game.typed_max = game.typed_max * 2 + 32;
+        game.typed = realloc(game.typed, (size_t)game.typed_max * sizeof(Typed));
+        if (!game.typed) out_of_memory();
+    }
+    Typed *e = &game.typed[game.typed_n++];
+    memcpy(e->t, t, n);
+    e->t[n] = 0;
+    e->name = (uint8_t)name;
+}
+// Letters, as UTF-8. The systems also send signs that nobody can see, for keys like the arrows.
+static void game_event_text(const char *t) {
+    game.news = 1;
+    while (*t) {
+        const uint8_t *u = (const uint8_t *)t;
+        size_t n = 1;
+        while ((u[n] & 0xC0) == 0x80) n++;
+        int control = u[0] < 32 || u[0] == 127 || (u[0] == 0xC2 && u[1] < 0xA0) || (u[0] == 0xEF && u[1] >= 0x9C && u[1] <= 0xA3);
+        if (!control) game_type(t, n, 0);
+        t += n;
+    }
+}
+static void game_event_key(int k, int down) { // also each time that a key repeats
+    game.news = 1;
     if (k < 0) return;
-    if (down && !game.down[k]) game.hit[k] = 1;
+    if (down) {
+        if (!game.down[k]) game.hit[k] = 1;
+        game.again[k] = 1;
+        if (k < KEY_SHIFT && k != KEY_SPACE && (k >= KEY_LEFT || game.shortcut)) {
+            char b[32];
+            int n = snprintf(b, sizeof b, "%s%s%s", game.shortcut ? "ctrl " : "", game.down[KEY_SHIFT] ? "shift " : "", key_names[k]);
+            game_type(b, (size_t)n, 1);
+        }
+    }
     game.down[k] = (uint8_t)down;
 }
-static void game_event_mouse(int down) {
-    if (down && !game.mouse_down) game.clicked = 1;
-    game.mouse_down = down;
+static void game_event_button(int which, int down) { // 0: left, 1: right, 2: middle
+    game.news = 1;
+    if (down && !game.button[which]) game.click[which] = 1;
+    game.button[which] = (uint8_t)down;
 }
-static void sys_open(const char *title, int line);
-static void sys_events(void);
-static void sys_show(void);
-static void sys_close(void);
-static void sys_sound(const char *file, int line);
+static void game_event_mouse(double x, double y) { // real points of the window
+    game.news = 1;
+    x = floor((x - game.px_x) / game.scale), y = floor((y - game.px_y) / game.scale);
+    game.mouse_x = (int)fmax(-1e6, fmin(1e6, x));
+    game.mouse_y = (int)fmax(-1e6, fmin(1e6, y));
+}
+static void game_event_wheel(double notches) { // down is more than 0
+    game.news = 1;
+    game.wheel += notches;
+}
+static void game_event_size(int w, int h) { // real points
+    if (w < 1 || h < 1 || w > 16384 || h > 16384) return;
+    if (w != game.new_w || h != game.new_h) game.news = 1;
+    game.new_w = w;
+    game.new_h = h;
+}
+static void game_event_away(void) { // the user looks at another window: nothing is held down any more
+    memset(game.down, 0, sizeof game.down);
+    memset(game.button, 0, sizeof game.button);
+    game.shortcut = 0;
+}
+
+static void game_clip(double x, double y, double w, double h, int line);
+// Between two images: the drawing takes the new size of the window, and keeps what it shows.
+static void game_resize(void) {
+    if (game.new_w == game.win_w && game.new_h == game.win_h) return;
+    int pw = game.win_w = game.new_w, ph = game.win_h = game.new_h, old_w = game.pw, old_h = game.ph;
+    if (game.follow) {
+        game.scale = game.base;
+        game.w = (int)fmax(1, floor(pw / game.base));
+        game.h = (int)fmax(1, floor(ph / game.base));
+    } else {
+        game.scale = fmin(pw / (double)game.w, ph / (double)game.h);
+        pw = (int)fmax(1, fmin(pw, floor(game.w * game.scale + .5)));
+        ph = (int)fmax(1, fmin(ph, floor(game.h * game.scale + .5)));
+    }
+    game.px_x = (game.win_w - pw) / 2;
+    game.px_y = (game.win_h - ph) / 2;
+    uint32_t *old = game.px, *new = calloc((size_t)pw * (size_t)ph, 4);
+    if (!new) out_of_memory();
+    if (old)
+        for (int y = 0; y < ph; y++)
+            for (int x = 0; x < pw; x++) new[(size_t)y * (size_t)pw + (size_t)x] = old[(size_t)((int64_t)y * old_h / ph) * (size_t)old_w + (size_t)((int64_t)x * old_w / pw)];
+    free(old);
+    game.px = new;
+    game.pw = game.x1 = pw;
+    game.ph = game.y1 = ph;
+    game.x0 = game.y0 = 0;
+}
+
+// Without a window: COLIBRI_NO_WINDOW is a number of images, or a file with this number, then what
+// the user does, one thing on each line: "3 click 100 50" is a click during the image 3.
+static void play_open(const char *how, int line) {
+    static char text[1 << 14];
+    if (how[0] < '0' || how[0] > '9') {
+        FILE *f = fopen(how, "rb");
+        if (!f) fail(line, "COLIBRI_NO_WINDOW is a number of images, or a file: \"%.200s\" can't be read", how);
+        text[fread(text, 1, sizeof text - 1, f)] = 0;
+        fclose(f);
+        how = game.play = text;
+    }
+    game.hidden = 1;
+    game.images = atoi(how);
+}
+static void game_play(void) {
+    for (const char *s = game.play; s && (s = strchr(s, '\n'));) {
+        int at = 0, used = 0, n = (int)strcspn(++s, "\r\n");
+        char what[16], all[300], *rest = all;
+        snprintf(all, sizeof all, "%.*s", n, s);
+        if (sscanf(all, "%d %15s%n", &at, what, &used) < 2) continue;
+        rest += used + (all[used] == ' ');
+        int step = game.image - at; // 0, then 1 for what ends one image later
+        double x = 0, y = 0, x2 = 0, y2 = 0, s = game.scale;
+        if (step < 0 || step > 2) continue;
+        if (!strcmp(what, "key")) {
+            int shift = !strncmp(rest, "shift ", 6), ctrl = !strncmp(rest, "ctrl ", 5);
+            rest += shift ? 6 : ctrl ? 5 : 0;
+            for (int k = 0; k < KEYS && step < 2; k++) {
+                if (strcmp(rest, key_names[k])) continue;
+                if (shift) game_event_key(KEY_SHIFT, !step);
+                if (ctrl) game_event_key(KEY_CTRL, !step);
+                game.shortcut = (uint8_t)(ctrl && !step);
+                game_event_key(k, !step);
+            }
+        } else if (!strcmp(what, "type") && !step) game_event_text(rest);
+        else if (!strcmp(what, "wheel") && !step) game_event_wheel(atof(rest));
+        else if (!strcmp(what, "size") && !step && sscanf(rest, "%lf %lf", &x, &y) == 2) game_event_size((int)(x * game.base), (int)(y * game.base));
+        else if (!strcmp(what, "pad")) {
+            char name[16] = "";
+            int k = 0;
+            if (sscanf(rest, "%d %15s %lf", &k, name, &x) < 2 || k < 1 || k > PADS || step) continue;
+            Pad *p = &game.raw[k - 1];
+            p->here = 1;
+            for (int i = 0; i < PAD_BUTTONS; i++)
+                if (!strcmp(name, pad_names[i])) p->down = x > 0 ? p->down | 1u << i : p->down & ~(1u << i);
+            if (!strcmp(name, "stick")) p->stick[0] = x;
+        } else if (sscanf(rest, "%lf %lf %lf %lf", &x, &y, &x2, &y2) >= 2) {
+            int right = !strcmp(what, "right"), drag = !strcmp(what, "drag");
+            if (!right && !drag && strcmp(what, "click") && strcmp(what, "move")) continue;
+            if (step == 0) game_event_mouse(x * s + .5, y * s + .5);
+            if (!strcmp(what, "move")) continue;
+            if (step == 0) game_event_button(right, 1);
+            if (step == 1 && drag) game_event_mouse(x2 * s + .5, y2 * s + .5);
+            if (step == 1 + drag) game_event_button(right, 0);
+        }
+    }
+}
 
 static void game_need(int line) {
     if (!game.open) fail(line, "open the window first: game.open(\"My game\")");
 }
-static void game_open(Text *title, int64_t w, int64_t h, int line) {
+static void game_open(Text *title, int64_t w, int64_t h, uint8_t follow, int line) {
     if (game.open) fail(line, "the window is already open");
     if (w < 1 || h < 1 || w > 8192 || h > 8192) fail(line, "a window can't have the size %lld x %lld", (long long)w, (long long)h);
     char t[300];
     snprintf(t, sizeof t, "%.*s", (int)(title->len > 290 ? 290 : title->len), title->data);
     game.w = (int)w;
     game.h = (int)h;
-    game.scale = 1;
+    game.follow = follow;
+    game.scale = game.base = 1;
     const char *hidden = getenv("COLIBRI_NO_WINDOW");
     if (hidden) {
-        game.hidden = 1;
-        game.left = atoi(hidden);
+        play_open(hidden, line);
+        game_event_size(game.w, game.h);
     } else sys_open(t, line);
-    game.pw = game.w * game.scale;
-    game.ph = game.h * game.scale;
-    game.px = calloc((size_t)game.pw * (size_t)game.ph, 4);
-    if (!game.px) out_of_memory();
+    game_resize();
     game.open = 1;
     game.next = now_seconds();
 }
-static uint8_t game_running(int line) {
+static void pads_read(void) {
+    if (!game.hidden) sys_pads();
+    for (int i = 0; i < PADS; i++) {
+        Pad p = game.raw[i];
+        if (!p.here) p = (Pad){0};
+        for (int k = 0; k < 4; k++) { // a stick that nobody touches is never exactly at 0
+            double v = fmax(-1, fmin(1, p.stick[k])), away = fabs(v);
+            p.stick[k] = away < .15 ? 0 : copysign((away - .15) / .85, v);
+        }
+        for (int k = 0; k < 4; k++) // the left stick also moves like the arrows
+            if ((k % 2 ? 1 : -1) * p.stick[k / 2] > .5) p.down |= 1u << (12 + k);
+        p.hit = p.down & ~game.pads[i].down;
+        game.pads[i] = p;
+    }
+}
+// Shows the image. `rest`: when nothing happens, wait for that many seconds instead of 1/60.
+static uint8_t game_running(double rest, int line) {
     game_need(line);
     out_flush();
+    if (!game.hidden && !game.closed) sys_show();
     memset(game.hit, 0, sizeof game.hit);
-    game.clicked = 0;
-    if (game.hidden) return game.left-- > 0;
-    if (!game.closed) sys_show();
-    sys_events();
-    game.next += 1.0 / 60;
-    double left = game.next - now_seconds();
-    if (left > 0) {
-        wait_seconds(left);
-        sys_events(); // what happened meanwhile
-    } else if (left < -0.25) game.next = now_seconds(); // too slow: don't try to catch up
+    memset(game.again, 0, sizeof game.again);
+    memset(game.click, 0, sizeof game.click);
+    game.wheel = 0;
+    game.typed_n = 0;
+    game.calm = game.news ? 0 : game.calm + 1;
+    game.news = 0;
+    game.image++;
+    if (game.hidden) {
+        if (game.images-- <= 0) return 0;
+        game_play();
+    } else {
+        sys_events();
+        game.next += 1.0 / 60;
+        double left = game.next - now_seconds();
+        if (rest > left && !game.news && game.calm > 1 && !game.closed) { // the last image already shows what the last event did
+            sys_wait(fmin(rest, 3600));
+            sys_events();
+            game.next = now_seconds();
+        } else if (left > 0) {
+            wait_seconds(left);
+            sys_events(); // what happened meanwhile
+        } else if (left < -0.25) game.next = now_seconds(); // too slow: don't try to catch up
+    }
+    if (game.with_pads) pads_read();
+    game_resize();
+    game_clip(0, 0, game.w, game.h, line);
     return !game.closed;
 }
 static void game_close(int line) {
     game_need(line);
-    if (!game.hidden) sys_close();
+    if (!game.hidden && !game.closed) sys_close();
     game.closed = 1;
+}
+static void game_full_screen(uint8_t on, int line) {
+    game_need(line);
+    if (!game.hidden && !game.closed) sys_full_screen(on);
+}
+static int64_t game_size(uint8_t wide, int line) {
+    game_need(line);
+    return wide ? game.w : game.h;
 }
 
 // ---------------------------------------------------------------- game: drawing
@@ -120,22 +337,44 @@ INLINE void game_blend(uint32_t *p, uint32_t rgb, int a) { // a: 0 to 255
     *p = ((((o & 0xff00ff) * n + (rgb & 0xff00ff) * k) >> 8) & 0xff00ff) | ((((o & 0xff00) * n + (rgb & 0xff00) * k) >> 8) & 0xff00);
 }
 static double game_limit(double v) { return v < -1e6 ? -1e6 : v > 1e6 ? 1e6 : v == v ? v : 0; } // what is so far is never seen
-static int game_cut(double v, int most) { return v < 0 ? 0 : v > most ? most : (int)v; }
+static int cut_x(double v) { return v < game.x0 ? game.x0 : v > game.x1 ? game.x1 : (int)v; }
+static int cut_y(double v) { return v < game.y0 ? game.y0 : v > game.y1 ? game.y1 : (int)v; }
+INLINE uint32_t *game_at(int x, int y) { return &game.px[(size_t)y * (size_t)game.pw + (size_t)x]; }
+static void game_clip(double x, double y, double w, double h, int line) {
+    game_need(line);
+    double s = game.scale;
+    x = game_limit(x), y = game_limit(y), w = game_limit(w), h = game_limit(h);
+    game.x0 = game.y0 = 0, game.x1 = game.pw, game.y1 = game.ph;
+    int x0 = cut_x(floor(x * s + .5)), x1 = cut_x(floor((x + w) * s + .5)), y0 = cut_y(floor(y * s + .5)), y1 = cut_y(floor((y + h) * s + .5));
+    game.x0 = x0, game.x1 = x1 < x0 ? x0 : x1, game.y0 = y0, game.y1 = y1 < y0 ? y0 : y1;
+}
 
 static void game_clear(Text *paint, int line) {
     game_need(line);
     uint32_t c = game_paint(paint, line).rgb;
     for (size_t i = 0, n = (size_t)game.pw * (size_t)game.ph; i < n; i++) game.px[i] = c;
 }
-static void game_rect(double x, double y, double w, double h, Text *paint, int line) {
+static void game_rect(double x, double y, double w, double h, Text *paint, double round, int line) {
     game_need(line);
     Paint c = game_paint(paint, line);
     double s = game.scale;
     x = game_limit(x) * s, y = game_limit(y) * s, w = game_limit(w) * s, h = game_limit(h) * s;
-    int x0 = game_cut(floor(x + .5), game.pw), x1 = game_cut(floor(x + w + .5), game.pw);
-    int y0 = game_cut(floor(y + .5), game.ph), y1 = game_cut(floor(y + h + .5), game.ph);
-    for (int j = y0; j < y1; j++)
-        for (int i = x0; i < x1; i++) game_blend(&game.px[(size_t)j * (size_t)game.pw + (size_t)i], c.rgb, c.a);
+    double left = floor(x + .5), right = floor(x + w + .5), top = floor(y + .5), bottom = floor(y + h + .5);
+    double r = fmin(game_limit(round) * s, fmin(right - left, bottom - top) / 2);
+    int x0 = cut_x(left), x1 = cut_x(right), y0 = cut_y(top), y1 = cut_y(bottom);
+    for (int j = y0; j < y1; j++) {
+        double dy = r - fmin(j + .5 - top, bottom - j - .5); // more than 0: this row has two round corners
+        uint32_t *row = game_at(0, j);
+        if (dy <= 0 && c.a == 255)
+            for (int i = x0; i < x1; i++) row[i] = c.rgb;
+        else if (dy <= 0)
+            for (int i = x0; i < x1; i++) game_blend(&row[i], c.rgb, c.a);
+        else
+            for (int i = x0; i < x1; i++) {
+                double dx = r - fmin(i + .5 - left, right - i - .5), k = dx > 0 ? r - sqrt(dx * dx + dy * dy) + .5 : 1;
+                if (k > 0) game_blend(&row[i], c.rgb, k >= 1 ? c.a : (int)(k * c.a));
+            }
+    }
 }
 // A whole picture made by the program, stretched to the window.
 static void game_pixels(ListI *l, int64_t w, int64_t h, int line) {
@@ -162,15 +401,15 @@ static void game_circle(double x, double y, double r, Text *paint, int line) {
     double s = game.scale;
     x = game_limit(x) * s, y = game_limit(y) * s, r = game_limit(r) * s;
     if (r <= 0) return;
-    int y0 = game_cut(floor(y - r - 1), game.ph), y1 = game_cut(ceil(y + r + 1), game.ph);
+    int y0 = cut_y(floor(y - r - 1)), y1 = cut_y(ceil(y + r + 1));
     for (int j = y0; j < y1; j++) {
         double dy = j + .5 - y, away = (r + 1) * (r + 1) - dy * dy, close_to = (r - 1) * (r - 1) - dy * dy;
         if (away <= 0) continue;
         double half = sqrt(away), full = r > 1 && close_to > 0 ? sqrt(close_to) : -1;
-        int x0 = game_cut(floor(x - half), game.pw), x1 = game_cut(ceil(x + half), game.pw);
+        int x0 = cut_x(floor(x - half)), x1 = cut_x(ceil(x + half));
         for (int i = x0; i < x1; i++) {
             double dx = fabs(i + .5 - x), k = dx < full ? 1 : r - sqrt(dx * dx + dy * dy) + .5; // soft edge
-            if (k > 0) game_blend(&game.px[(size_t)j * (size_t)game.pw + (size_t)i], c.rgb, k >= 1 ? c.a : (int)(k * c.a));
+            if (k > 0) game_blend(game_at(i, j), c.rgb, k >= 1 ? c.a : (int)(k * c.a));
         }
     }
 }
@@ -188,7 +427,7 @@ static void game_line(double ax, double ay, double bx, double by, Text *paint, d
     double s = game.scale, r = game_limit(thick) * s / 2;
     ax = game_limit(ax) * s, ay = game_limit(ay) * s, bx = game_limit(bx) * s, by = game_limit(by) * s;
     if (r <= 0) return;
-    int y0 = game_cut(floor(fmin(ay, by) - r - 1), game.ph), y1 = game_cut(ceil(fmax(ay, by) + r + 1), game.ph);
+    int y0 = cut_y(floor(fmin(ay, by) - r - 1)), y1 = cut_y(ceil(fmax(ay, by) + r + 1));
     for (int j = y0; j < y1; j++) {
         // the part of this row that is near the line
         double lo = fmin(ax, bx), hi = fmax(ax, bx), dy = by - ay;
@@ -197,10 +436,10 @@ static void game_line(double ax, double ay, double bx, double by, Text *paint, d
             lo = fmax(lo, m - more);
             hi = fmin(hi, m + more);
         }
-        int x0 = game_cut(floor(lo - r - 1), game.pw), x1 = game_cut(ceil(hi + r + 1), game.pw);
+        int x0 = cut_x(floor(lo - r - 1)), x1 = cut_x(ceil(hi + r + 1));
         for (int i = x0; i < x1; i++) {
             double k = r - game_far(i + .5, j + .5, ax, ay, bx, by) + .5;
-            if (k > 0) game_blend(&game.px[(size_t)j * (size_t)game.pw + (size_t)i], c.rgb, k >= 1 ? c.a : (int)(k * c.a));
+            if (k > 0) game_blend(game_at(i, j), c.rgb, k >= 1 ? c.a : (int)(k * c.a));
         }
     }
 }
@@ -208,7 +447,7 @@ static Text *game_pixel(double x, double y, int line) {
     game_need(line);
     char b[16] = "#000000";
     if (x >= 0 && y >= 0 && x < game.w && y < game.h)
-        snprintf(b, sizeof b, "#%06x", (unsigned)(game.px[(size_t)((int)y * game.scale) * (size_t)game.pw + (size_t)((int)x * game.scale)] & 0xffffff));
+        snprintf(b, sizeof b, "#%06x", (unsigned)(*game_at((int)((floor(x) + .5) * game.scale), (int)((floor(y) + .5) * game.scale)) & 0xffffff));
     return t_new(b, 7);
 }
 
@@ -292,23 +531,43 @@ static void glyph_add(Glyph *g, const char *d, double dx, double dy) {
         }
     }
 }
-// Reads one letter at *p.
-static Glyph glyph_read(const char **p, const char *end) {
-    Glyph g = {0};
+// Other signs: three letters of UTF-8 at most, then how to draw them.
+static const struct {
+    char sign[4];
+    const char *draw;
+} game_signs[] = {
+    {"°", "@00 40 44 04"}, {"·", "07 07 08 08"}, {"•", "@15 55 59 19 =27 47 =36 38 =26 48 =46 28"}, {"×", "15 6a 1a 65"}, {"÷", "07 77 43 43 4b 4b"}, {"±", "06 66 33 39 0c 6c"},
+    {"«", "=34 07 3a =74 47 7a"}, {"»", "=04 37 0a =44 77 4a"}, {"¡", "04 04 07 0g"}, {"¿", "=54 54 ~57 5a 3a 0b 0g 6g 8e"}, {"’", "~30 32 04"}, {"‘", "~00 02 34"},
+    {"“", "~00 02 34 ~50 52 84"}, {"”", "~30 32 04 ~80 82 54"}, {"–", "07 77"}, {"—", "07 c7"}, {"…", "0c 0c 5c 5c ac ac"}, {"€", "~a2 80 20 26 2c 8c aa =04 64 =08 58"},
+    {"£", "~82 70 20 25 2c =0c 8c =07 57"}, {"œ", "@04 74 7c 0c =78 e8 ~e8 e4 74 78 7c dc ea"}, {"Œ", "~70 00 06 0c 7c =f0 70 7c fc =76 d6"}, {"æ", "@04 64 6c 0c =64 6c =68 d8 ~d8 d4 64 68 6c cc da"},
+    {"ß", "~0c 04 00 60 65 35 ~35 87 8c 4c 3c"}, {"²", "~02 00 40 43 04 07 =07 47"}, {"³", "~00 40 43 13 ~13 44 47 07"}, {"µ", "=04 0g ~04 0c 6c 78 =74 7c"},
+    {"←", "=a7 07 43 =07 4b"}, {"→", "=07 a7 63 =a7 6b"}, {"↑", "=4c 42 06 =42 86"}, {"↓", "=42 4c 08 =4c 88"}, {"✓", "=07 4b b1"}, {"✕", "03 88 08 83"}, {"−", "07 77"}};
+enum { SIGNS = sizeof game_signs / sizeof *game_signs, GLYPHS = 192 + SIGNS };
+// Reads one letter at *p: below 128 as is, then those with accents, then the signs. 127: we don't have it.
+static int glyph_next(const char **p, const char *end) {
     const char *s = *p, *e = s + 1;
     while (e < end && (*e & 0xC0) == 0x80) e++;
     *p = e;
     unsigned char c = (unsigned char)*s;
+    if (e - s == 1) return c < 128 && (c > 31 || c == '\t') ? c : 127;
+    if (e - s == 2 && c == 0xC3 && strstr(game_accents, (char[]){s[0], s[1], 0})) return 128 + (s[1] & 63);
+    if (e - s == 2 && c == 0xC2 && s[1] == '\xA0') return ' ';
+    for (int i = 0; i < SIGNS; i++)
+        if (strlen(game_signs[i].sign) == (size_t)(e - s) && !memcmp(game_signs[i].sign, s, (size_t)(e - s))) return 192 + i;
+    return 127;
+}
+static Glyph glyph_read(int c) {
+    Glyph g = {0};
+    char over = 0;
     if (c == ' ' || c == '\t') {
         g.w = c == ' ' ? 4 : 20;
         return g;
     }
-    char over = 0;
-    if (e - s == 2)
-        for (const char *a = game_accents; *a; a += 4)
-            if (a[0] == s[0] && a[1] == s[1]) c = (unsigned char)a[2], over = a[3];
-    if (c > 32 && c < 127) glyph_add(&g, c == 'i' && over ? "04 0c" : game_letters[c - 32], 0, 0);
-    else glyph_add(&g, "=00 70 7c 0c 00", 0, 0); // a letter that we don't have
+    if (c >= 128 && c < 192) {
+        const char *a = strstr(game_accents, (char[]){'\xC3', (char)(0x80 | (c - 128)), 0});
+        c = (unsigned char)a[2], over = a[3];
+    }
+    glyph_add(&g, c >= 192 ? game_signs[c - 192].draw : c == 127 ? "=00 70 7c 0c 00" : c == 'i' && over ? "04 0c" : game_letters[c - 32], 0, 0);
     for (int i = 0; i < g.n; i++) g.w = fmaxf(g.w, fmaxf(g.s[i].ax, g.s[i].bx));
     if (over) {
         double m = g.w / 2 - 3, up = c < 'a' ? -4 : 0;
@@ -316,6 +575,11 @@ static Glyph glyph_read(const char **p, const char *end) {
         else glyph_add(&g, over == '\'' ? "22 40" : over == '`' ? "42 20" : over == '^' ? "=12 30 52" : over == ':' ? "11 11 51 51" : over == 'o' ? "@1/ 5/ 52 12" : "~12 2/ 43 50", m, up);
     }
     return g;
+}
+static double glyph_width(int c) {
+    static float known[GLYPHS];
+    if (known[c] == 0) known[c] = glyph_read(c).w + 1;
+    return known[c] - 1;
 }
 static double game_text_width(Text *t, double size, int line) {
     (void)line;
@@ -326,882 +590,182 @@ static double game_text_width(Text *t, double size, int line) {
             x = 0;
             continue;
         }
-        x += (glyph_read(&p, end).w + 3) * u;
+        x += (glyph_width(glyph_next(&p, end)) + 3) * u;
         most = fmax(most, x - u);
     }
     return most;
 }
+// A letter ready to be painted. They are kept, because the same ones come back in each image.
+typedef struct {
+    double u; // its size
+    int c, step; // step: 0 to 3 quarters of a point to the right
+    int x, y, w, h;
+    uint8_t *a; // how much of each point is covered
+} Drawn;
+static Drawn glyph_draw(int c, double u, int step) {
+    Glyph g = glyph_read(c);
+    double r = fmax(u * .85, .55), dx = step / 4.0;
+    Drawn d = {u, c, step, (int)floor(-r - 1), (int)floor(-6 * u - r - 1), 0, 0, NULL};
+    d.w = (int)ceil(dx + g.w * u + r + 1) - d.x;
+    d.h = (int)ceil(16 * u + r + 1) - d.y;
+    if (!(d.a = calloc((size_t)d.w * (size_t)d.h, 1))) out_of_memory();
+    for (int j = 0; j < d.h; j++) {
+        Seg close_to[160]; // only the lines of the pen that this row can touch
+        int n = 0;
+        double y = d.y + j + .5;
+        for (int k = 0; k < g.n; k++) {
+            Seg q = {(float)(dx + g.s[k].ax * u), (float)(g.s[k].ay * u), (float)(dx + g.s[k].bx * u), (float)(g.s[k].by * u)};
+            if (fminf(q.ay, q.by) - r - 1 < y && fmaxf(q.ay, q.by) + r + 1 > y) close_to[n++] = q;
+        }
+        for (int i = 0; n && i < d.w; i++) {
+            double best = 1e9;
+            for (int k = 0; k < n; k++) best = fmin(best, game_far(d.x + i + .5, y, close_to[k].ax, close_to[k].ay, close_to[k].bx, close_to[k].by));
+            double k = r - best + .5;
+            if (k > 0) d.a[(size_t)j * (size_t)d.w + (size_t)i] = k >= 1 ? 255 : (uint8_t)(k * 255);
+        }
+    }
+    return d;
+}
 static void game_text(Text *t, double x, double y, Text *paint, double size, int line) {
+    enum { KEPT = 4096 };
+    static Drawn kept[KEPT];
+    static int count;
+    static size_t bytes;
     game_need(line);
     Paint c = game_paint(paint, line);
-    double s = game.scale, u = game_limit(size) * s / 17, r = fmax(u * .85, .55), left = x = game_limit(x) * s + u;
-    y = game_limit(y) * s + u * 2;
-    if (!(size > 0)) return;
+    double s = game.scale, u = game_limit(size) * s / 17, left = x = game_limit(x) * s + u;
+    y = floor(game_limit(y) * s + u * 2 + .5); // on a whole point, the letters are sharper
+    if (!(u > 0)) return;
+    if (u > 1000) u = 1000;
     for (const char *p = t->data, *end = p + t->len; p < end;) {
         if (*p == '\n') {
             p++;
             x = left;
-            y += u * 21;
+            y = floor(y + u * 21 + .5);
             continue;
         }
-        Glyph g = glyph_read(&p, end);
-        int x0 = game_cut(floor(x - r - 1), game.pw), x1 = game_cut(ceil(x + g.w * u + r + 1), game.pw);
-        int y0 = game_cut(floor(y - 6 * u - r - 1), game.ph), y1 = game_cut(ceil(y + 16 * u + r + 1), game.ph);
-        for (int j = y0; j < y1; j++) {
-            Seg close_to[160]; // only the lines of the pen that this row can touch
-            int n = 0;
-            for (int k = 0; k < g.n; k++) {
-                Seg q = {(float)(x + g.s[k].ax * u), (float)(y + g.s[k].ay * u), (float)(x + g.s[k].bx * u), (float)(y + g.s[k].by * u)};
-                if (fminf(q.ay, q.by) - r - 1 < j + .5 && fmaxf(q.ay, q.by) + r + 1 > j + .5) close_to[n++] = q;
+        int g = glyph_next(&p, end);
+        double w = glyph_width(g) * u, at = floor(x * 4 + .5) / 4;
+        x += w + 3 * u;
+        if (g == ' ' || g == '\t' || at + w + 2 * u + 2 < game.x0 || at - 2 * u - 2 > game.x1 || y + 18 * u + 2 < game.y0 || y - 8 * u - 2 > game.y1) continue;
+        int step = (int)((at - floor(at)) * 4), big = u > 8;
+        Drawn d;
+        if (big) d = glyph_draw(g, u, step);
+        else {
+            uint64_t bits;
+            memcpy(&bits, &u, 8);
+            size_t k = (size_t)((bits ^ (uint64_t)(g * 4 + step) << 32 ^ bits >> 29) * 0x9E3779B97F4A7C15ull >> 52) % KEPT;
+            while (kept[k].a && !(kept[k].u == u && kept[k].c == g && kept[k].step == step)) k = (k + 1) % KEPT;
+            if (!kept[k].a) {
+                if (count > KEPT / 2 || bytes > (size_t)16 << 20) { // full: start again
+                    for (int i = 0; i < KEPT; i++) free(kept[i].a), kept[i].a = NULL;
+                    count = 0, bytes = 0;
+                }
+                kept[k] = glyph_draw(g, u, step);
+                count++;
+                bytes += (size_t)kept[k].w * (size_t)kept[k].h;
             }
-            for (int i = x0; n && i < x1; i++) {
-                double best = 1e9;
-                for (int k = 0; k < n; k++) best = fmin(best, game_far(i + .5, j + .5, close_to[k].ax, close_to[k].ay, close_to[k].bx, close_to[k].by));
-                double k = r - best + .5;
-                if (k > 0) game_blend(&game.px[(size_t)j * (size_t)game.pw + (size_t)i], c.rgb, k >= 1 ? c.a : (int)(k * c.a));
-            }
+            d = kept[k];
         }
-        x += (g.w + 3) * u;
+        int x0 = (int)floor(at) + d.x, y0 = (int)y + d.y;
+        for (int j = cut_y(y0); j < cut_y(y0 + d.h); j++)
+            for (int i = cut_x(x0); i < cut_x(x0 + d.w); i++) {
+                int k = d.a[(size_t)(j - y0) * (size_t)d.w + (size_t)(i - x0)];
+                if (k) game_blend(game_at(i, j), c.rgb, k * c.a / 255);
+            }
+        if (big) free(d.a);
     }
 }
 
-// ---------------------------------------------------------------- game: pictures (PNG)
+// ---------------------------------------------------------------- game: keys, mouse, gamepads
 
-typedef struct {
-    const uint8_t *p, *end;
-    uint32_t bits;
-    int have, bad;
-} Bits;
-static uint32_t bits_get(Bits *b, int n) {
-    while (b->have < n) {
-        if (b->p == b->end) {
-            b->bad = 1;
-            return 0;
-        }
-        b->bits |= (uint32_t)*b->p++ << b->have;
-        b->have += 8;
-    }
-    uint32_t v = b->bits & ((1u << n) - 1);
-    b->bits >>= n;
-    b->have -= n;
-    return v;
-}
-typedef struct {
-    uint16_t count[16], symbol[288];
-} Huff;
-static void huff_make(Huff *h, const uint8_t *len, int n) {
-    uint16_t at[16] = {0};
-    memset(h->count, 0, sizeof h->count);
-    for (int i = 0; i < n; i++) h->count[len[i]]++;
-    h->count[0] = 0;
-    for (int i = 1; i < 15; i++) at[i + 1] = (uint16_t)(at[i] + h->count[i]);
+static int name_find(const char *const *names, int n, Text *name) {
     for (int i = 0; i < n; i++)
-        if (len[i]) h->symbol[at[len[i]]++] = (uint16_t)i;
-}
-static int huff_get(Bits *b, const Huff *h) {
-    int code = 0, first = 0, index = 0;
-    for (int i = 1; i < 16; i++) {
-        code |= (int)bits_get(b, 1);
-        if (b->bad) return -1;
-        int n = h->count[i];
-        if (code - n < first) return h->symbol[index + (code - first)];
-        index += n;
-        first = (first + n) << 1;
-        code <<= 1;
-    }
-    b->bad = 1;
+        if (strlen(names[i]) == (size_t)name->len && !memcmp(names[i], name->data, (size_t)name->len)) return i;
     return -1;
 }
-static int inflate(Bits *b, uint8_t *out, size_t size) { // exactly `size` bytes, or 0
-    static const uint16_t lbase[] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
-    static const uint8_t lmore[] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-    static const uint16_t dbase[] = {1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
-    static const uint8_t dmore[] = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
-    static const uint8_t order[] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+static int short_len(Text *t) { return (int)(t->len > 40 ? 40 : t->len); }
+static uint8_t game_key(Text *name, int64_t how, int line) { // 0: is it down, 1: did it go down, 2: also when it repeats
+    game_need(line);
+    int i = name_find(key_names, KEYS, name);
+    if (i < 0) fail(line, "the key \"%.*s\" doesn't exist (try left, right, up, down, space, enter, escape, or a letter)", short_len(name), name->data);
+    return how == 0 ? game.down[i] : how == 1 ? game.hit[i] : game.again[i];
+}
+static Text *game_typed(int line) {
+    game_need(line);
+    game.typing = 1;
+    Text *t = &t_empty;
+    for (int i = 0; i < game.typed_n; i++)
+        if (!game.typed[i].name) t = t_concat(t, t_new(game.typed[i].t, strlen(game.typed[i].t)));
+    return t;
+}
+static ListP *game_edits(int line) { // letters and names of keys, in the right order
+    game_need(line);
+    game.typing = 1;
+    ListP *l = lP_new(game.typed_n);
+    for (int i = 0; i < game.typed_n; i++) lP_add(l, t_new(game.typed[i].t, strlen(game.typed[i].t)));
+    return l;
+}
+static void game_copy(Text *t, int line) {
+    game_need(line);
+    if (!game.hidden) {
+        sys_copy(t->data, (size_t)t->len);
+        return;
+    }
+    free(game.copied);
+    if (!(game.copied = malloc((size_t)t->len + 1))) out_of_memory();
+    memcpy(game.copied, t->data, (size_t)t->len);
+    game.copied_n = (size_t)t->len;
+}
+static Text *game_paste(int line) {
+    game_need(line);
+    if (game.hidden) return t_new(game.copied, game.copied_n);
     size_t n = 0;
-    for (int last = 0; !last;) {
-        last = (int)bits_get(b, 1);
-        int kind = (int)bits_get(b, 2);
-        if (b->bad || kind == 3) return 0;
-        if (kind == 0) {
-            b->bits = 0, b->have = 0;
-            if (b->end - b->p < 4) return 0;
-            size_t k = (size_t)b->p[0] | (size_t)b->p[1] << 8;
-            b->p += 4;
-            if ((size_t)(b->end - b->p) < k || size - n < k) return 0;
-            memcpy(out + n, b->p, k);
-            b->p += k;
-            n += k;
-            continue;
-        }
-        Huff l, d;
-        uint8_t len[320] = {0};
-        if (kind == 1) {
-            for (int i = 0; i < 288; i++) len[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
-            huff_make(&l, len, 288);
-            memset(len, 5, 30);
-            huff_make(&d, len, 30);
-        } else {
-            int nl = (int)bits_get(b, 5) + 257, nd = (int)bits_get(b, 5) + 1, nc = (int)bits_get(b, 4) + 4;
-            if (nl > 286 || nd > 30) return 0;
-            for (int i = 0; i < nc; i++) len[order[i]] = (uint8_t)bits_get(b, 3);
-            huff_make(&l, len, 19);
-            memset(len, 0, sizeof len);
-            for (int i = 0; i < nl + nd;) {
-                int s = huff_get(b, &l), rep, v = 0;
-                if (s < 0) return 0;
-                if (s < 16) {
-                    len[i++] = (uint8_t)s;
-                    continue;
-                }
-                if (s == 16) {
-                    if (!i) return 0;
-                    v = len[i - 1];
-                    rep = 3 + (int)bits_get(b, 2);
-                } else rep = s == 17 ? 3 + (int)bits_get(b, 3) : 11 + (int)bits_get(b, 7);
-                if (i + rep > nl + nd) return 0;
-                while (rep--) len[i++] = (uint8_t)v;
-            }
-            huff_make(&l, len, nl);
-            huff_make(&d, len + nl, nd);
-        }
-        for (;;) {
-            int s = huff_get(b, &l);
-            if (s < 0) return 0;
-            if (s == 256) break;
-            if (s < 256) {
-                if (n == size) return 0;
-                out[n++] = (uint8_t)s;
-                continue;
-            }
-            s -= 257;
-            if (s >= 29) return 0;
-            size_t k = lbase[s] + bits_get(b, lmore[s]);
-            s = huff_get(b, &d);
-            if (s < 0 || s >= 30) return 0;
-            size_t away = dbase[s] + bits_get(b, dmore[s]);
-            if (b->bad || away > n || k > size - n) return 0;
-            for (; k; k--, n++) out[n] = out[n - away];
-        }
-    }
-    return n == size;
+    char *b = sys_paste(&n);
+    Text *t = b ? t_new(b, n) : &t_empty;
+    free(b);
+    return t;
 }
-
-typedef struct Picture {
-    char *name;
-    int w, h;
-    uint32_t *px; // with the opacity in the high bits
-    struct Picture *next;
-} Picture;
-static Picture *pictures;
-
-static uint32_t png_u32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-static const char *png_read(const uint8_t *d, size_t size, Picture *pic) { // NULL, or what is wrong
-    if (size < 33 || memcmp(d, "\x89PNG\r\n\x1a\n", 8)) return "it is not a PNG picture";
-    uint32_t w = png_u32(d + 16), h = png_u32(d + 20), palette[256];
-    int depth = d[24], kind = d[25];
-    int parts = kind == 0 || kind == 3 ? 1 : kind == 2 ? 3 : kind == 4 ? 2 : kind == 6 ? 4 : 0;
-    if (d[28]) return "save it without \"interlace\"";
-    if (!parts || !w || !h || w > 16384 || h > 16384 || !(depth == 8 || depth == 16 || ((kind == 0 || kind == 3) && (depth == 1 || depth == 2 || depth == 4))))
-        return "this kind of PNG is not known";
-    for (int i = 0; i < 256; i++) palette[i] = 0xff000000;
-    uint8_t *z = malloc(size), *raw = NULL;
-    if (!z) out_of_memory();
-    size_t zn = 0;
-    int64_t see_through = -1; // for pictures without opacity: a color that is not shown
-    for (size_t at = 8; at + 12 <= size;) {
-        size_t n = png_u32(d + at);
-        const uint8_t *type = d + at + 4, *body = d + at + 8;
-        if (n > size - at - 12) break;
-        if (!memcmp(type, "IDAT", 4)) memcpy(z + zn, body, n), zn += n;
-        else if (!memcmp(type, "PLTE", 4))
-            for (size_t i = 0; i < n / 3 && i < 256; i++) palette[i] = 0xff000000 | (uint32_t)body[i * 3] << 16 | (uint32_t)body[i * 3 + 1] << 8 | body[i * 3 + 2];
-        else if (!memcmp(type, "tRNS", 4) && kind == 3)
-            for (size_t i = 0; i < n && i < 256; i++) palette[i] = (palette[i] & 0xffffff) | (uint32_t)body[i] << 24;
-        else if (!memcmp(type, "tRNS", 4) && kind == 2 && n >= 6 && depth == 8) see_through = body[1] << 16 | body[3] << 8 | body[5];
-        at += n + 12;
-    }
-    size_t step = ((size_t)parts * (size_t)depth + 7) / 8, row = ((size_t)w * (size_t)parts * (size_t)depth + 7) / 8, all = (row + 1) * h;
-    raw = malloc(all);
-    pic->px = malloc((size_t)w * h * 4);
-    if (!raw || !pic->px) out_of_memory();
-    Bits b = {.p = z + 2, .end = z + zn};
-    int ok = zn > 2 && inflate(&b, raw, all);
-    for (uint32_t y = 0; ok && y < h; y++) {
-        uint8_t *r = raw + y * (row + 1), f = *r++, *up = y ? r - row - 1 : NULL;
-        for (size_t i = 0; i < row; i++) {
-            int a = i >= step ? r[i - step] : 0, u = up ? up[i] : 0, c = up && i >= step ? up[i - step] : 0, v = 0;
-            if (f == 1) v = a;
-            else if (f == 2) v = u;
-            else if (f == 3) v = (a + u) / 2;
-            else if (f == 4) {
-                int p = a + u - c, pa = abs(p - a), pb = abs(p - u), pc = abs(p - c);
-                v = pa <= pb && pa <= pc ? a : pb <= pc ? u : c;
-            }
-            r[i] = (uint8_t)(r[i] + v);
-        }
-        for (uint32_t x = 0; x < w; x++) {
-            uint32_t v;
-            if (depth < 8) {
-                uint32_t s = (r[x * (uint32_t)depth / 8] >> (8 - depth - (int)(x * (uint32_t)depth % 8))) & ((1u << depth) - 1);
-                v = kind == 3 ? palette[s] : 0xff000000 | (s * 255 / ((1u << depth) - 1)) * 0x10101;
-            } else {
-                size_t z8 = (size_t)depth / 8;
-                const uint8_t *q = r + x * (size_t)parts * z8;
-                if (kind == 3) v = palette[q[0]];
-                else if (parts < 3) v = (parts == 2 ? (uint32_t)q[z8] << 24 : 0xff000000) | (uint32_t)q[0] * 0x10101;
-                else {
-                    v = (uint32_t)q[0] << 16 | (uint32_t)q[z8] << 8 | q[2 * z8];
-                    v |= parts == 4 ? (uint32_t)q[3 * z8] << 24 : v == see_through ? 0 : 0xff000000;
-                }
-            }
-            pic->px[(size_t)y * w + x] = v;
-        }
-    }
-    free(raw);
-    free(z);
-    pic->w = (int)w;
-    pic->h = (int)h;
-    if (ok) return NULL;
-    free(pic->px);
-    return "it is damaged";
-}
-static Picture *game_picture(Text *file, int line) { // read once
-    for (Picture *p = pictures; p; p = p->next)
-        if (strlen(p->name) == (size_t)file->len && !memcmp(p->name, file->data, (size_t)file->len)) return p;
-    Text *t = read_file(file, line);
-    Picture new = {0};
-    const char *bad = png_read((const uint8_t *)t->data, (size_t)t->len, &new);
-    KEEP(t);
-    if (bad) fail(line, "can't use the picture \"%.*s\": %s", (int)(file->len > 200 ? 200 : file->len), file->data, bad);
-    Picture *p = malloc(sizeof *p);
-    if (!p || !(new.name = calloc((size_t)file->len + 1, 1))) out_of_memory();
-    memcpy(new.name, file->data, (size_t)file->len);
-    new.next = pictures;
-    *p = new;
-    return pictures = p;
-}
-static int64_t game_image_size(Text *file, uint8_t wide, int line) { return wide ? game_picture(file, line)->w : game_picture(file, line)->h; }
-static void game_image(Text *file, double x, double y, double scale, int line) {
+static int64_t game_mouse(int64_t wide, int line) {
     game_need(line);
-    Picture *p = game_picture(file, line);
-    double s = game.scale, k = game_limit(scale) * s;
-    if (k <= 0) return;
-    x = floor(game_limit(x) * s + .5), y = floor(game_limit(y) * s + .5);
-    int x0 = game_cut(x, game.pw), x1 = game_cut(x + floor(p->w * k + .5), game.pw);
-    int y0 = game_cut(y, game.ph), y1 = game_cut(y + floor(p->h * k + .5), game.ph);
-    for (int j = y0; j < y1; j++) {
-        int v = (int)((j + .5 - y) / k);
-        if (v >= p->h) v = p->h - 1;
-        for (int i = x0; i < x1; i++) {
-            int u = (int)((i + .5 - x) / k);
-            uint32_t c = p->px[(size_t)v * (size_t)p->w + (size_t)(u >= p->w ? p->w - 1 : u)];
-            if (c >> 24) game_blend(&game.px[(size_t)j * (size_t)game.pw + (size_t)i], c & 0xffffff, (int)(c >> 24));
-        }
-    }
+    return wide ? game.mouse_x : game.mouse_y;
 }
-
-// ---------------------------------------------------------------- game: keys, mouse, sound
-
-static uint8_t game_key(Text *name, uint8_t now, int line) {
+static uint8_t game_button(Text *name, uint8_t now, int line) {
+    static const char *const names[] = {"left", "right", "middle"};
     game_need(line);
-    for (int i = 0; i < KEYS; i++)
-        if (strlen(key_names[i]) == (size_t)name->len && !memcmp(key_names[i], name->data, (size_t)name->len)) return now ? game.hit[i] : game.down[i];
-    fail(line, "the key \"%.*s\" doesn't exist (try left, right, up, down, space, enter, escape, or a letter)",
-         (int)(name->len > 40 ? 40 : name->len), name->data);
+    int i = name_find(names, 3, name);
+    if (i < 0) fail(line, "the mouse has no button \"%.*s\" (there are left, right and middle)", short_len(name), name->data);
+    return now ? game.click[i] : game.button[i];
 }
-static int64_t game_mouse(int64_t what, int line) {
+static double game_wheel(int line) {
     game_need(line);
-    return what == 0 ? game.mouse_x : what == 1 ? game.mouse_y : what == 2 ? game.mouse_down : game.clicked;
+    return game.wheel;
 }
-static void game_sound(Text *file, int line) {
-    char b[1000];
-    if (path_kind(file) != 1 || file->len >= (int64_t)sizeof b) fail(line, "the sound \"%.*s\" doesn't exist", (int)(file->len > 200 ? 200 : file->len), file->data);
-    memcpy(b, file->data, (size_t)file->len);
-    b[file->len] = 0;
-    if (!getenv("COLIBRI_NO_WINDOW")) sys_sound(b, line);
-}
-static void game_beep(double note, double seconds, int line) { // makes a small file, once for each note
-    if (!(note >= 20 && note <= 20000)) fail(line, "a note is between 20 and 20000");
-    if (!(seconds > 0)) return;
-    if (seconds > 10) seconds = 10;
-    if (getenv("COLIBRI_NO_WINDOW")) return;
-    char b[900];
-#ifdef _WIN32
-    char dir[600];
-    DWORD k = GetTempPathA(sizeof dir, dir);
-    if (!k || k >= sizeof dir) return;
-    int64_t who = GetCurrentProcessId();
-#else
-    const char *t = getenv("TMPDIR"), *dir = t && strlen(t) < 600 ? t : "/tmp";
-    int64_t who = getuid();
-#endif
-    snprintf(b, sizeof b, "%s/colibri-beep-%lld-%d-%d.wav", dir, (long long)who, (int)note, (int)(seconds * 1000));
-    FILE *f = fopen(b, "rb");
-    if (!f) {
-        f = fopen(b, "wb");
-        if (!f) return;
-        uint32_t n = (uint32_t)(seconds * 22050);
-#define LE4(v) (uint8_t)(v), (uint8_t)((v) >> 8), (uint8_t)((v) >> 16), (uint8_t)((v) >> 24)
-        uint8_t head[44] = {'R', 'I', 'F', 'F', LE4(36 + n * 2), 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0, LE4(22050u), LE4(44100u), 2, 0, 16, 0, 'd', 'a', 't', 'a', LE4(n * 2)};
-        fwrite(head, 1, 44, f);
-        for (uint32_t i = 0; i < n; i++) {
-            double t = i / 22050.0, edge = fmin(fmin(t / .005, (seconds - t) / .02), 1), a = sin(6.283185307179586 * note * t);
-            int v = (int)((a + a * a * a * .4) * edge * 9000);
-            fputc(v & 255, f);
-            fputc((v >> 8) & 255, f);
-        }
+static Pad *pad_get(int64_t player, int line) {
+    game_need(line);
+    if (player < 1 || player > PADS) fail(line, "the players of the gamepads are 1 to %d", PADS);
+    if (!game.with_pads) {
+        game.with_pads = 1;
+        pads_read();
     }
-    fclose(f);
-    sys_sound(b, line);
+    return &game.pads[player - 1];
 }
-
-#ifdef _WIN32
-// ---------------------------------------------------------------- game: Windows
-#include <mmsystem.h>
-
-static HWND win;
-static int win_key(WPARAM k) {
-    if ((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9')) return key_of_letter((uint32_t)k);
-    if (k >= VK_NUMPAD0 && k <= VK_NUMPAD9) return (int)(k - VK_NUMPAD0) + 26;
-    switch (k) {
-    case VK_LEFT: return KEY_LEFT;
-    case VK_RIGHT: return KEY_RIGHT;
-    case VK_UP: return KEY_UP;
-    case VK_DOWN: return KEY_DOWN;
-    case VK_SPACE: return KEY_SPACE;
-    case VK_RETURN: return KEY_ENTER;
-    case VK_ESCAPE: return KEY_ESCAPE;
-    case VK_TAB: return KEY_TAB;
-    case VK_BACK: return KEY_BACKSPACE;
-    case VK_SHIFT: return KEY_SHIFT;
-    case VK_CONTROL: return KEY_CTRL;
-    }
-    return -1;
+static uint8_t game_pad(Text *name, int64_t player, uint8_t now, int line) {
+    Pad *p = pad_get(player, line);
+    int i = name_find(pad_names, PAD_BUTTONS, name);
+    if (i < 0) fail(line, "a gamepad has no button \"%.*s\" (try left, right, up, down, a, b, x, y, l, r, start)", short_len(name), name->data);
+    return ((now ? p->hit : p->down) >> i) & 1;
 }
-static void win_paint(HDC dc) {
-    BITMAPINFO b = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER), .biWidth = game.pw, .biHeight = -game.ph, .biPlanes = 1, .biBitCount = 32}};
-    SetDIBitsToDevice(dc, 0, 0, (DWORD)game.pw, (DWORD)game.ph, 0, 0, 0, (UINT)game.ph, game.px, &b, DIB_RGB_COLORS);
+static double game_stick(Text *name, int64_t player, int line) {
+    static const char *const names[] = {"x", "y", "x2", "y2"};
+    Pad *p = pad_get(player, line);
+    int i = name_find(names, 4, name);
+    if (i < 0) fail(line, "a stick has no \"%.*s\" (there are x and y, and x2 and y2 for the right stick)", short_len(name), name->data);
+    return p->stick[i];
 }
-static LRESULT CALLBACK win_event(HWND w, UINT m, WPARAM a, LPARAM b) {
-    switch (m) {
-    case WM_CLOSE: game.closed = 1; return 0;
-    case WM_KEYDOWN: case WM_SYSKEYDOWN:
-        game_event_key(win_key(a), 1);
-        if (m == WM_KEYDOWN) return 0;
-        break;
-    case WM_KEYUP: case WM_SYSKEYUP:
-        game_event_key(win_key(a), 0);
-        if (m == WM_KEYUP) return 0;
-        break;
-    case WM_KILLFOCUS: memset(game.down, 0, sizeof game.down); break;
-    case WM_MOUSEMOVE:
-        game.mouse_x = (short)LOWORD(b);
-        game.mouse_y = (short)HIWORD(b);
-        return 0;
-    case WM_LBUTTONDOWN: SetCapture(w), game_event_mouse(1); return 0;
-    case WM_LBUTTONUP: ReleaseCapture(), game_event_mouse(0); return 0;
-    case WM_PAINT: {
-        PAINTSTRUCT p;
-        HDC dc = BeginPaint(w, &p);
-        if (game.px) win_paint(dc);
-        EndPaint(w, &p);
-        return 0;
-    }
-    }
-    return DefWindowProcW(w, m, a, b);
-}
-static void win_message(const char *text) { MessageBoxA(NULL, text, "Error", MB_ICONERROR); }
-static void sys_open(const char *title, int line) {
-    DWORD list[2];
-    if (GetConsoleProcessList(list, 2) == 1) { // started with a double click: only the game must be seen
-        FreeConsole();
-        out_tty = 0;
-        show_error = win_message;
-    }
-    SetProcessDPIAware();
-    timeBeginPeriod(1); // short waits
-    WNDCLASSEXW c = {.cbSize = sizeof c, .lpfnWndProc = win_event, .hInstance = GetModuleHandleW(NULL), .hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW),
-                     .hIcon = LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION), .lpszClassName = L"Colibri"};
-    RegisterClassExW(&c);
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT r = {0, 0, game.w, game.h};
-    AdjustWindowRectEx(&r, style, FALSE, 0);
-    int w = r.right - r.left, h = r.bottom - r.top, x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
-    wchar_t t[300] = L"";
-    MultiByteToWideChar(CP_UTF8, 0, title, -1, t, 299);
-    win = CreateWindowExW(0, L"Colibri", t, style, x < 0 ? 0 : x, y < 0 ? 0 : y, w, h, NULL, NULL, c.hInstance, NULL);
-    if (!win) fail(line, "can't open a window");
-    ShowWindow(win, SW_SHOW);
-    SetForegroundWindow(win);
-}
-static void sys_events(void) {
-    MSG m;
-    while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
-}
-static void sys_show(void) {
-    HDC dc = GetDC(win);
-    win_paint(dc);
-    ReleaseDC(win, dc);
-}
-static void sys_close(void) { DestroyWindow(win); }
-static void sys_sound(const char *file, int line) {
+static uint8_t game_has_pad(int64_t player, int line) { return pad_get(player, line)->here != 0; }
+// The line of the program that is asking: this is how `ui` tells one field from another.
+static int64_t game_caller(int line) {
     (void)line;
-    wchar_t w[1000] = L"";
-    MultiByteToWideChar(CP_UTF8, 0, file, -1, w, 999);
-    PlaySoundW(w, NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    return at_line;
 }
-
-#else
-// ---------------------------------------------------------------- game: Mac and Linux
-#include <fcntl.h>
-#include <spawn.h>
-#include <sys/wait.h>
-extern char **environ;
-static pid_t players[32]; // the programs that play the sounds
-static void sys_sound(const char *file, int line) {
-    (void)line;
-    int free_one = -1;
-    for (int i = 0; i < 32; i++) {
-        if (players[i] && waitpid(players[i], NULL, WNOHANG) != 0) players[i] = 0;
-        if (!players[i]) free_one = i;
-    }
-    if (free_one < 0) return; // enough noise
-    char path[1010];
-    snprintf(path, sizeof path, "%s%s", file[0] == '-' ? "./" : "", file);
-    posix_spawn_file_actions_t a;
-    posix_spawn_file_actions_init(&a);
-    posix_spawn_file_actions_addopen(&a, 1, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addopen(&a, 2, "/dev/null", O_WRONLY, 0);
-#ifdef __APPLE__
-    const char *const names[] = {"/usr/bin/afplay"};
-#else
-    const char *const names[] = {"pw-play", "paplay", "aplay"};
-#endif
-    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-        char *args[] = {(char *)names[i], path, NULL};
-        if (!posix_spawnp(&players[free_one], names[i], &a, NULL, args, environ)) break;
-        players[free_one] = 0;
-    }
-    posix_spawn_file_actions_destroy(&a);
-}
-#endif
-
-#ifdef __APPLE__
-// ---------------------------------------------------------------- game: Mac
-// The system is asked by name while the program runs, so any computer can make the Mac program.
-#include <dlfcn.h>
-
-typedef void *Id;
-typedef struct {
-    double x, y;
-} MacPoint;
-typedef struct {
-    double x, y, w, h;
-} MacRect;
-static Id (*mac_class)(const char *), (*mac_sel)(const char *);
-static void *mac_send;
-static void *(*mac_space)(void), *(*mac_provider)(void *, const void *, size_t, void *), *(*mac_picture)(size_t, size_t, size_t, size_t, size_t, void *, uint32_t, void *, const double *, bool, int);
-static void (*mac_free_picture)(void *), (*mac_free_provider)(void *);
-static void *(*mac_push)(void);
-static void (*mac_pop)(void *);
-static Id mac_app, mac_window, mac_layer, mac_colors, mac_mode;
-#define CLASS(name) mac_class(name)
-#define SEND(ret, to, name, types, ...) ((ret(*) types)mac_send)(to, mac_sel(name), ##__VA_ARGS__)
-#define SEND0(ret, to, name) SEND(ret, to, name, (Id, Id))
-#define SEND1(ret, to, name, T, v) SEND(ret, to, name, (Id, Id, T), v)
-
-static Id mac_text(const char *s) { return SEND1(Id, CLASS("NSString"), "stringWithUTF8String:", const char *, s); }
-static void sys_open(const char *title, int line) {
-    void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY), *kit = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY);
-    void *cg = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY);
-    if (!objc || !kit || !cg) fail(line, "can't open a window");
-#define FIND(to, lib, name) if (!(*(void **)&to = dlsym(lib, name))) fail(line, "can't open a window (%s)", name)
-    FIND(mac_class, objc, "objc_getClass");
-    FIND(mac_sel, objc, "sel_registerName");
-    FIND(mac_send, objc, "objc_msgSend");
-    FIND(mac_push, objc, "objc_autoreleasePoolPush");
-    FIND(mac_pop, objc, "objc_autoreleasePoolPop");
-    FIND(mac_space, cg, "CGColorSpaceCreateDeviceRGB");
-    FIND(mac_provider, cg, "CGDataProviderCreateWithData");
-    FIND(mac_picture, cg, "CGImageCreate");
-    FIND(mac_free_picture, cg, "CGImageRelease");
-    FIND(mac_free_provider, cg, "CGDataProviderRelease");
-    void *pool = mac_push();
-    mac_app = SEND0(Id, CLASS("NSApplication"), "sharedApplication");
-    SEND1(bool, mac_app, "setActivationPolicy:", long, 0);
-    MacRect r = {0, 0, game.w, game.h};
-    mac_window = SEND(Id, SEND0(Id, CLASS("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:", (Id, Id, MacRect, unsigned long, unsigned long, bool), r, 7ul, 2ul, false);
-    if (!mac_window) fail(line, "can't open a window");
-    SEND1(void, mac_window, "setReleasedWhenClosed:", bool, false);
-    SEND1(void, mac_window, "setTitle:", Id, mac_text(title));
-    SEND1(void, mac_window, "setAcceptsMouseMovedEvents:", bool, true);
-    SEND0(void, mac_window, "center");
-    if (SEND0(double, mac_window, "backingScaleFactor") >= 1.5) game.scale = 2;
-    Id view = SEND0(Id, mac_window, "contentView");
-    SEND1(void, view, "setWantsLayer:", bool, true);
-    mac_layer = SEND0(Id, view, "layer");
-    mac_colors = mac_space();
-    mac_mode = SEND0(Id, mac_text("kCFRunLoopDefaultMode"), "retain");
-    SEND0(void, mac_app, "finishLaunching");
-    SEND1(void, mac_window, "makeKeyAndOrderFront:", Id, NULL);
-    SEND1(void, mac_app, "activateIgnoringOtherApps:", bool, true);
-    mac_pop(pool);
-}
-static int mac_key(int code, Id event) {
-    switch (code) {
-    case 123: return KEY_LEFT;
-    case 124: return KEY_RIGHT;
-    case 126: return KEY_UP;
-    case 125: return KEY_DOWN;
-    case 49: return KEY_SPACE;
-    case 36: case 76: return KEY_ENTER;
-    case 53: return KEY_ESCAPE;
-    case 48: return KEY_TAB;
-    case 51: return KEY_BACKSPACE;
-    }
-    // the letter written on the key, whatever the keyboard; the top row gives digits on every keyboard
-    static const int digits[] = {29, 18, 19, 20, 21, 23, 22, 26, 28, 25};
-    for (int i = 0; i < 10; i++)
-        if (code == digits[i]) return 26 + i;
-    Id t = SEND0(Id, event, "charactersIgnoringModifiers");
-    const char *s = t ? SEND0(const char *, t, "UTF8String") : NULL;
-    return s && s[0] && !s[1] ? key_of_letter((uint32_t)s[0]) : -1;
-}
-static void sys_events(void) {
-    static int held[128]; // the letter may change while a key is down (shift...): remember it
-    void *pool = mac_push();
-    Id e;
-    while ((e = SEND(Id, mac_app, "nextEventMatchingMask:untilDate:inMode:dequeue:", (Id, Id, unsigned long long, Id, Id, bool), ~0ull, (Id)NULL, mac_mode, true))) {
-        long kind = SEND0(long, e, "type");
-        if (kind == 10 || kind == 11) {
-            int code = SEND0(unsigned short, e, "keyCode") & 127;
-            unsigned long with = SEND0(unsigned long, e, "modifierFlags");
-            if (kind == 10) {
-                int k = mac_key(code, e);
-                if (with & 1ul << 20) { // the command key: quit or close
-                    if (k == 'q' - 'a' || k == 'w' - 'a') game.closed = 1;
-                    continue;
-                }
-                held[code] = k + 1;
-                game_event_key(k, 1);
-            } else {
-                game_event_key(held[code] - 1, 0);
-                held[code] = 0;
-            }
-            continue; // else the Mac makes a noise for each key
-        }
-        if (kind == 12) {
-            unsigned long with = SEND0(unsigned long, e, "modifierFlags");
-            game_event_key(KEY_SHIFT, (with >> 17) & 1);
-            game_event_key(KEY_CTRL, (with >> 18) & 1);
-        }
-        if ((kind >= 1 && kind <= 7) && SEND0(Id, e, "window") == mac_window) {
-            MacPoint p = SEND0(MacPoint, e, "locationInWindow");
-            game.mouse_x = (int)p.x;
-            game.mouse_y = game.h - 1 - (int)p.y;
-            if (kind == 1 && game.mouse_y >= 0 && game.mouse_y < game.h && game.mouse_x >= 0 && game.mouse_x < game.w) game_event_mouse(1);
-            if (kind == 2) game_event_mouse(0);
-        }
-        SEND1(void, mac_app, "sendEvent:", Id, e);
-    }
-    if (!SEND0(bool, mac_window, "isKeyWindow")) memset(game.down, 0, sizeof game.down);
-    if (!SEND0(bool, mac_window, "isVisible") && !SEND0(bool, mac_window, "isMiniaturized") && !SEND0(bool, mac_app, "isHidden")) game.closed = 1;
-    mac_pop(pool);
-}
-static void mac_release(void *info, const void *p, size_t n) {
-    (void)info, (void)n;
-    free((void *)p);
-}
-static void sys_show(void) {
-    size_t n = (size_t)game.pw * (size_t)game.ph * 4;
-    void *copy = malloc(n), *pool = mac_push();
-    if (!copy) out_of_memory();
-    memcpy(copy, game.px, n);
-    void *from = mac_provider(NULL, copy, n, (void *)mac_release);
-    void *picture = mac_picture((size_t)game.pw, (size_t)game.ph, 8, 32, (size_t)game.pw * 4, mac_colors, 2u << 12 | 6u, from, NULL, false, 0); // blue first, last byte not used
-    Id t = CLASS("CATransaction");
-    SEND0(void, t, "begin");
-    SEND1(void, t, "setDisableActions:", bool, true);
-    SEND1(void, mac_layer, "setContents:", Id, picture);
-    SEND0(void, t, "commit");
-    mac_free_picture(picture);
-    mac_free_provider(from);
-    mac_pop(pool);
-}
-static void sys_close(void) { SEND0(void, mac_window, "close"); }
-
-#elif !defined _WIN32
-// ---------------------------------------------------------------- game: Linux
-// Talks to the screen directly (the X11 way, that Wayland systems understand too), so the
-// program needs no library.
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <poll.h>
-
-static struct {
-    int fd;
-    uint32_t next_id, root, window, pen, close_atom;
-    uint32_t *keysyms;
-    int first_key, per_key, keys;
-    uint8_t depth;
-    size_t most; // the longest request, in bytes
-} x11;
-
-static int x_write(const void *p, size_t n) {
-    for (const char *b = p; n;) {
-        ssize_t w = send(x11.fd, b, n, MSG_NOSIGNAL);
-        if (w < 0 && errno == EINTR) continue;
-        if (w <= 0) return 0;
-        b += w;
-        n -= (size_t)w;
-    }
-    return 1;
-}
-static int x_read(void *p, size_t n) {
-    for (char *b = p; n;) {
-        ssize_t r = recv(x11.fd, b, n, 0);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) return 0;
-        b += r;
-        n -= (size_t)r;
-    }
-    return 1;
-}
-static void x_event(const uint8_t *e);
-// The answer to the last question; what happens meanwhile is not lost.
-static uint8_t *x_answer(size_t *size) {
-    for (;;) {
-        uint8_t head[32];
-        if (!x_read(head, 32)) return NULL;
-        if (head[0] == 0) return NULL;
-        if (head[0] != 1) {
-            x_event(head);
-            continue;
-        }
-        uint32_t more;
-        memcpy(&more, head + 4, 4);
-        *size = 32 + (size_t)more * 4;
-        uint8_t *b = malloc(*size);
-        if (!b) out_of_memory();
-        memcpy(b, head, 32);
-        if (x_read(b + 32, *size - 32)) return b;
-        free(b);
-        return NULL;
-    }
-}
-static uint32_t x_atom(const char *name) {
-    uint8_t b[64] = {16, 0};
-    uint16_t n = (uint16_t)strlen(name), len = (uint16_t)(2 + (n + 3) / 4);
-    memcpy(b + 2, &len, 2);
-    memcpy(b + 4, &n, 2);
-    memcpy(b + 8, name, n);
-    if (!x_write(b, (size_t)len * 4)) return 0;
-    size_t size;
-    uint8_t *a = x_answer(&size);
-    uint32_t v = 0;
-    if (a) memcpy(&v, a + 8, 4);
-    free(a);
-    return v;
-}
-static void x_property(uint32_t name, uint32_t type, int bits, const void *data, uint32_t n) {
-    uint32_t bytes = n * (uint32_t)bits / 8, b[6 + 128] = {0};
-    if (bytes > 500) return;
-    b[0] = 18 | (6 + (bytes + 3) / 4) << 16;
-    b[1] = x11.window;
-    b[2] = name;
-    b[3] = type;
-    b[4] = (uint32_t)bits;
-    b[5] = n;
-    memcpy(b + 6, data, bytes);
-    x_write(b, (size_t)(b[0] >> 16) * 4);
-}
-static size_t x_cookie(int screen, char *out) { // the secret that lets the programs of this user in
-    char path[600];
-    const char *f = getenv("XAUTHORITY"), *home = getenv("HOME");
-    if (f) snprintf(path, sizeof path, "%s", f);
-    else snprintf(path, sizeof path, "%s/.Xauthority", home ? home : "");
-    FILE *h = fopen(path, "rb");
-    if (!h) return 0;
-    char part[4][512], number[16];
-    snprintf(number, sizeof number, "%d", screen);
-    size_t found = 0;
-    for (;;) {
-        int c = fgetc(h), len[4], bad = 0;
-        if (c == EOF || fgetc(h) == EOF) break;
-        for (int i = 0; i < 4; i++) { // address, screen, kind, secret
-            int a = fgetc(h), b = fgetc(h);
-            len[i] = a << 8 | b;
-            if (b == EOF || len[i] > 511 || fread(part[i], 1, (size_t)len[i], h) != (size_t)len[i]) {
-                bad = 1;
-                break;
-            }
-            part[i][len[i]] = 0;
-        }
-        if (bad) break;
-        if ((len[1] && strcmp(part[1], number)) || strcmp(part[2], "MIT-MAGIC-COOKIE-1") || len[3] > 64) continue;
-        found = (size_t)len[3];
-        memcpy(out, part[3], found);
-        break;
-    }
-    fclose(h);
-    return found;
-}
-static int x_connect(int screen) {
-    struct sockaddr_un a = {.sun_family = AF_UNIX};
-    for (int hidden = 0; hidden < 2; hidden++) { // a file, or a name that starts with 0
-        int n = snprintf(a.sun_path + hidden, sizeof a.sun_path - 1, "/tmp/.X11-unix/X%d", screen);
-        if (hidden) a.sun_path[0] = 0;
-        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (fd < 0) return -1;
-        if (!connect(fd, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + (size_t)n + (size_t)(!hidden || 1)))) return fd;
-        close(fd);
-    }
-    return -1;
-}
-static void sys_open(const char *title, int line) {
-    const char *display = getenv("DISPLAY"), *at = display ? strchr(display, ':') : NULL;
-    if (!at) fail(line, "there is no screen here to open a window (DISPLAY is not set)");
-    int screen = atoi(at + 1);
-    if ((x11.fd = x_connect(screen)) < 0) fail(line, "can't reach the screen \"%s\"", display);
-    char secret[64];
-    size_t n = x_cookie(screen, secret);
-    uint8_t hello[12 + 20 + 64] = {'l', 0, 11, 0, 0, 0};
-    size_t size = 12;
-    if (n) {
-        hello[6] = 18;
-        hello[8] = (uint8_t)n;
-        memcpy(hello + 12, "MIT-MAGIC-COOKIE-1", 18);
-        memcpy(hello + 32, secret, n);
-        size = 32 + ((n + 3) & ~(size_t)3);
-    }
-    uint8_t head[8];
-    uint16_t words;
-    if (!x_write(hello, size) || !x_read(head, 8)) fail(line, "the screen doesn't answer");
-    memcpy(&words, head + 6, 2);
-    uint8_t *info = calloc(1, (size_t)words * 4 + 64);
-    if (!info) out_of_memory();
-    if (!x_read(info, (size_t)words * 4) || head[0] != 1) fail(line, "the screen says no (%.100s)", head[0] == 0 ? (char *)info : "");
-    uint32_t base, visual;
-    uint16_t vendor, longest;
-    memcpy(&base, info + 4, 4);
-    memcpy(&vendor, info + 16, 2);
-    memcpy(&longest, info + 18, 2);
-    int formats = info[21];
-    x11.first_key = info[26];
-    x11.keys = info[27] - info[26] + 1;
-    x11.most = (size_t)longest * 4;
-    const uint8_t *root = info + 32 + ((vendor + 3u) & ~3u) + formats * 8;
-    memcpy(&x11.root, root, 4);
-    memcpy(&visual, root + 32, 4);
-    x11.depth = root[38];
-    uint16_t sw, sh;
-    memcpy(&sw, root + 20, 2);
-    memcpy(&sh, root + 22, 2);
-    if (x11.depth != 24 && x11.depth != 32) fail(line, "this screen has too few colors");
-    free(info);
-    x11.window = base;
-    x11.pen = base + 1;
-    int left = (sw - game.w) / 2, top = (sh - game.h) / 2;
-    uint32_t place = (uint32_t)(left > 0 ? left : 0) | (uint32_t)(top > 0 ? top : 0) << 16, room = (uint32_t)game.w | (uint32_t)game.h << 16;
-    uint32_t wanted = 1 | 2 | 4 | 8 | 64 | 1u << 15 | 1u << 21; // keys, buttons, mouse, shown again, focus
-    uint32_t make[] = {1 | 10 << 16 | (uint32_t)x11.depth << 8, x11.window, x11.root, place, room, 1u << 16, visual, 1 << 1 | 1 << 11, 0, wanted};
-    uint32_t pen[] = {55 | 4 << 16, x11.pen, x11.window, 0}, map[] = {8 | 2 << 16, x11.window};
-    x_write(make, sizeof make);
-    x_write(pen, sizeof pen);
-    uint32_t utf8 = x_atom("UTF8_STRING"), protocols = x_atom("WM_PROTOCOLS");
-    x11.close_atom = x_atom("WM_DELETE_WINDOW");
-    x_property(39, utf8, 8, title, (uint32_t)strlen(title));
-    x_property(x_atom("_NET_WM_NAME"), utf8, 8, title, (uint32_t)strlen(title));
-    x_property(protocols, 4, 32, &x11.close_atom, 1);
-    uint32_t w = (uint32_t)game.w, h = (uint32_t)game.h, hints[18] = {1 << 4 | 1 << 5, 0, 0, 0, 0, w, h, w, h}; // the size can't change
-    x_property(40, 41, 32, hints, 18);
-    uint32_t ask_keys[] = {101 | 2 << 16, (uint32_t)x11.first_key | (uint32_t)x11.keys << 8};
-    x_write(ask_keys, sizeof ask_keys);
-    size_t got;
-    uint8_t *a = x_answer(&got);
-    if (!a || !a[1]) fail(line, "the screen doesn't know the keyboard");
-    x11.per_key = a[1];
-    x11.keysyms = malloc(got);
-    if (!x11.keysyms) out_of_memory();
-    memcpy(x11.keysyms, a + 32, got - 32);
-    x11.keys = (int)((got - 32) / 4 / a[1]);
-    free(a);
-    if (!x_write(map, sizeof map)) fail(line, "can't open a window");
-}
-static int x_key(int code) {
-    int i = code - x11.first_key;
-    if (i < 0 || i >= x11.keys) return -1;
-    for (int k = 0; k < x11.per_key && k < 2; k++) {
-        uint32_t s = x11.keysyms[i * x11.per_key + k];
-        switch (s) {
-        case 0xff51: return KEY_LEFT;
-        case 0xff53: return KEY_RIGHT;
-        case 0xff52: return KEY_UP;
-        case 0xff54: return KEY_DOWN;
-        case 0x20: return KEY_SPACE;
-        case 0xff0d: case 0xff8d: return KEY_ENTER;
-        case 0xff1b: return KEY_ESCAPE;
-        case 0xff09: return KEY_TAB;
-        case 0xff08: return KEY_BACKSPACE;
-        case 0xffe1: case 0xffe2: return KEY_SHIFT;
-        case 0xffe3: case 0xffe4: return KEY_CTRL;
-        }
-        if (s < 128 && key_of_letter(s) >= 0) return key_of_letter(s); // on a French keyboard, digits come second
-    }
-    return -1;
-}
-static uint8_t x_up; // a key that went up: when it goes down again at the same time, it only repeats
-static uint32_t x_up_time;
-static void x_event(const uint8_t *e) {
-    int kind = e[0] & 127;
-    uint32_t time;
-    int16_t x, y;
-    memcpy(&time, e + 4, 4);
-    memcpy(&x, e + 24, 2);
-    memcpy(&y, e + 26, 2);
-    if (x_up && !(kind == 2 && e[1] == x_up && time - x_up_time < 2)) game_event_key(x_key(x_up), 0);
-    x_up = 0;
-    if (kind == 2) game_event_key(x_key(e[1]), 1);
-    else if (kind == 3) {
-        x_up = e[1];
-        x_up_time = time;
-    } else if (kind >= 4 && kind <= 6) {
-        game.mouse_x = x;
-        game.mouse_y = y;
-        if (kind < 6 && e[1] == 1) game_event_mouse(kind == 4);
-    } else if (kind == 10) memset(game.down, 0, sizeof game.down);
-    else if (kind == 33) {
-        uint32_t what;
-        memcpy(&what, e + 12, 4);
-        if (what == x11.close_atom) game.closed = 1;
-    }
-}
-static void sys_events(void) {
-    for (;;) {
-        struct pollfd p = {.fd = x11.fd, .events = POLLIN};
-        if (poll(&p, 1, 0) <= 0) break;
-        uint8_t e[32];
-        if (!x_read(e, 32)) { // the screen is gone
-            game.closed = 1;
-            return;
-        }
-        if (e[0] > 1) x_event(e);
-    }
-    if (x_up) game_event_key(x_key(x_up), 0);
-    x_up = 0;
-}
-static void sys_show(void) {
-    size_t row = (size_t)game.pw * 4, rows = (x11.most - 24) / row;
-    if (!rows) return;
-    for (size_t y = 0; y < (size_t)game.ph; y += rows) { // one request can't be longer than x11.most
-        size_t n = (size_t)game.ph - y < rows ? (size_t)game.ph - y : rows;
-        uint32_t head[6] = {72 | 2 << 8 | (uint32_t)(6 + n * row / 4) << 16, x11.window, x11.pen, (uint32_t)game.pw | (uint32_t)n << 16, (uint32_t)y << 16, (uint32_t)x11.depth << 8};
-        if (!x_write(head, 24) || !x_write(game.px + y * (size_t)game.pw, n * row)) {
-            game.closed = 1;
-            return;
-        }
-    }
-}
-static void sys_close(void) { close(x11.fd); }
-#endif

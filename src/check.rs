@@ -158,6 +158,11 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("size", "use len(...)"),
 ];
 
+/// Something in a thing of an included module that only serves there.
+fn hidden(thing: &str, name: &str) -> bool {
+    crate::included::hidden(&format!("{thing}.{name}"))
+}
+
 /// Matches the values of a call with the names of the function.
 pub fn match_args<'a>(what: &str, names: &[(&str, bool)], args: &'a Args, at: Pos) -> Res<Vec<Option<&'a Expr>>> {
     let mut out: Vec<Option<&Expr>> = vec![None; names.len()];
@@ -1349,9 +1354,10 @@ impl Checker {
                             if th.methods.iter().any(|m| m.name == *n) {
                                 return err_hint(e.at, format!("`{n}` needs ( ) to be used"), format!("{n}()"));
                             }
-                            let hint = match closest(n, th.fields.iter().map(|f| f.0.as_str())) {
+                            let all: Vec<&str> = th.fields.iter().map(|f| f.0.as_str()).filter(|f| !hidden(&th.name, f)).collect();
+                            let hint = match closest(n, all.iter().copied()) {
                                 Some(c) => format!("did you mean `{c}`?"),
-                                None => format!("it has: {}", th.fields.iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")),
+                                None => format!("it has: {}", all.join(", ")),
                             };
                             return err_hint(e.at, format!("a {} has no `{n}`", th.name), hint);
                         }
@@ -1382,7 +1388,7 @@ impl Checker {
                         if th.fields.iter().any(|f| f.0 == *n) {
                             return err_hint(e.at, format!("`{n}` is not a function"), "remove the ( )");
                         }
-                        let hint = match closest(n, th.methods.iter().map(|m| m.name.as_str())) {
+                        let hint = match closest(n, th.methods.iter().map(|m| m.name.as_str()).filter(|m| !hidden(&th.name, m))) {
                             Some(c) => format!("did you mean `{c}`?"),
                             None => format!("add `func {n}()` inside `thing {}`", th.name),
                         };

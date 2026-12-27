@@ -2,8 +2,9 @@
 import game
 game.open("Colibri test é", 320, 240)
 n = 0
-click = false
-while game.running() and n < 600
+name = ""
+turned = 0.0
+while game.running() and n < 900
     n += 1
     if n == 1
         print("open")
@@ -12,9 +13,20 @@ while game.running() and n < 600
     for k in ["a", "7", "left", "space", "shift", "escape"]
         if game.pressed(k)
             print("down", k)
-    if game.clicked()
-        print("click", game.mouse_x(), game.mouse_y())
+    for b in ["left", "right"]
+        if game.clicked(b)
+            print("click", b, game.mouse_x(), game.mouse_y())
+    name += game.typed()
+    if game.pressed("enter")
+        print("typed", name)
+        name = ""
+    turned += game.wheel()
+    if turned == 2
+        print("wheel", turned)
+        turned = 0.0
+        game.beep(440, 0.1, 0.01)       # a sound card is not needed
+        print("pads", game.has_pad(4))
     if game.key("escape")
         break
-print("end", n < 600)
+print("end", n < 900)
 game.close()

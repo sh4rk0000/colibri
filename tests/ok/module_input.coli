@@ -1,0 +1,79 @@
+import game
+# what the user does is in module_input.keys
+game.open("Test", 200, 150)
+n = 0
+name = ""
+while game.running()
+    n += 1
+    name += game.typed()
+    for k in ["left", "shift", "a", "ctrl", "c"]
+        if game.pressed(k)
+            print(n, "key", k, game.pressed(k, repeats = true), game.key(k))
+    for b in ["left", "right", "middle"]
+        if game.clicked(b)
+            print(n, "click", b, game.mouse_x(), game.mouse_y(), game.mouse_down(b))
+    if game.wheel() != 0
+        print(n, "wheel", game.wheel())
+    for p in 1 to 4
+        for b in ["a", "left", "right"]
+            if game.pad(b, p)
+                print(n, "pad", p, b, game.pad_pressed(b, p))
+        if game.stick("x", p) != 0
+            print(n, "stick", p, game.stick("x", p))
+    if n == 20
+        print(game.mouse_x(), game.mouse_y(), game.mouse_down(), game.has_pad(2), game.has_pad(3))
+print(name)
+# the window grew to 300 x 200: the drawing keeps its size for the program
+game.clear("blue")
+print(game.width(), game.height(), game.pixel(199, 149), game.pixel(200, 0))
+game.full_screen()
+game.full_screen(false)
+
+game.clear("white")
+game.rect(10, 10, 40, 20, "black", round = 10)
+print(game.pixel(10, 10), game.pixel(30, 10), game.pixel(12, 20), game.pixel(49, 29))
+folder = "tests/ok/parts/"
+for f in ["photo.jpg", "slow.jpg", "gray.jpg"]
+    game.image(folder + f, 0, 0, smooth = false)
+    print(game.image_width(folder + f), game.image_height(folder + f), game.pixel(5, 5), game.pixel(20, 30), game.pixel(40, 40))
+p = folder + "palette.png"             # 8 points: red, green, nothing, yellow, yellow, nothing, green, red
+game.clear("white")
+game.image(p, 0, 0, 10, columns = 4, part = 1, smooth = false)
+print(game.pixel(5, 5), game.pixel(15, 5), game.pixel(25, 5))
+game.image(p, 0, 0, 10, columns = 4, part = -4, flip = true, smooth = false)
+print(game.pixel(5, 5), game.pixel(15, 5), game.pixel(25, 5))
+game.clear("white")
+game.image(p, 50, 50, 10, columns = 4, part = 0, turn = 90, smooth = false)
+print(game.pixel(60, 67), game.pixel(60, 82), game.pixel(45, 60))
+game.image(p, 50, 50, 1.0e9)
+game.image(p, 50, 50, 5, turn = 1.0e30, part = 1.0e300)
+game.image(folder + "photo.png", 0, 0, 0.1)
+game.image(folder + "photo.png", 0, 0, 0.01, turn = 45)
+
+game.beep(440, 0.1, 0.5)
+game.sound(folder + "sound.wav")
+game.sound(folder + "sound.wav", volume = 0.2)
+game.music(folder + "sound.wav")
+game.stop_music()
+func bad(n)
+    if n == 1
+        game.sound(folder + "photo.png")
+    if n == 2
+        game.image(folder + "sound.wav", 0, 0)
+    if n == 3
+        game.image(p, 0, 0, columns = 9)
+    if n == 4
+        game.pad("z")
+    if n == 5
+        game.pad("a", 5)
+    if n == 6
+        game.stick("z")
+    if n == 7
+        game.clicked("top")
+    if n == 8
+        game.music("nothing.wav")
+for n in 1 to 8
+    try
+        bad(n)
+    catch e
+        print(e)

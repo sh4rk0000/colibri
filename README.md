@@ -163,9 +163,18 @@ game.open("My game", 800, 600)                              # a window, to draw 
 pages = parallel [web.get(a) for a in addresses]            # on every core of the computer
 ```
 
-[A whole game](examples/flappy.coli), [a 3D game](examples/nectar/nectar.coli) with its own [3D engine](examples/nectar/engine.coli), [a chat](examples/chat.coli), [the weather](examples/weather.coli) and [a web site](examples/site.coli) are in the [examples](examples), and each one becomes a small program for Windows, Linux and Mac.
+<p align="center">
+<a href="examples/nectar/nectar.coli"><img src="assets/nectar.png" height="320" alt="A hummingbird made of triangles flies over a river, between flowers, trees and mountains"></a>
+<a href="examples/calculator.coli"><img src="assets/calculator.png" height="320" alt="A calculator with dark buttons"></a>
+<br>
+<sub>Both are plain Colibri: a 3D game with <a href="examples/nectar/engine.coli">its own 3D engine</a>, and a calculator in 60 lines. Everything you see is computed by the program.</sub>
+</p>
 
-Make a web site in five lines with `web.serve`, and keep scores, texts or whole things between two runs with `store`: nothing to install, no database.
+- **`game`** has pictures, animations, music, gamepads and full screen. Play [Nectar](examples/nectar/nectar.coli), the 3D one, or [a smaller game](examples/flappy.coli) to learn from.
+- **`ui`** makes windows with buttons, fields, lists and sliders in a few lines, like [the calculator](examples/calculator.coli).
+- **`web.serve`** makes a web site in five lines, and **`store`** keeps scores, texts or whole things between two runs: nothing to install, no database. Together they make [a guest book](examples/site.coli).
+
+[A chat](examples/chat.coli), [the weather](examples/weather.coli) and more are in the [examples](examples). Each one becomes a small program for Windows, Linux and Mac.
 
 **The same thing, with less around it**
 
@@ -305,7 +314,8 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] [A page to try it in the browser](https://sh4rk0000.github.io/colibri/)
 - [x] The Internet, JSON, TCP and UDP
 - [x] Your own web site, and `store` to keep things between two runs
-- [x] Windows, drawing and games
+- [x] Windows, drawing and games, even in 3D
+- [x] Buttons, fields and lists with `ui`
 - [ ] Colibri in the store of VS Code
 - [ ] Games in the browser
 - [ ] More official packages

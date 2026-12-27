@@ -1,0 +1,62 @@
+# A calculator, with buttons and with the keyboard: 2 + 3 * 4 = 14
+import game
+import ui
+
+func product(t)                              # "8÷2×3"
+    total = 1.0
+    for part in t.replace("÷", "×÷").split("×")
+        if part.starts_with("÷")
+            total /= number(part.replace("÷", ""))
+        else
+            total *= number(part)
+    return total
+
+func result(t)                               # "1+8÷2−3"
+    total = 0.0
+    for part in t.replace("−", "+−").split("+")
+        if part.starts_with("−")
+            total -= product(part.replace("−", ""))
+        else if part != ""
+            total += product(part)
+    return total
+
+ui.open("Calculator", 300, 336)
+ui.look("dark")
+typed = ""
+done = false                                 # a result is shown: the next number replaces it
+
+while ui.running()
+    keys = game.typed().replace("*", "×").replace("/", "÷").replace("-", "−").replace(",", ".")
+    if game.pressed("backspace", repeats = true)
+        keys += "←"
+
+    ui.label(typed if typed != "" else "0", size = 38, align = "right")
+    ui.columns(4)
+    for key in "C←÷×789−456+123."
+        if ui.button(key)
+            keys += key
+    ui.columns(2)
+    if ui.button("0")
+        keys += "0"
+    if ui.button("=", main = true)
+        keys += "="
+
+    for key in keys
+        if key in "0123456789."
+            typed = key if done else typed + key
+            done = false
+        else if key in "+−×÷"
+            typed += key
+            done = false
+        else if key == "←" and typed != ""
+            typed = typed.replace("?", " ")
+            typed = typed[0 to -2] if len(typed) > 1 else ""
+            done = false
+        else if key == "C"
+            typed = ""
+        else if key == "=" and typed != ""
+            try
+                typed = "{round(result(typed), 10)}".replace("-", "−")
+            catch error
+                typed = "?"
+            done = true

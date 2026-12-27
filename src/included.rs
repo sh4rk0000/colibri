@@ -8,16 +8,69 @@ pub struct Included {
     pub text: &'static str,
     /// goes in the program only when it is imported
     pub c: &'static str,
+    /// What only serves inside the module: a program can't use it, and no message shows it.
+    pub hidden: &'static [&'static str],
 }
+/// A module comes after those that it imports.
 pub const ALL: &[Included] = &[
-    Included { name: "json", text: include_str!("../included/json.coli"), c: include_str!("../included/json.c") },
-    Included { name: "net", text: include_str!("../included/net.coli"), c: include_str!("../included/net.c") },
-    Included { name: "web", text: include_str!("../included/web.coli"), c: include_str!("../included/web.c") }, // after net
-    Included { name: "store", text: include_str!("../included/store.coli"), c: include_str!("../included/store.c") }, // after json
-    Included { name: "game", text: include_str!("../included/game.coli"), c: include_str!("../included/game.c") },
+    Included {
+        name: "json",
+        text: include_str!("../included/json.coli"),
+        c: include_str!("../included/json.c"),
+        hidden: &["to_number", "Json.value", "Json.names", "Json.parts", "Json.look", "Json.follow", "Json.place"],
+    },
+    Included {
+        name: "net",
+        text: include_str!("../included/net.coli"),
+        c: include_str!("../included/net.c"),
+        hidden: &["Client.id", "Server.id", "Udp.id"],
+    },
+    Included {
+        name: "web",
+        text: include_str!("../included/web.coli"),
+        c: include_str!("../included/web.c"),
+        hidden: &[
+            "ask_for", "Page.site", "Page.head", "Page.more", "Page.answered", "Page.waiting", "Folder", "Site.id",
+            "Site.folders", "Site.last", "Site.sent",
+        ],
+    },
+    Included {
+        name: "store",
+        text: include_str!("../included/store.coli"),
+        c: include_str!("../included/store.c"),
+        hidden: &["ready", "Store.id", "Store.values"],
+    },
+    Included {
+        name: "game",
+        text: include_str!("../included/game.coli"),
+        c: concat!(
+            include_str!("../included/game.c"),
+            include_str!("../included/game_pictures.c"),
+            include_str!("../included/game_sound.c"),
+            include_str!("../included/game_system.c")
+        ),
+        hidden: &[],
+    },
+    Included {
+        name: "ui",
+        text: include_str!("../included/ui.coli"),
+        c: "",
+        hidden: &[
+            "Look", "State", "s", "margin", "gap", "tall", "small", "letters", "need_window", "start", "finish",
+            "page_bar", "numbers", "side_place", "end_row", "place", "width_left", "me", "inside", "touch", "used",
+            "box", "ring", "middle", "fitting", "cut", "first", "after", "wrap", "near", "letter_x", "letter_at",
+            "edit", "word_start", "word_end", "menu_mouse", "menu_draw",
+        ],
+    },
 ];
 pub fn find(path: &Path) -> Option<&'static Included> {
     ALL.iter().find(|m| Path::new(m.name) == path)
+}
+
+/// Is it one of the names that a program doesn't see? Like "ui.box" or "store.Store.id".
+pub fn hidden(long: &str) -> bool {
+    let Some((module, name)) = long.split_once('.') else { return false };
+    ALL.iter().any(|m| m.name == module && m.hidden.contains(&name))
 }
 
 /// t: text, i: whole number, d: decimal, b: true or false, T: list of texts, I: list of whole numbers, a: anything, ' ': nothing
@@ -77,23 +130,38 @@ const NATIVES: &[Native] = &[
     n("_udp_open", "ti", 'i'),
     n("_udp_send", "itit", ' '),
     n("_udp_read", "id", 't'),
-    n("_game_open", "tii", ' '),
-    n("_game_running", "", 'b'),
+    n("_game_open", "tiib", ' '),
+    n("_game_running", "d", 'b'),
     n("_game_close", "", ' '),
+    n("_game_full_screen", "b", ' '),
+    n("_game_size", "b", 'i'),
+    n("_game_clip", "dddd", ' '),
     n("_game_clear", "t", ' '),
-    n("_game_rect", "ddddt", ' '),
+    n("_game_rect", "ddddtd", ' '),
     n("_game_pixels", "Iii", ' '),
     n("_game_circle", "dddt", ' '),
     n("_game_line", "ddddtd", ' '),
     n("_game_text", "tddtd", ' '),
     n("_game_text_width", "td", 'd'),
-    n("_game_image", "tddd", ' '),
+    n("_game_image", "tddddbbiid", ' '),
     n("_game_image_size", "tb", 'i'),
-    n("_game_key", "tb", 'b'),
-    n("_game_mouse", "i", 'i'),
+    n("_game_key", "ti", 'b'),
+    n("_game_typed", "", 't'),
+    n("_game_edits", "", 'T'),
+    n("_game_copy", "t", ' '),
+    n("_game_paste", "", 't'),
+    n("_game_mouse", "b", 'i'),
+    n("_game_button", "tb", 'b'),
+    n("_game_wheel", "", 'd'),
+    n("_game_pad", "tib", 'b'),
+    n("_game_stick", "ti", 'd'),
+    n("_game_has_pad", "i", 'b'),
     n("_game_pixel", "dd", 't'),
-    n("_game_sound", "t", ' '),
-    n("_game_beep", "dd", ' '),
+    n("_game_sound", "td", ' '),
+    n("_game_music", "td", ' '),
+    n("_game_stop_music", "", ' '),
+    n("_game_beep", "ddd", ' '),
+    n("_game_caller", "", 'i'),
 ];
 pub fn native(name: &str) -> Option<&'static Native> {
     if !name.starts_with('_') {

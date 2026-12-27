@@ -7,35 +7,6 @@ use std::process::{Command, Stdio};
 
 const COLI: &str = env!("CARGO_BIN_EXE_coli");
 
-/// What the suggestions don't show, because it only serves inside the module.
-const HIDDEN: &[&str] = &[
-    "web: ask_for(address, method, headers, data)",
-    "web: Page.site",
-    "web: Page.head",
-    "web: Page.more",
-    "web: Page.answered",
-    "web: Page.waiting()",
-    "web: Folder.folder",
-    "web: Folder.place",
-    "web: Site.id",
-    "web: Site.folders",
-    "web: Site.last",
-    "web: Site.sent(page)",
-    "store: Store.id",
-    "store: Store.values",
-    "store: ready(file, repair)",
-    "json: to_number(t)",
-    "json: Json.value",
-    "json: Json.names",
-    "json: Json.parts",
-    "json: Json.look(path)",
-    "json: Json.follow(path)",
-    "json: Json.place(name)",
-    "net: Client.id",
-    "net: Server.id",
-    "net: Udp.id",
-];
-
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
@@ -103,6 +74,7 @@ fn the_extension_knows_every_word() {
 #[test]
 fn the_extension_knows_the_modules() {
     let mut bad = vec![];
+    let included = read("src/included.rs");
     for f in std::fs::read_dir(root().join("included")).unwrap().map(|f| f.unwrap().path()) {
         if f.extension().is_none_or(|e| e != "coli") {
             continue;
@@ -123,11 +95,17 @@ fn the_extension_knows_the_modules() {
             }
         }
         let have = words(module);
-        let hidden = |w: &String| HIDDEN.contains(&format!("{module}: {w}").as_str());
+        // what a program can't use is not in the suggestions either; hiding a thing hides all of it
+        let only_inside = quoted(&included[included.find(&format!("name: \"{module}\"")).unwrap()..], "hidden: &[", "]");
+        let hidden = |w: &String| {
+            let name = w.split('(').next().unwrap();
+            only_inside.iter().any(|h| h == name || Some(h.as_str()) == name.split('.').next())
+        };
+        bad.extend(only_inside.iter().filter(|h| h.contains('.') && !real.iter().any(|r| r.split('(').next() == Some(h))).map(|h| format!("{module}: {h} is hidden, but doesn't exist")));
         bad.extend(real.iter().filter(|w| !have.contains(w) && !hidden(w)).map(|w| format!("{module}: {w} is missing in words.json")));
         bad.extend(have.iter().filter(|w| !real.contains(w)).map(|w| format!("{module}: {w} is in words.json, but not in included/{module}.coli")));
     }
-    assert!(bad.is_empty(), "{}\n(or put it in HIDDEN, in tests/editor.rs)", bad.join("\n"));
+    assert!(bad.is_empty(), "{}\n(or put it in `hidden`, in src/included.rs)", bad.join("\n"));
 }
 
 #[test]

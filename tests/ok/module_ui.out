@@ -1,0 +1,29 @@
+open the window first: ui.open("My program")
+1 |same false 0.5 Fig 2 4
+2 Zoé|same false 0.5 Fig 2 4
+4 Zoe|same false 0.5 Fig 2 4
+8 ZoeZoe|same false 0.5 Fig 2 4
+9 ok
+13 ZoeZoe|sam false 0.5 Fig 2 4
+15 ZoeZoe|am false 0.5 Fig 2 4
+18 ok
+21 ZoeZoe|am true 0.5 Fig 2 4
+23 ZoeZoe|am true 0.6 Fig 2 4
+24 ZoeZoe|am true 0.7 Fig 2 4
+25 ZoeZoe|am true 1 Fig 2 4
+26 ZoeZoe|am true 0.9 Fig 2 4
+29 ZoeZoe|am true 0.9 Pear 2 4
+30 ZoeZoe|am true 0.9 Apple 2 4
+35 ZoeZoe|am true 0.9 Apple 3 4
+38 go
+42 x|am true 0.9 Apple 3 4
+46 x|am false 0.9 Apple 3 4
+50 x|am false 0 Apple 3 4
+51 x|am false 1 Apple 3 4
+53 x|am false 1 Pear 3 4
+columns are a number, like 3, or the width of each one, like "2 1 1"
+columns are a number, like 3, or the width of each one, like "2 1 1"
+columns are a number, like 3, or the width of each one, like "2 1 1"
+the look "red" doesn't exist (there are light and dark)
+a slider goes from a small number to a bigger one, with a step above 0
+[]

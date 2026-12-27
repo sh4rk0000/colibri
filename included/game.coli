@@ -1,4 +1,4 @@
-# A window to draw in, with the keyboard, the mouse and sounds.
+# A window to draw in, with the keyboard, the mouse, gamepads, pictures and sounds.
 #
 #   import game
 #   game.open("My game")
@@ -11,21 +11,32 @@
 #
 # (0, 0) is the top left corner. Colors: names, or "#ff8800", or "#ff880080" to see through.
 
-func open(title = "Colibri", width = 800, height = 600)
-    _game_open("{title}", width, height)
+# `resize`: the user can change the size of the window. See width() and height().
+func open(title = "Colibri", width = 800, height = 600, resize = false)
+    _game_open("{title}", width, height, resize)
 
 # Shows what was drawn and waits for the next image. False when the window was closed.
 func running()
-    return _game_running()
+    return _game_running(0)
 
 func close()
     _game_close()
 
+# The drawing grows with the screen: the program changes nothing.
+func full_screen(on = true)
+    _game_full_screen(on)
+
+func width()
+    return _game_size(true)
+func height()
+    return _game_size(false)
+
 func clear(paint = "black")
     _game_clear(paint)
 
-func rect(x, y, width, height, paint = "white")
-    _game_rect(x, y, width, height, paint)
+# `round`: the size of the round corners.
+func rect(x, y, width, height, paint = "white", round = 0)
+    _game_rect(x, y, width, height, paint, round)
 
 func circle(x, y, radius, paint = "white")
     _game_circle(x, y, radius, paint)
@@ -39,9 +50,16 @@ func text(t, x, y, paint = "white", size = 24)
 func text_width(t, size = 24)
     return _game_text_width("{t}", size)
 
-# A picture (.png). `scale` makes it bigger or smaller.
-func image(file, x, y, scale = 1.0)
-    _game_image(file, x, y, scale)
+# A picture (.png or .jpg), with its top left corner at (x, y).
+#   scale     bigger or smaller
+#   turn      turns it around its middle, in degrees, like the hands of a clock
+#   flip      looks to the other side
+#   smooth    false keeps the big squares of small drawings
+#   columns, rows, part    when the file has several pictures of the same size, shows one of them.
+#             The first one is 0, and after the last one comes the first one again:
+#             game.image("walk.png", x, y, columns = 6, part = time() * 10)
+func image(file, x, y, scale = 1.0, turn = 0, flip = false, smooth = true, columns = 1, rows = 1, part = 0)
+    _game_image(file, x, y, scale, turn, flip, smooth, columns, rows, part)
 func image_width(file)
     return _game_image_size(file, true)
 func image_height(file)
@@ -52,33 +70,58 @@ func image_height(file)
 func picture(pixels, width, height)
     _game_pixels(pixels, width, height)
 
-# Is this key down? "a" to "z", "0" to "9", "left" "right" "up" "down" "space" "enter"
-# "escape" "tab" "backspace" "shift" "ctrl"
+# Is this key down? "a" to "z", "0" to "9", "left" "right" "up" "down" "space" "enter" "escape"
+# "tab" "backspace" "delete" "home" "end" "pageup" "pagedown" "shift" "ctrl"
 func key(name)
-    return _game_key(name, false)
-# Did it go down just now?
-func pressed(name)
-    return _game_key(name, true)
+    return _game_key(name, 0)
+# Did it go down just now? With `repeats`, also again and again while it stays down.
+func pressed(name, repeats = false)
+    return _game_key(name, 2 if repeats else 1)
+# The letters typed since the last image, with any keyboard: name += game.typed()
+func typed()
+    return _game_typed()
 
 func mouse_x()
-    return _game_mouse(0)
+    return _game_mouse(true)
 func mouse_y()
-    return _game_mouse(1)
-func mouse_down()
-    return _game_mouse(2) == 1
-func clicked()
-    return _game_mouse(3) == 1
+    return _game_mouse(false)
+# The buttons are "left", "right" and "middle".
+func mouse_down(button = "left")
+    return _game_button(button, false)
+func clicked(button = "left")
+    return _game_button(button, true)
+# How much the wheel turned since the last image: 1 is one notch down, -1 one notch up.
+func wheel()
+    return _game_wheel()
+
+# Gamepads. Buttons: "a" "b" "x" "y" "l" "r" "l2" "r2" "l3" "r3" "select" "start", and
+# "left" "right" "up" "down" (the cross, or the left stick). Players: 1 to 4.
+func pad(button, player = 1)
+    return _game_pad(button, player, false)
+func pad_pressed(button, player = 1)
+    return _game_pad(button, player, true)
+# From -1 to 1: "x" and "y" for the left stick, "x2" and "y2" for the right one. Down is 1.
+func stick(name, player = 1)
+    return _game_stick(name, player)
+func has_pad(player = 1)
+    return _game_has_pad(player)
 
 # The color of a point, like "#ff0000".
 func pixel(x, y)
     return _game_pixel(x, y)
 
-# A file (.wav), played while the game goes on.
-func sound(file)
-    _game_sound(file)
+# A file (.wav), played while the game goes on. Volume: 0.5 is half as loud.
+func sound(file, volume = 1)
+    _game_sound(file, volume)
+# The same, but it starts again at the end. One music at a time; asking again for the one that
+# already plays only changes its volume.
+func music(file, volume = 1)
+    _game_music(file, volume)
+func stop_music()
+    _game_stop_music()
 # A note: 440 is an A.
-func beep(note = 440, seconds = 0.1)
-    _game_beep(note, seconds)
+func beep(note = 440, seconds = 0.1, volume = 1)
+    _game_beep(note, seconds, volume)
 
 # Do two rectangles touch?
 func touch(x1, y1, width1, height1, x2, y2, width2, height2)

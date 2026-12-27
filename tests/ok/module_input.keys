@@ -1,0 +1,15 @@
+40
+2 type Né
+3 key left
+4 type "ß"
+5 key shift a
+6 click 50 40
+8 right 10 10
+10 wheel -2.5
+12 pad 2 a 1
+13 pad 2 a 0
+14 pad 1 stick -1
+15 pad 1 stick 0.1
+16 key ctrl c
+18 drag 5 5 60 50
+22 size 300 200

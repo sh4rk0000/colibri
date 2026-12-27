@@ -632,7 +632,7 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
                     let name = if taken == 0 { short } else { format!("{short}~{}", taken + 1) };
                     let ready = crate::included::find(&other).is_some();
                     let mine = path.parent().unwrap_or(Path::new("")).join(format!("{name}.coli"));
-                    files.modules.push(Module { name, hides: ready && mine.is_file(), ..Default::default() });
+                    files.modules.push(Module { name, included: ready, hides: ready && mine.is_file(), ..Default::default() });
                     let to = files.modules.len() - 1;
                     *ids = p.ids;
                     parse_file(files, &other, prog, ids, at, to)?;
@@ -1112,15 +1112,27 @@ impl Parser {
             if !again {
                 break;
             }
-            if !matches!(right.kind, Kind::Name(_) | Kind::Int(_) | Kind::Dec(_)) {
-                return err_hint(at, "too many comparisons in a row", "join them with `and`");
-            }
-            let id_copy = self.mk(right.at, right.kind.clone());
-            let Some((next, l2)) = self.compare_one(id_copy)? else { unreachable!() };
+            let Some(again) = self.twice(&right) else {
+                return err_hint(at, "too many comparisons in a row", "put the value in the middle in a variable first");
+            };
+            let Some((next, l2)) = self.compare_one(again)? else { unreachable!() };
             last = l2;
             e = self.mk(at, Kind::And(Box::new(e), Box::new(next)));
         }
         Ok(e)
+    }
+    /// A copy of something that can be worked out twice: it changes nothing, and gives the same result.
+    fn twice(&mut self, e: &Expr) -> Option<Expr> {
+        let mut copy = |e: &Expr| self.twice(e).map(Box::new);
+        let kind = match &e.kind {
+            k @ (Kind::Name(_) | Kind::SelfRef | Kind::Int(_) | Kind::Dec(_) | Kind::Text(_) | Kind::Bool(_)) => k.clone(),
+            Kind::Field(o, n) => Kind::Field(copy(o)?, n.clone()),
+            Kind::Index(o, i) => Kind::Index(copy(o)?, copy(i)?),
+            Kind::Neg(a) => Kind::Neg(copy(a)?),
+            Kind::Bin(op, a, b) => Kind::Bin(*op, copy(a)?, copy(b)?),
+            _ => return None,
+        };
+        Some(self.mk(e.at, kind))
     }
     #[allow(clippy::type_complexity)]
     fn compare_one(&mut self, l: Expr) -> Res<Option<(Expr, Option<Expr>)>> {

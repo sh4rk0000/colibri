@@ -419,3 +419,33 @@ game.open("a", 4, 4)
 game.picture([0.5, 2.5], 2, 1)
 ---
 line 3: `game.picture` can't work with this: this must be a list of whole numbers
+===
+func one()
+    return 1
+print(0 < one() < 2)
+---
+line 3: too many comparisons in a row
+Hint: put the value in the middle in a variable first
+===
+import ui
+ui.zzz()
+---
+line 2: `ui` has no `zzz`
+Hint: it has: button, check, close, columns, field, image, label, line, list, look, menu, next_side, open, running, sides, slider, space, title
+===
+import ui
+ui.menu_draw()
+---
+line 2: `ui` has no `menu_draw`*
+===
+import store
+s = store.Store()
+print(s.values2, s.qqqq)
+---
+line 3: a store.Store has no `values2`*
+===
+import net
+print(net.Client().zzz)
+---
+line 2: a net.Client has no `zzz`
+Hint: it has: open, news, text, name, host

@@ -1,0 +1,44 @@
+90
+2 type Zoé
+3 key shift left
+4 type e
+5 key ctrl a
+6 key ctrl c
+7 key right
+8 key ctrl v
+9 key enter
+11 key tab
+12 key end
+13 key backspace
+14 key home
+15 key delete
+17 key tab
+18 type  
+20 key tab
+21 type  
+22 key tab
+23 key right
+24 key right
+25 key end
+26 key left
+28 key tab
+29 key down
+30 key down
+32 key tab
+33 key enter
+34 key down
+35 key enter
+37 key tab
+38 key enter
+39 wheel -100
+40 click 100 40
+41 key ctrl a
+42 type x
+45 click 30 130
+50 drag 30 167 5000 167
+53 click 100 205
+54 wheel 1
+55 wheel 100
+60 wheel -100
+65 size 150 100
+70 click 300 300

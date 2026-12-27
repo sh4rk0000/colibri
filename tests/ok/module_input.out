@@ -1,0 +1,30 @@
+3 key left true true
+5 key shift true true
+5 key a true true
+6 click left 50 40 true
+8 click right 10 10 true
+10 wheel -2.5
+12 pad 2 a true
+14 pad 1 left true
+14 stick 1 -1
+16 key ctrl true true
+16 key c true true
+18 click left 5 5 true
+60 50 false true false
+Né"ß"
+200 150 #3b82f6 #000000
+#ffffff #000000 #000000 #ffffff
+60 45 #51660b #608825 #858410
+45 60 #846539 #d27c0b #43865a
+60 45 #5d5d5d #7d7d7d #898989
+#ffffff #ffff00 #ffffff
+#00ff00 #ff0000 #ffffff
+#ff0000 #00ff00 #ffffff
+can't use the sound "tests/ok/parts/photo.png": save it as WAV
+can't use the picture "tests/ok/parts/sound.wav": save it as PNG or JPEG
+this picture can't be cut in 9 columns and 1 rows
+a gamepad has no button "z" (try left, right, up, down, a, b, x, y, l, r, start)
+the players of the gamepads are 1 to 4
+a stick has no "z" (there are x and y, and x2 and y2 for the right stick)
+the mouse has no button "top" (there are left, right and middle)
+the sound "nothing.wav" doesn't exist

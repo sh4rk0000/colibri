@@ -1,0 +1,772 @@
+# Windows with buttons and fields, for programs that are not games.
+#
+#   import ui
+#   ui.open("Hello", 320, 220)
+#   name = ""
+#   while ui.running()                  draws the window again each time that something happens
+#       ui.label("Your name")
+#       name = ui.field(name)
+#       if ui.button("Say hello")
+#           print("Hello {name}")
+#
+# Each call draws one thing under the one before. Tab, Enter, Space and the arrows work everywhere.
+
+import game
+
+thing Look
+    back = "#f4f5f7"
+    paper = "#ffffff"        # inside the buttons and the fields
+    over = "#f0f3f8"         # with the mouse on it
+    held = "#e2e8f1"
+    ink = "#1b2330"
+    soft = "#667085"
+    edge = "#cfd5de"
+    main = "#2b67e8"
+    main_over = "#1f58d2"
+    main_held = "#184ab5"
+    main_ink = "#ffffff"
+    chosen = "#dfe9fe"
+    ring = "#2b67e855"
+    bar = "#1b233040"
+
+thing State
+    look = Look()
+    # the place of the next thing
+    left = 0.0
+    wide = 0.0
+    y = 0.0
+    x = 0.0                  # the place just given by `place`
+    top = 0.0
+    width = 0.0
+    parts = [1.0]            # the columns
+    part = 0
+    row_top = 0.0
+    row_end = 0.0
+    sides = [1.0]
+    side = 0
+    side_top = 0.0
+    side_end = 0.0
+    # who is who: the line of the program, and how many times it was there in this image
+    seen = {0: 0}
+    order = [0]
+    ready = false
+    focus = 0                # gets the keys
+    last = 0                 # the last one that was used: Tab goes on from there
+    active = 0               # the mouse went down on it
+    keyboard = false         # the focus moved with the keyboard: show it
+    reveal = false           # the page must move to show it
+    events = [""]
+    mouse_x = 0
+    mouse_y = 0
+    clicked = false
+    down = false
+    wheel = 0.0
+    page = 0.0               # how much of the page is hidden above
+    page_size = 0.0
+    page_grip = 0.0
+    lists = {0: 0.0}         # the same for each list
+    # the field that has the focus
+    caret = 0
+    anchor = 0               # the other end of what is selected
+    slide = 0.0
+    moved = 0.0              # when the caret moved
+    typing = 0               # the field that the caret belongs to
+    submit = false           # Enter in a field: for the main button
+    first = 0                # the first field of the first image gets the focus
+    # the open menu
+    menu = 0
+    menu_items = [""]
+    menu_at = 0
+    menu_from = 0            # the first line that is seen
+    menu_lines = 0
+    menu_pick = -1
+    menu_x = 0.0
+    menu_y = 0.0
+    menu_width = 0.0
+    menu_mouse_x = 0
+    menu_mouse_y = 0
+
+s = State()
+margin = 20
+gap = 10
+tall = 38                    # a button, a field
+small = 32                   # a line of a list
+letters = 16
+
+# ---- the window
+
+func open(title = "Colibri", width = 400, height = 480)
+    game.open(title, width, height, resize = true)
+    s.ready = true
+    start()
+
+func close()
+    game.close()
+
+# "light" or "dark"
+func look(name)
+    if name == "dark"
+        s.look = Look("#15181e", "#23272f", "#2b303a", "#353b47", "#edf0f5", "#98a2b3", "#3b424f", "#3f7cf6", "#5189f8", "#2f69df", "#ffffff", "#2a3f6b", "#5f94ff80", "#edf0f540")
+    else if name == "light"
+        s.look = Look()
+    else
+        fail("the look \"{name}\" doesn't exist (there are light and dark)")
+
+# Shows the window, then waits until something happens. False when it was closed.
+# `every`: also comes back after this time, in seconds: 0.02 for something that moves.
+func running(every = 0.5)
+    finish()
+    alive = _game_running(every)
+    start()
+    return alive
+
+func need_window()
+    if not s.ready
+        fail("open the window first: ui.open(\"My program\")")
+
+func start()
+    game.clear(s.look.back)
+    s.events = _game_edits()
+    s.mouse_x = game.mouse_x()
+    s.mouse_y = game.mouse_y()
+    s.clicked = game.clicked()
+    s.down = game.mouse_down()
+    s.wheel = game.wheel()
+    s.submit = false
+    s.seen.clear()
+    s.order = []
+    s.parts = [1.0]
+    s.part = 0
+    s.sides = [1.0]
+    s.side = 0
+    s.left = margin
+    s.wide = max(game.width() - margin * 2, 40)
+    s.y = margin - s.page
+    menu_mouse()
+
+func finish()
+    need_window()
+    end_row()
+    if len(s.sides) > 1
+        s.y = max(s.side_end, s.y)
+    s.page_size = s.y + s.page - gap + margin
+    if s.clicked and s.active == 0           # on nothing
+        s.focus = 0
+    if s.first > 0
+        s.focus = s.first
+    if len(s.order) > 0
+        s.first = -1
+    if not s.down
+        s.active = 0
+    for e in s.events
+        if e == "tab" or e == "shift tab"
+            n = len(s.order)
+            if n > 0
+                at = s.order.find(s.focus if s.focus != 0 else s.last)
+                if e == "tab"
+                    at = (at + 1) % n
+                else
+                    at = (max(at, 0) - 1) % n
+                s.focus = s.order[at]
+                s.last = s.focus
+                s.keyboard = true
+                s.reveal = true
+                s.menu = 0
+        else if e == "pageup" or e == "pagedown"
+            s.page += (game.height() - 60) * (1 if e == "pagedown" else -1)
+    page_bar()
+    menu_draw()
+
+func page_bar()
+    high = game.height()
+    most = max(s.page_size - high, 0)
+    s.page += s.wheel * 40
+    if most > 0
+        size = max(high * high / s.page_size, 30)
+        x = game.width() - 10
+        if s.clicked and s.mouse_x >= x - 4 and s.active == 0
+            s.active = -1
+            s.page_grip = s.mouse_y - s.page * (high - size) / most
+        if s.active == -1
+            s.page = (s.mouse_y - s.page_grip) * most / max(high - size, 1)
+        s.page = min(max(s.page, 0), most)
+        game.rect(x, s.page * (high - size) / most + 3, 6, size - 6, s.look.bar, 3)
+    s.page = min(max(s.page, 0), most)
+
+# ---- places
+
+func numbers(widths)
+    l = [number(w) for w in "{widths}".split()]
+    if len(l) == 1 and l[0] >= 1
+        return [1.0] * round(l[0])
+    if len(l) == 0 or min(l) <= 0
+        fail("columns are a number, like 3, or the width of each one, like \"2 1 1\"")
+    return [x * 1.0 for x in l]
+
+# What comes next goes side by side: columns(3), or columns("2 1 1") when the first is twice as wide.
+# columns(1) goes back to one under the other.
+func columns(widths = 1)
+    end_row()
+    s.parts = numbers(widths)
+
+# Several stacks side by side: sides("1 2") starts the first one, next_side() goes to the second...
+# After the last one, next_side() goes back under them.
+func sides(widths = 2)
+    end_row()
+    s.sides = numbers(widths)
+    s.side = 0
+    s.side_top = s.y
+    s.side_end = s.y
+    s.parts = [1.0]
+    side_place()
+
+func next_side()
+    end_row()
+    s.parts = [1.0]
+    s.side_end = max(s.side_end, s.y)
+    s.side += 1
+    if s.side >= len(s.sides)
+        s.sides = [1.0]
+        s.side = 0
+        s.y = s.side_end
+    else
+        s.y = s.side_top
+    side_place()
+
+func side_place()
+    space = gap * 2
+    all = max(game.width() - margin * 2, 40) - space * (len(s.sides) - 1)
+    s.left = margin
+    for i in 0 to s.side - 1
+        s.left += all * s.sides[i] / sum(s.sides) + space
+    s.wide = all * s.sides[s.side] / sum(s.sides)
+
+func end_row()
+    if s.part > 0
+        s.part = 0
+        s.y = s.row_end + gap
+
+# Finds the place of something: s.x, s.top, s.width
+func place(high)
+    need_window()
+    if s.part == 0
+        s.row_top = s.y
+        s.row_end = s.y
+    n = len(s.parts)
+    all = max(s.wide - gap * (n - 1), n)
+    s.x = s.left
+    for i in 0 to s.part - 1
+        s.x += all * s.parts[i] / sum(s.parts) + gap
+    s.width = all * s.parts[s.part] / sum(s.parts)
+    s.top = s.row_top
+    s.row_end = max(s.row_end, s.top + high)
+    s.part += 1
+    if s.part == n
+        end_row()
+
+func width_left()
+    n = len(s.parts)
+    return max(s.wide - gap * (n - 1), n) * s.parts[s.part] / sum(s.parts)
+
+# ---- the focus, the mouse, the keys
+
+func me()
+    line = _game_caller()
+    n = s.seen.get(line, 0)
+    s.seen[line] = n + 1
+    return line * 10000 + n
+
+func inside(x, y, width, height)
+    mx = s.mouse_x
+    my = s.mouse_y
+    return x <= mx < x + width and y <= my < y + height
+
+# Something that can have the focus. True when the mouse goes down on it. `keys`: false when a click
+# is enough, and the keys go elsewhere.
+func touch(id, high, keys = true)
+    s.order.add(id)
+    if s.focus == id and s.reveal
+        s.reveal = false
+        if s.top < margin
+            s.page += s.top - margin
+        else if s.top + high > game.height() - margin
+            s.page += min(s.top + high - game.height() + margin, s.top - margin)
+    if s.clicked and s.active == 0 and inside(s.x, s.top, s.width, high)
+        s.active = id
+        s.focus = id if keys else 0
+        s.last = id
+        s.keyboard = false
+        return true
+    return false
+
+# The same for what works with a click, Enter or Space.
+func used(id, high)
+    touch(id, high, false)
+    if s.focus == id
+        for e in s.events
+            if e == "enter" or e == " "
+                s.keyboard = true
+                return true
+    return s.active == id and not s.down and inside(s.x, s.top, s.width, high)
+
+func box(id, high, paint, edge)
+    if s.focus == id and s.keyboard
+        ring(s.x, s.top, s.width, high)
+    game.rect(s.x, s.top, s.width, high, edge, 8)
+    game.rect(s.x + 1, s.top + 1, s.width - 2, high - 2, paint, 7)
+
+func ring(x, y, width, high)
+    game.rect(x - 3, y - 3, width + 6, high + 6, s.look.ring, 11)
+
+# ---- letters
+
+# Where to draw a text so that its capitals are in the middle of a box.
+func middle(top, high, size)
+    return top + high / 2 - size * 8 / 17
+
+# How many letters of a text fit in this width.
+func fitting(t, width, size)
+    low = 0
+    high = len(t)
+    while low < high
+        half = (low + high + 1) // 2
+        if game.text_width(first(t, half), size) <= width
+            low = half
+        else
+            high = half - 1
+    return low
+
+# Cuts what is too long for a place.
+func cut(t, width, size)
+    if game.text_width(t, size) <= width
+        return t
+    return first(t, fitting(t, width - game.text_width(" …", size), size)) + "…"
+
+func first(t, n)
+    return t[0 to n - 1] if n > 0 else ""
+
+func after(t, n)
+    return t[n to -1] if n < len(t) else ""
+
+# Cuts a text in lines of this width at most.
+func wrap(t, width, size)
+    lines = []
+    for part in t.split("\n")
+        if game.text_width(part, size) <= width
+            lines.add(part)
+            continue
+        now = ""
+        for word in part.split(" ")
+            more = word if now == "" else now + " " + word
+            if now != "" and game.text_width(more, size) > width
+                lines.add(now)
+                more = word
+            while game.text_width(more, size) > width    # a word longer than the line
+                n = max(fitting(more, width, size), 1)
+                lines.add(first(more, n))
+                more = after(more, n)
+            now = more
+        lines.add(now)
+    return lines
+
+# ---- what a program can show
+
+func title(t)
+    label(t, size = 26)
+
+# A text, on several lines when it is long. `align`: left, center or right.
+func label(t, size = 16, paint = "", align = "left")
+    width = width_left()
+    lines = wrap("{t}", width, size)
+    line = floor(size * 1.4)
+    high = len(lines) * line
+    if len(s.parts) > 1 and high < tall      # at the same height as the button or the field next to it
+        high = tall
+    place(high)
+    y = s.top + (high - len(lines) * line) / 2
+    for l in lines
+        x = s.x
+        if align != "left"
+            x += (s.width - game.text_width(l, size)) / (2 if align == "center" else 1) - size / 17
+        game.text(l, x, middle(y, line, size), paint if paint != "" else s.look.ink, size)
+        y += line
+
+# True when it was clicked. `main`: the most important button of the window, in color. Enter in a
+# field is like a click on it.
+func button(t, main = false)
+    id = me()
+    place(tall)
+    done = used(id, tall)
+    if main and (s.submit or s.focus == 0 and "enter" in s.events)
+        s.submit = false
+        done = true
+    over = inside(s.x, s.top, s.width, tall) and (s.active == 0 or s.active == id)
+    pressed = over and s.active == id and s.down
+    l = s.look
+    if main
+        paint = l.main_held if pressed else l.main_over if over else l.main
+        box(id, tall, paint, paint)
+    else
+        box(id, tall, l.held if pressed else l.over if over else l.paper, l.edge)
+    word = cut("{t}", s.width - 12, letters)
+    x = s.x + (s.width - game.text_width(word, letters)) / 2 - letters / 17
+    game.text(word, x, middle(s.top, tall, letters), l.main_ink if main else l.ink, letters)
+    return done
+
+# A box to check. Gives back true or false.
+func check(t, on)
+    id = me()
+    place(26)
+    if used(id, 26)
+        on = not on
+    l = s.look
+    if s.focus == id and s.keyboard
+        ring(s.x, s.top + 2, 22, 22)
+    if on
+        game.rect(s.x, s.top + 2, 22, 22, l.main, 6)
+        game.line(s.x + 6, s.top + 13.5, s.x + 9.5, s.top + 17, l.main_ink, 2.2)
+        game.line(s.x + 9.5, s.top + 17, s.x + 16, s.top + 9.5, l.main_ink, 2.2)
+    else
+        over = inside(s.x, s.top, s.width, 26)
+        game.rect(s.x, s.top + 2, 22, 22, l.soft if over else l.edge, 6)
+        game.rect(s.x + 1, s.top + 3, 20, 20, l.paper, 5)
+    game.text(cut("{t}", s.width - 34, letters), s.x + 31, middle(s.top, 26, letters), l.ink, letters)
+    return on
+
+# Moves a number between two others. Gives back the new number.
+func slider(value, low = 0, high = 100, step = 1)
+    if high <= low or step <= 0
+        fail("a slider goes from a small number to a bigger one, with a step above 0")
+    id = me()
+    place(30)
+    touch(id, 30)
+    room = max(game.text_width("{low}", 14), game.text_width("{high}", 14), game.text_width("{high - step}", 14), 26) + 14
+    from = s.x + 10
+    long = max(s.width - 20 - room, 10)
+    if s.active == id
+        value = near((s.mouse_x - from) / long * (high - low) + low, low, high, step)
+    if s.focus == id
+        for e in s.events
+            if e == "left" or e == "down"
+                value = max(value - step, low)
+            else if e == "right" or e == "up"
+                value = min(value + step, high)
+            else if e == "home"
+                value = low
+            else if e == "end"
+                value = high
+            else
+                continue
+            s.keyboard = true
+    value = min(max(value, low), high)
+    l = s.look
+    x = from + long * (value - low) / (high - low)
+    y = s.top + 15
+    game.rect(from - 3, y - 3, long + 6, 6, l.edge, 3)
+    game.rect(from - 3, y - 3, x - from + 3, 6, l.main, 3)
+    if s.focus == id and s.keyboard
+        game.circle(x, y, 14, l.ring)
+    game.circle(x, y, 10, l.main)
+    game.circle(x, y, 8 if s.active == id else 7, l.paper if l.paper == "#ffffff" else l.ink)
+    word = "{value}"
+    game.text(word, s.x + s.width - game.text_width(word, 14) - 1, middle(s.top, 30, 14), l.soft, 14)
+    return value
+
+func near(x, low, high, step)
+    return min(max(low + step * round((x - low) / step), low), high)
+
+func space(height = 10)
+    end_row()
+    s.y += height
+
+func line()
+    end_row()
+    place(1)
+    game.rect(s.x, s.top, s.width, 1, s.look.edge)
+
+# A picture (.png or .jpg), made smaller when it is too wide, or higher than `height`.
+func image(file, height = 0)
+    width = game.image_width(file)
+    size = min(width_left() / width, 1.0)
+    if height > 0
+        size = min(size, height / game.image_height(file))
+    place(game.image_height(file) * size)
+    game.image(file, s.x + (s.width - width * size) / 2, s.top, size)
+
+# ---- the text field
+
+# One line of text that the user can change. Gives back the new text.
+# `hint` is shown while it is empty. `secret` hides the letters.
+func field(value, hint = "", secret = false)
+    id = me()
+    place(tall)
+    from = s.x + 11
+    width = s.width - 22
+    pressed = touch(id, tall)
+    if s.first == 0
+        s.first = id
+    shown = "•" * len(value) if secret else value
+    if s.focus == id
+        if s.typing != id                    # it just got the focus
+            s.typing = id
+            s.slide = 0.0
+            s.moved = time()
+            s.anchor = 0
+            s.caret = len(value)
+        s.caret = min(s.caret, len(value))
+        s.anchor = min(s.anchor, len(value))
+        if s.active == id and (pressed or s.down)
+            at = letter_at(shown, s.mouse_x - from + s.slide)
+            if at != s.caret or pressed
+                s.moved = time()
+            s.caret = at
+            if pressed and not game.key("shift")
+                s.anchor = at
+        for e in s.events
+            value = edit(value, e, secret)
+        shown = "•" * len(value) if secret else value
+        x = letter_x(shown, s.caret)
+        s.slide = max(min(s.slide, x, letter_x(shown, len(value)) + 2 - width), x + 2 - width, 0)
+    else if s.typing == id
+        s.typing = 0
+    l = s.look
+    if s.focus == id
+        ring(s.x, s.top, s.width, tall)
+    over = inside(s.x, s.top, s.width, tall)
+    game.rect(s.x, s.top, s.width, tall, l.main if s.focus == id else l.soft if over else l.edge, 8)
+    game.rect(s.x + 1, s.top + 1, s.width - 2, tall - 2, l.paper, 7)
+    _game_clip(s.x + 6, s.top, s.width - 12, tall)
+    y = middle(s.top, tall, letters)
+    if value == ""
+        game.text(hint, from, y, l.soft, letters)
+    if s.focus == id
+        a = letter_x(shown, min(s.caret, s.anchor))
+        b = letter_x(shown, max(s.caret, s.anchor))
+        if b > a
+            game.rect(from + a - s.slide, s.top + 8, b - a, tall - 16, l.chosen, 3)
+        game.text(shown, from - s.slide, y, l.ink, letters)
+        if (time() - s.moved) % 1.0 < 0.55
+            game.rect(from - 1 + letter_x(shown, s.caret) - s.slide, s.top + 9, 1.5, tall - 18, l.main)
+    else
+        game.text(shown, from, y, l.ink, letters)
+    _game_clip(0, 0, game.width(), game.height())
+    return value
+
+# The place before a letter, from the start of the text.
+func letter_x(t, n)
+    return game.text_width(first(t, n), letters) + letters / 17 * 0.5 if n > 0 else 0.0
+
+func letter_at(t, x)
+    low = 0
+    high = len(t)
+    while low < high
+        half = (low + high) // 2
+        if (letter_x(t, half) + letter_x(t, half + 1)) / 2 < x
+            low = half + 1
+        else
+            high = half
+    return low
+
+func edit(value, e, secret)
+    s.moved = time()
+    a = min(s.caret, s.anchor)
+    b = max(s.caret, s.anchor)
+    new = ""
+    keep = e.starts_with("shift ") or e.starts_with("ctrl shift ")
+    key = e.replace("shift ", "") if len(e) > 1 else e
+    if len(e) == 1
+        new = e
+    else if key == "ctrl v"
+        new = _game_paste().replace("\r", "").replace("\n", " ").replace("\t", " ")
+        if new == ""
+            return value
+    else if key == "ctrl c" or key == "ctrl x"
+        if a == b or secret
+            return value
+        _game_copy(value[a to b - 1])
+        if key == "ctrl c"
+            return value
+    else if key == "backspace" or key == "ctrl backspace"
+        if a == b
+            a = max(a - 1, 0) if key == "backspace" else word_start(value, a)
+    else if key == "delete" or key == "ctrl delete"
+        if a == b
+            b = min(b + 1, len(value)) if key == "delete" else word_end(value, b)
+    else
+        at = s.caret
+        if key == "ctrl a"
+            s.anchor = 0
+            s.caret = len(value)
+            return value
+        else if key == "left"
+            at = a if a < b and not keep else max(at - 1, 0)
+        else if key == "right"
+            at = b if a < b and not keep else min(at + 1, len(value))
+        else if key == "ctrl left"
+            at = word_start(value, at)
+        else if key == "ctrl right"
+            at = word_end(value, at)
+        else if key == "home" or key == "up"
+            at = 0
+        else if key == "end" or key == "down"
+            at = len(value)
+        else if key == "enter"
+            s.submit = true
+            return value
+        else
+            return value
+        s.caret = at
+        if not keep
+            s.anchor = at
+        return value
+    s.caret = a + len(new)
+    s.anchor = s.caret
+    return first(value, a) + new + after(value, b)
+
+func word_start(t, at)
+    while at > 0 and t[at - 1] == " "
+        at -= 1
+    while at > 0 and t[at - 1] != " "
+        at -= 1
+    return at
+
+func word_end(t, at)
+    while at < len(t) and t[at] == " "
+        at += 1
+    while at < len(t) and t[at] != " "
+        at += 1
+    return at
+
+# ---- choices
+
+# A list where one line is chosen. Gives back the chosen item. `lines`: its height.
+func list(items, chosen, lines = 5)
+    id = me()
+    high = small * lines + 8
+    place(high)
+    pressed = touch(id, high)
+    at = items.find(chosen)
+    was = at
+    from = s.lists.get(id, 0.0)
+    if s.focus == id and len(items) > 0
+        for e in s.events
+            if e == "up"
+                at = max(at - 1, 0)
+            else if e == "down"
+                at = min(at + 1, len(items) - 1)
+            else if e == "home"
+                at = 0
+            else if e == "end"
+                at = len(items) - 1
+            else
+                continue
+            s.keyboard = true
+        if at != was
+            from = min(max(from, (at + 1 - lines) * small * 1.0), at * small * 1.0)
+    most = max((len(items) - lines) * small * 1.0, 0.0)
+    if inside(s.x, s.top, s.width, high) and (s.wheel > 0 and from < most or s.wheel < 0 and from > 0)
+        from += s.wheel * 40
+        s.wheel = 0.0
+    from = min(max(from, 0.0), most)
+    s.lists[id] = from
+    l = s.look
+    box(id, high, l.paper, l.edge)
+    _game_clip(s.x + 1, s.top + 4, s.width - 2, high - 8)
+    room = s.width - (20 if most > 0 else 10)
+    for i in floor(from / small) to min(floor(from / small) + lines, len(items) - 1)
+        y = s.top + 4 + i * small - from
+        over = inside(s.x, max(y, s.top + 4), s.width, small) and s.mouse_y < s.top + high - 4
+        if over and pressed
+            at = i
+        if i == at
+            game.rect(s.x + 5, y + 1, room, small - 2, l.chosen, 6)
+        else if over
+            game.rect(s.x + 5, y + 1, room, small - 2, l.over, 6)
+        game.text(cut("{items[i]}", s.width - 36, letters), s.x + 14, middle(y, small, letters), l.ink, letters)
+    _game_clip(0, 0, game.width(), game.height())
+    if most > 0
+        long = high - 12
+        size = max(long * lines / len(items), 24)
+        game.rect(s.x + s.width - 10, s.top + 6 + (long - size) * from / most, 5, size, l.bar, 2.5)
+    return items[at] if at >= 0 else chosen
+
+# The same in the place of a button: the list opens when it is used.
+func menu(items, chosen)
+    id = me()
+    place(tall)
+    at = items.find(chosen)
+    if s.menu == id and s.menu_pick >= 0
+        at = min(s.menu_pick, len(items) - 1)
+        s.menu = 0
+    else if s.menu == id and used(id, tall)
+        s.menu = 0
+    else if s.menu != id and used(id, tall) and len(items) > 0
+        s.menu = id
+        s.menu_at = max(at, 0)
+        s.menu_from = 0
+    if s.menu == id
+        s.menu_items = [cut("{x}", s.width - 24, letters) for x in items]
+        s.menu_x = s.x
+        s.menu_width = s.width
+        s.menu_lines = min(len(items), max((game.height() - 16) // small, 1))
+        high = s.menu_lines * small + 8
+        s.menu_y = s.top + tall + 4
+        if s.menu_y + high > game.height() - 4
+            s.menu_y = max(s.top - high - 4, 4) if s.top - high > 8 else max(game.height() - high - 4, 4)
+    l = s.look
+    over = inside(s.x, s.top, s.width, tall)
+    box(id, tall, l.over if over else l.paper, l.edge)
+    game.text(cut("{chosen}" if at < 0 else "{items[at]}", s.width - 44, letters), s.x + 11, middle(s.top, tall, letters), l.ink, letters)
+    x = s.x + s.width - 20
+    y = s.top + tall / 2
+    game.line(x - 4.5, y - 2, x, y + 2.5, l.soft, 1.8)
+    game.line(x, y + 2.5, x + 4.5, y - 2, l.soft, 1.8)
+    return items[at] if at >= 0 else chosen
+
+# The open menu is above everything, so it takes the mouse and the keys before the others.
+func menu_mouse()
+    s.menu_pick = -1
+    if s.menu == 0
+        return
+    if inside(s.menu_x, s.menu_y, s.menu_width, s.menu_lines * small + 8)
+        line = min(max(floor((s.mouse_y - s.menu_y - 4) / small), 0), s.menu_lines - 1) + s.menu_from
+        if s.clicked
+            s.menu_pick = line
+        if s.mouse_x != s.menu_mouse_x or s.mouse_y != s.menu_mouse_y or s.wheel != 0
+            s.menu_at = line
+    else if s.clicked
+        s.menu = 0
+    s.menu_mouse_x = s.mouse_x
+    s.menu_mouse_y = s.mouse_y
+    s.menu_from += round(s.wheel)
+    s.wheel = 0.0
+    s.mouse_x = -1
+    s.clicked = false
+    left = []
+    for e in s.events
+        if e == "up" or e == "down"
+            s.menu_at = min(max(s.menu_at + (1 if e == "down" else -1), 0), len(s.menu_items) - 1)
+            s.menu_from = min(max(s.menu_from, s.menu_at + 1 - s.menu_lines), s.menu_at)
+        else if e == "enter" or e == " "
+            s.menu_pick = s.menu_at
+        else if e == "escape"
+            s.menu = 0
+        else
+            left.add(e)
+    s.events = left
+    s.menu_from = min(max(s.menu_from, 0), len(s.menu_items) - s.menu_lines)
+
+func menu_draw()
+    if s.menu == 0
+        return
+    l = s.look
+    high = s.menu_lines * small + 8
+    for i in 1 to 6
+        game.rect(s.menu_x - i, s.menu_y - i + 3, s.menu_width + i * 2, high + i * 2, "#00000008", 8 + i)
+    game.rect(s.menu_x, s.menu_y, s.menu_width, high, l.edge, 8)
+    game.rect(s.menu_x + 1, s.menu_y + 1, s.menu_width - 2, high - 2, l.paper, 7)
+    for i in s.menu_from to s.menu_from + s.menu_lines - 1
+        y = s.menu_y + 4 + (i - s.menu_from) * small
+        if i == s.menu_at
+            game.rect(s.menu_x + 5, y + 1, s.menu_width - 10, small - 2, l.chosen, 6)
+        game.text(s.menu_items[i], s.menu_x + 11, middle(y, small, letters), l.ink, letters)

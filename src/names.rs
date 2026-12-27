@@ -175,16 +175,20 @@ impl Renamer<'_> {
     fn args(&mut self, a: &mut Args) -> Res<()> {
         a.list.iter_mut().chain(a.named.iter_mut().map(|x| &mut x.1)).try_for_each(|e| self.expr(e))
     }
+    /// Something of an included module that a program can't use.
+    fn hidden(&self, m: usize, x: &str) -> bool {
+        self.modules[m].included && crate::included::hidden(&self.long_in(m, x))
+    }
     fn nothing<T>(&self, m: usize, name: &str, x: &str, at: Pos) -> Res<T> {
         let own = &self.own[m];
         if self.modules[m].hides {
             let hint = format!("for your own file {name}.coli, write: import \"./{name}\"");
             return err_hint(at, format!("`{name}` comes with Colibri, and it has no `{x}`"), hint);
         }
-        let hint = match closest(x, own.calls.iter().chain(&own.vars).map(|s| s.as_str())) {
+        let mut all: Vec<&str> = own.calls.iter().chain(&own.vars).map(|s| s.as_str()).filter(|n| !self.hidden(m, n)).collect();
+        let hint = match closest(x, all.iter().copied()) {
             Some(c) => format!("did you mean `{name}.{c}`?"),
             None => {
-                let mut all: Vec<&str> = own.calls.iter().chain(&own.vars).map(|s| s.as_str()).collect();
                 all.sort();
                 if all.is_empty() { "it is empty".to_string() } else { format!("it has: {}", all.join(", ")) }
             }
@@ -238,6 +242,9 @@ impl Renamer<'_> {
             Kind::Method(o, x, a) => {
                 self.args(a)?;
                 let Some((m, name)) = self.module(o) else { return self.expr(o) };
+                if self.hidden(m, x) {
+                    return self.nothing(m, &name, x, at);
+                }
                 if self.own[m].calls.contains(x) {
                     e.kind = Kind::Call(self.long_in(m, x), std::mem::take(a));
                     return Ok(());
@@ -249,6 +256,9 @@ impl Renamer<'_> {
             }
             Kind::Field(o, x) => {
                 let Some((m, name)) = self.module(o) else { return self.expr(o) };
+                if self.hidden(m, x) {
+                    return self.nothing(m, &name, x, at);
+                }
                 if self.own[m].vars.contains(x) {
                     e.kind = Kind::Name(self.long_in(m, x));
                     return Ok(());
@@ -271,6 +281,8 @@ pub type Imports = HashMap<String, (usize, Pos)>;
 pub struct Module {
     pub name: String,
     pub imports: Imports,
+    /// It comes with Colibri.
+    pub included: bool,
     /// It comes with Colibri, and there is a file with the same name next to the program.
     pub hides: bool,
 }

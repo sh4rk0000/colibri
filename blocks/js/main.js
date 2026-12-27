@@ -235,7 +235,7 @@ class App {
     draw.speak(this.words);
     for (const e of document.querySelectorAll("[data-t]")) for (const pair of e.dataset.t.split(" ")) {
       const [what, key] = pair.split(":");
-      what === "text" ? e.textContent = t(key) : e.setAttribute(what, t(key));
+      what === "text" ? e.textContent = t(key) : e.setAttribute(what, keyName(t(key)));
     }
   }
   async changeLanguage(name) {

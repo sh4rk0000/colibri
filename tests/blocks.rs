@@ -303,7 +303,7 @@ fn each_language_has_all_the_words() {
     // what a translation may leave as it is
     let same = [
         "Blockibri", "Colibri", "OK", "Menu", "Pause", "Variables", "Maths", "Quiz", "Ctrl D", "Ctrl C, X, V", "Ctrl Z", "M", "Alt ↑ ↓", "Alt ← →", "tab", // the page, the keys
-        "minus", "orange", "volume", "Internet", "dates", "terminal", // both languages have these words
+        "orange", "volume", "Internet", "code", "port", // both languages have these words
     ];
     for f in files("blocks/words") {
         let mine = whole(&f);

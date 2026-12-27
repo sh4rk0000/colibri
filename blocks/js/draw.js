@@ -133,7 +133,7 @@ function label(n, line = false) {
   go(text);
   if (["call", "method", "invoke"].includes(n.kind)) {
     const more = [...at.values()].sort((a, b) => a - b);
-    out.push(...more.flatMap(i => [word(words.options[n.names?.[i]] ?? (n.names?.[i] || ",")), place(n, i)]));
+    out.push(...more.flatMap(i => [word(n.names?.[i] ? ", " + (words.options[n.names[i]] ?? n.names[i]) : ","), place(n, i)]));
     if (key === "print" || key === "write") out.push(plus(n, "arg"));
   }
   return out;

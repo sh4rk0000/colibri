@@ -93,7 +93,7 @@ coli new hello
 | `coli add table` | gets a [package](#packages) |
 | `coli update` | gets the newest Colibri |
 
-The very first `coli build` takes about half a minute, the next ones a few seconds.
+The first `coli run` or `coli build` takes a few seconds, the next ones less than one.
 
 **VS Code:** the extension in [`editors/vscode`](editors/vscode) adds a Run button (F5), underlines mistakes while you type, and suggests functions with examples. Download [colibri-vscode.vsix](../../releases/latest/download/colibri-vscode.vsix), then choose **Install from VSIX** in the `…` menu of the extensions.
 
@@ -173,6 +173,8 @@ pages = parallel [web.get(a) for a in addresses]            # on every core of t
 - **`game`** has pictures, animations, music, gamepads and full screen. Play [Nectar](examples/nectar/nectar.coli), the 3D one, or [a smaller game](examples/flappy.coli) to learn from.
 - **`ui`** makes windows with buttons, fields, lists and sliders in a few lines, like [the calculator](examples/calculator.coli).
 - **`web.serve`** makes a web site in five lines, and **`store`** keeps scores, texts or whole things between two runs: nothing to install, no database. Together they make [a guest book](examples/site.coli).
+
+Use every core with one word: `parallel`. Starting it costs a few millionths of a second, so even a game can do it in every picture.
 
 [A chat](examples/chat.coli), [the weather](examples/weather.coli) and more are in the [examples](examples). Each one becomes a small program for Windows, Linux and Mac.
 

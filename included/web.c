@@ -1,7 +1,9 @@
 
 // ---------------------------------------------------------------- web (comes after net.c)
 // The program `curl` does the work: Windows and Mac have it, and it knows how to stay safe.
-#ifndef _WIN32
+#ifdef _WIN32
+#include <sys/stat.h>
+#else
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
@@ -379,23 +381,317 @@ static Text *web_place(Text *address, int line) { // for a redirection
     return t;
 }
 
+// ---------------------------------------------------------------- what comes in pieces
+// A form with files, or a request that doesn't say its size, is understood while it arrives: the
+// texts stay in the memory, the files go to one temporary file. So a big file never fills the memory.
+#define BODY_MAX ((size_t)10 << 20)  // of texts
+#define HELD_MAX ((size_t)200 << 20) // what all the visitors together have sent
+#define PARTS_MAX 1000
+typedef struct {
+    int64_t id, from, size; // where it is in the temporary file
+    char *words;            // three texts: the name in the form, its own name, its type
+} Upload;
+enum { FORM_START, FORM_BORDER, FORM_HEAD, FORM_INSIDE, FORM_END };
+typedef struct {
+    int64_t left, got, max; // left: in this piece. got: everything until now
+    double begun;
+    uint8_t chunked, line, form, step, in_file, done; // line: 0 the size of a piece, 1 its end, 2 the last lines
+    char border[76];
+    size_t border_n, heads;
+    int parts, count, file;
+    int64_t file_size;
+    Upload *uploads;
+    Show text, rest; // text: the body, or the fields written like in an address. rest: a start of something
+} Body;
+static size_t held;
+static int64_t on_disk;
+
+static void body_free(Body *b) {
+    if (!b) return;
+    if (b->file >= 0) close(b->file);
+    on_disk -= b->file_size;
+    held -= b->text.cap + b->rest.cap;
+    for (int i = 0; i < b->count; i++) free(b->uploads[i].words);
+    free(b->uploads);
+    free(b->text.p);
+    free(b->rest.p);
+    free(b);
+}
+static Body *body_new(int64_t size, int chunked, int64_t max, Piece border) {
+    Body *b = calloc(1, sizeof *b);
+    if (!b) out_of_memory();
+    *b = (Body){.left = size, .chunked = (uint8_t)chunked, .max = max, .form = border.n > 0, .file = -1, .begun = now_seconds()};
+    if (b->form) {
+        memcpy(b->border, "\r\n--", 4);
+        memcpy(b->border + 4, border.p, border.n);
+        b->border_n = border.n + 4;
+        SH(&b->rest, "\r\n"); // the first border can be at the very start
+        held += b->rest.cap;
+    }
+    return b;
+}
+// These give NULL, or what is wrong, and then *status.
+static const char *body_keep(Show *s, const char *p, size_t n, int *status) {
+    size_t before = s->cap;
+    if (s->len + n > s->cap && held + n > HELD_MAX) {
+        *status = 503;
+        return "This site is busy, please try again later.";
+    }
+    sh(s, p, n);
+    held += s->cap - before;
+    return NULL;
+}
+static int temp_file(void) { // without a name: it goes away with us, even after a crash. -1: no room
+#ifdef _WIN32
+    wchar_t dir[MAX_PATH + 1], name[MAX_PATH + 1];
+    DWORD n = GetTempPathW(MAX_PATH + 1, dir);
+    if (!n || n > MAX_PATH || !GetTempFileNameW(dir, L"col", 0, name)) return -1;
+    HANDLE h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE | DELETE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        DeleteFileW(name);
+        return -1;
+    }
+    int f = _open_osfhandle((intptr_t)h, _O_RDWR | _O_BINARY);
+    if (f < 0) CloseHandle(h);
+    return f;
+#else
+    const char *dirs[] = {getenv("TMPDIR"), "/var/tmp", "/tmp", "."}; // on many Linux, /tmp is in the memory
+    for (int i = 0; i < 4; i++) {
+        char name[1024];
+        if (!dirs[i] || !*dirs[i] || snprintf(name, sizeof name, "%s/colibri-XXXXXX", dirs[i]) >= (int)sizeof name) continue;
+        int f = mkstemp(name);
+        if (f < 0) continue;
+        unlink(name);
+        fcntl(f, F_SETFD, FD_CLOEXEC);
+        return f;
+    }
+    return -1;
+#endif
+}
+static int file_put(int file, const char *p, size_t n) { // 0: the disk is full
+    while (n) {
+        int64_t k = write(file, p, n > 65536 ? 65536 : (unsigned)n);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) return 0;
+        p += k;
+        n -= (size_t)k;
+    }
+    return 1;
+}
+static const char *form_inside(Body *b, const char *p, size_t n, int *status) {
+    if (b->in_file) {
+        int64_t all = b->max * 20 > (int64_t)HELD_MAX ? b->max * 20 : (int64_t)HELD_MAX;
+        if (on_disk + (int64_t)n > all) {
+            *status = 503;
+            return "This site is busy, please try again later.";
+        }
+        if (b->file < 0) b->file = temp_file();
+        if (b->file < 0 || !file_put(b->file, p, n)) {
+            *status = 507;
+            return "This site has no room left for files.";
+        }
+        b->uploads[b->count - 1].size += (int64_t)n;
+        b->file_size += (int64_t)n;
+        on_disk += (int64_t)n;
+        return NULL;
+    }
+    Show s = {0};
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)p[i];
+        char h[4];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) sh(&s, p + i, 1);
+        else sh(&s, h, (size_t)snprintf(h, sizeof h, "%%%02X", c));
+    }
+    const char *why = NULL;
+    if (b->text.len + s.len > BODY_MAX) {
+        *status = 413;
+        why = "The texts of this form are too big for this site.";
+    } else why = body_keep(&b->text, s.p, s.len, status);
+    free(s.p);
+    return why;
+}
+// The next `name="value"` after a ; and 0 at the end. Browsers write " as %22, and curl as \".
+static int form_word(Piece *all, Piece *name, Show *value) {
+    value->len = 0;
+    for (;;) {
+        while (all->n && strchr("; \t", *all->p)) all->p++, all->n--;
+        if (!all->n) return 0;
+        size_t i = 0;
+        while (i < all->n && all->p[i] != '=' && all->p[i] != ';') i++;
+        *name = piece_trim((Piece){all->p, i});
+        int has = i < all->n && all->p[i] == '=';
+        all->p += i + (size_t)has;
+        all->n -= i + (size_t)has;
+        if (!has) continue;
+        if (all->n && *all->p == '"') {
+            const char *p = all->p + 1, *end = all->p + all->n;
+            while (p < end && *p != '"') {
+                if (*p == '\\' && p + 1 < end && p[1] == '"') p++;
+                else if (end - p > 2 && !memcmp(p, "%22", 3)) {
+                    SH(value, "\"");
+                    p += 3;
+                    continue;
+                }
+                sh(value, p++, 1);
+            }
+            if (p < end) p++;
+            all->n = (size_t)(end - p);
+            all->p = p;
+        } else {
+            Piece v = piece_trim(piece_cut(all, ';'));
+            sh(value, v.p, v.n);
+        }
+        return 1;
+    }
+}
+static const char *form_part(Body *b, Piece lines, int *status) { // the start of one part: its name, and is it a file?
+    static int64_t ids;
+    const char *broken = "This form is broken.";
+    if (++b->parts > PARTS_MAX || (b->heads += lines.n) > 256 << 10) {
+        *status = 413;
+        return "This form has too many parts.";
+    }
+    Piece name, value, type = {"text/plain", 10};
+    Show field = {0}, file = {0}, word = {0};
+    int fields = 0, files = 0, r;
+    while ((r = web_line(&lines, &name, &value)) > 0) {
+        if (piece_is(name, "content-type")) type = value;
+        if (!piece_is(name, "content-disposition")) continue;
+        if (!piece_is(piece_trim(piece_cut(&value, ';')), "form-data")) break;
+        while (form_word(&value, &name, &word)) {
+            if (piece_is(name, "name") && !fields++) sh(&field, word.p, word.len);
+            if (piece_is(name, "filename") && !files++) sh(&file, word.p, word.len);
+        }
+    }
+    free(word.p);
+    const char *why = NULL;
+    b->in_file = files > 0;
+    if (r || !fields) why = broken;
+    else if (files) {
+        if (!(b->count & (b->count - 1))) {
+            b->uploads = realloc(b->uploads, (size_t)(b->count ? b->count * 2 : 1) * sizeof *b->uploads);
+            if (!b->uploads) out_of_memory();
+        }
+        sh(&field, "", 1);
+        sh(&field, file.p, file.len);
+        sh(&field, "", 1);
+        sh(&field, type.p, type.n);
+        sh(&field, "", 1);
+        b->uploads[b->count++] = (Upload){++ids, b->file_size, 0, field.p};
+        field.p = NULL;
+    } else {
+        why = body_keep(&b->text, "&", b->text.len > 0, status);
+        if (!why) why = form_inside(b, field.p, field.len, status);
+        if (!why) why = body_keep(&b->text, "=", 1, status);
+    }
+    free(field.p);
+    free(file.p);
+    return why;
+}
+static const char *form_add(Body *b, const char *p, size_t n, int *status) {
+    const char *broken = "This form is broken.", *why = body_keep(&b->rest, p, n, status);
+    size_t at = 0;
+    while (!why) {
+        const char *x = b->rest.p + at, *q;
+        size_t k = b->rest.len - at;
+        if (b->step == FORM_END) at += k; // nothing after the last border counts
+        if (b->step == FORM_END || k < 2) break;
+        if (b->step == FORM_BORDER) {
+            if (!memcmp(x, "--", 2)) b->step = FORM_END;
+            else if (!memcmp(x, "\r\n", 2)) b->step = FORM_HEAD;
+            else why = broken;
+            at += 2;
+        } else if (b->step == FORM_HEAD) {
+            q = mem_find(x, k, "\r\n\r\n", 4);
+            if (k > 8192 && (!q || q - x > 8192)) why = broken;
+            if (!q || why) break;
+            why = form_part(b, (Piece){x, (size_t)(q - x) + 2}, status);
+            b->step = FORM_INSIDE;
+            at += (size_t)(q - x) + 4;
+        } else {
+            q = mem_find(x, k, b->border, b->border_n);
+            size_t take = q ? (size_t)(q - x) : k < b->border_n ? 0 : k - b->border_n + 1; // the end can be the start of a border
+            if (take && b->step == FORM_INSIDE) why = form_inside(b, x, take, status);
+            at += take;
+            if (!q) break;
+            at += b->border_n;
+            b->step = FORM_BORDER;
+        }
+    }
+    if (at) memmove(b->rest.p, b->rest.p + at, b->rest.len -= at);
+    return why;
+}
+// Takes the *n bytes that arrived. What comes after the end of the body stays there, and *n says how many.
+static const char *body_add(Body *b, char *in, size_t *n, int *status) {
+    const char *why = NULL, *broken = "This request is broken.";
+    char *p = in, *end = in + *n;
+    *status = 400;
+    while (!b->done && !why) {
+        if (b->left) {
+            size_t k = (int64_t)(end - p) < b->left ? (size_t)(end - p) : (size_t)b->left;
+            if (!k) break;
+            b->left -= (int64_t)k;
+            b->got += (int64_t)k;
+            why = b->form ? form_add(b, p, k, status) : body_keep(&b->text, p, k, status);
+            p += k;
+            continue;
+        }
+        if (!b->chunked) {
+            b->done = 1;
+            break;
+        }
+        char *q = p < end ? memchr(p, '\n', (size_t)(end - p)) : NULL;
+        if (!q) {
+            if (end - p > 4096) why = broken;
+            break;
+        }
+        Piece l = {p, (size_t)(q - p)};
+        p = q + 1;
+        if (!l.n || l.p[l.n - 1] != '\r') return broken;
+        l.n--;
+        if (b->line == 2) { // lines after the end: nobody needs them
+            if (!l.n) b->done = 1;
+            else if ((b->heads += l.n) > 512 << 10) why = broken;
+        } else if (b->line == 1) {
+            if (l.n) why = broken;
+            b->line = 0;
+        } else {
+            Piece size = piece_cut(&l, ';');
+            if (!size.n || size.n > 12) return broken;
+            for (size_t i = 0; i < size.n; i++) {
+                int d = hex_digit(size.p[i]);
+                if (d < 0) return broken;
+                b->left = b->left * 16 + d;
+            }
+            b->line = b->left ? 1 : 2;
+            if (b->left > b->max - b->got) {
+                *status = 413;
+                return "This is too big for this site.";
+            }
+        }
+    }
+    if (b->done && b->form && b->step != FORM_END && !why) why = "The end of this form is missing.";
+    *n = (size_t)(end - p);
+    memmove(in, p, *n);
+    return why;
+}
+
 // ---------------------------------------------------------------- a site
 // `site_next` looks after all the visitors at once and never waits for one of them: the program
 // only sees whole requests, one after the other. The limits keep strangers from filling the memory.
 #define HEAD_MAX ((size_t)16384)
-#define BODY_MAX ((size_t)10 << 20)
-#define HELD_MAX ((size_t)200 << 20) // what all of them together have sent
 #define VISITORS_MAX 1000
 enum { V_FREE, V_READING, V_ASKED, V_SENDING, V_LEAVING };
 typedef struct {
     int state;
     Sock s;
     uint8_t keep, gone, fresh; // gone: it won't send more. fresh: something came, not looked at yet
-    uint8_t head_only;
+    uint8_t head_only, late; // late: refused before the end of its request
     char *in; // its request
     size_t len, cap, looked, head, body; // head and body: their sizes, once the head is complete
     Piece method, path, query, lines; // p counts from `in`: see visitor_piece
-    Show out; // our answer: from `at` on
+    Body *big; // when the body doesn't stay in `in`
+    Show out;  // our answer: from `at` on
     size_t at;
     int file; // then this file
     int64_t left;
@@ -405,17 +701,18 @@ typedef struct {
 typedef struct {
     int net, count, turn, asked;
     uint8_t everybody;
+    int64_t max; // the size of a request
     Visitor *list;
     struct pollfd *polls;
 } Site;
 static Site *sites;
 static int site_count;
-static size_t held;
 
 static void visitor_close(Visitor *v) {
     sock_close(v->s);
     if (v->file >= 0) close(v->file);
     held -= v->cap;
+    body_free(v->big);
     free(v->in);
     free(v->out.p);
     memset(v, 0, sizeof *v);
@@ -436,7 +733,7 @@ static void visitor_sent(Visitor *v) { // ready for its next request
     }
     if (!v->keep) { // closing at once could destroy the end of our answer
         shutdown(v->s, 1);
-        visitor_is(v, V_LEAVING, 2);
+        visitor_is(v, V_LEAVING, v->late ? 15 : 2);
         return;
     }
     size_t used = v->head + v->body;
@@ -453,6 +750,10 @@ static void visitor_sent(Visitor *v) { // ready for its next request
     visitor_is(v, V_READING, v->len ? 10 : 30);
 }
 static void visitor_send(Visitor *v) { // as much as it takes without waiting
+    if (v->big) { // its files are not needed any more
+        body_free(v->big);
+        v->big = NULL;
+    }
     for (int turns = 0; turns < 16; turns++) { // a big file leaves time for the others
         if (v->left && (v->at == v->out.len || (!v->at && v->out.len < 4096))) { // the start of a file leaves with the first lines
             char b[65536];
@@ -491,7 +792,7 @@ static const char *status_name(int status) {
     static const struct {
         int n;
         const char *name;
-    } all[] = {{200, "OK"}, {201, "Created"}, {202, "Accepted"}, {204, "No Content"}, {206, "Partial Content"}, {301, "Moved Permanently"}, {302, "Found"}, {303, "See Other"}, {304, "Not Modified"}, {307, "Temporary Redirect"}, {308, "Permanent Redirect"}, {400, "Bad Request"}, {401, "Unauthorized"}, {403, "Forbidden"}, {404, "Not Found"}, {405, "Method Not Allowed"}, {408, "Request Timeout"}, {409, "Conflict"}, {410, "Gone"}, {411, "Length Required"}, {413, "Content Too Large"}, {416, "Range Not Satisfiable"}, {418, "I'm a teapot"}, {422, "Unprocessable Content"}, {429, "Too Many Requests"}, {431, "Request Header Fields Too Large"}, {500, "Internal Server Error"}, {501, "Not Implemented"}, {503, "Service Unavailable"}, {505, "HTTP Version Not Supported"}};
+    } all[] = {{200, "OK"}, {201, "Created"}, {202, "Accepted"}, {204, "No Content"}, {206, "Partial Content"}, {301, "Moved Permanently"}, {302, "Found"}, {303, "See Other"}, {304, "Not Modified"}, {307, "Temporary Redirect"}, {308, "Permanent Redirect"}, {400, "Bad Request"}, {401, "Unauthorized"}, {403, "Forbidden"}, {404, "Not Found"}, {405, "Method Not Allowed"}, {408, "Request Timeout"}, {409, "Conflict"}, {410, "Gone"}, {411, "Length Required"}, {413, "Content Too Large"}, {416, "Range Not Satisfiable"}, {418, "I'm a teapot"}, {422, "Unprocessable Content"}, {429, "Too Many Requests"}, {431, "Request Header Fields Too Large"}, {500, "Internal Server Error"}, {501, "Not Implemented"}, {503, "Service Unavailable"}, {505, "HTTP Version Not Supported"}, {507, "Insufficient Storage"}};
     for (size_t i = 0; i < sizeof all / sizeof *all; i++)
         if (all[i].n == status) return all[i].name;
     return "Other";
@@ -520,6 +821,7 @@ static void visitor_head(Visitor *v, int status, const char *type, size_t type_n
 }
 static void visitor_refuse(Visitor *v, int status, const char *why) { // a broken request: no way to know where the next one starts
     v->keep = 0;
+    v->late = v->body || v->big;
     visitor_head(v, status, "text/plain; charset=utf-8", 25, "", 0, (int64_t)strlen(why) + 1);
     if (!v->head_only) {
         sh(&v->out, why, strlen(why));
@@ -575,7 +877,9 @@ static const char *visitor_head_in(Site *s, Visitor *v, int *status, int *expect
     v->path = visitor_mark(v, v->path);
     v->query = visitor_mark(v, target);
 
-    int hosts = 0, sizes = 0, r;
+    int hosts = 0, sizes = 0, chunked = 0, form = 0, r;
+    char border[70];
+    size_t border_n = 0;
     while ((r = web_line(&all, &name, &value)) > 0) {
         if (piece_is(name, "host")) {
             hosts++;
@@ -587,13 +891,22 @@ static const char *visitor_head_in(Site *s, Visitor *v, int *status, int *expect
             size_t n = 0;
             for (size_t i = 0; i < value.n; i++) {
                 if (value.p[i] < '0' || value.p[i] > '9') return "The size of this request is broken.";
-                if (n <= BODY_MAX) n = n * 10 + (size_t)(value.p[i] - '0');
+                if (n >> 50 == 0) n = n * 10 + (size_t)(value.p[i] - '0');
             }
             if (!value.n || (sizes++ && n != v->body)) return "The size of this request is broken.";
             v->body = n;
         } else if (piece_is(name, "transfer-encoding")) {
-            *status = 411;
-            return "This site needs to know the size of a request first (Content-Length).";
+            if (chunked++ || first.p[7] == '0') return "This request is broken.";
+            if (!piece_is(value, "chunked")) {
+                *status = 501;
+                return "This site doesn't know this way to send a request.";
+            }
+        } else if (piece_is(name, "content-type")) {
+            form = piece_is(piece_trim(piece_cut(&value, ';')), "multipart/form-data");
+            Show word = {0};
+            while (form && form_word(&value, &name, &word))
+                if (piece_is(name, "boundary") && word.len <= sizeof border) memcpy(border, word.p, border_n = word.len);
+            free(word.p);
         } else if (piece_is(name, "expect")) *expects = piece_is(value, "100-continue");
         else if (piece_is(name, "connection"))
             while (value.n) {
@@ -604,9 +917,16 @@ static const char *visitor_head_in(Site *s, Visitor *v, int *status, int *expect
     }
     if (r < 0) return "One of the headers is broken.";
     if (hosts > 1 || (!hosts && first.p[7] == '1')) return "This request needs one Host.";
-    if (v->body > BODY_MAX) {
+    if (chunked && sizes) return "This request is broken."; // two sizes: somebody else could understand it in another way
+    if (form && !border_n) return "This form is broken.";
+    int64_t max = form || s->max < (int64_t)BODY_MAX ? s->max : (int64_t)BODY_MAX;
+    if ((int64_t)v->body > max) {
         *status = 413;
         return "This is too big for this site.";
+    }
+    if (form || chunked) {
+        v->big = body_new((int64_t)v->body, chunked, max, (Piece){border, border_n});
+        v->body = 0;
     }
     return NULL;
 }
@@ -631,21 +951,34 @@ static int visitor_look(Site *s, Visitor *v) { // is there a whole request?
                 visitor_refuse(v, status, why);
                 return 0;
             }
-            if (expects && v->len < v->head + v->body) send(v->s, "HTTP/1.1 100 Continue\r\n\r\n", 25, SOCK_FLAGS);
+            if (expects && (v->big ? v->len == v->head : v->len < v->head + v->body)) send(v->s, "HTTP/1.1 100 Continue\r\n\r\n", 25, SOCK_FLAGS);
             v->until = now + 60;
         } else if (v->len >= HEAD_MAX) {
             visitor_refuse(v, 431, "The start of this request is too long.");
             return 0;
         }
     }
-    if (v->head && v->len >= v->head + v->body) return 1;
+    if (v->big && !v->big->done) {
+        size_t n = v->len - v->head;
+        int status;
+        const char *why = body_add(v->big, v->in + v->head, &n, &status);
+        v->len = v->head + n;
+        if (why) {
+            visitor_refuse(v, status, why);
+            return 0;
+        }
+        // a big file has the time that it needs, but nobody stays by sending almost nothing
+        double slow = v->big->begun + 60 + (double)v->big->got / 20000;
+        v->until = now + 60 < slow ? now + 60 : slow;
+    }
+    if (v->head && (v->big ? v->big->done : v->len >= v->head + v->body)) return 1;
     if (v->gone) visitor_close(v);
     else if (now > v->until) visitor_refuse(v, 408, "This request takes too long.");
     return 0;
 }
 static void visitor_read(Visitor *v) { // takes what has arrived
     for (;;) {
-        size_t max = v->head ? v->head + v->body : HEAD_MAX;
+        size_t max = !v->head ? HEAD_MAX : v->head + (v->big ? 65536 : v->body);
         if (v->len == v->cap) {
             size_t cap = v->cap ? v->cap * 2 : 4096;
             if (cap > max) cap = max;
@@ -684,7 +1017,8 @@ static void site_end_all(void) {
     for (int i = 0; i < site_count; i++)
         if (sites[i].net >= 0) site_end(&sites[i]);
 }
-static int64_t site_open(int64_t port, uint8_t everybody, int line) {
+static int64_t site_open(int64_t port, uint8_t everybody, int64_t max_mb, int line) {
+    if (max_mb < 1 || max_mb > 1000000) fail(line, "max_mb is a number from 1 to 1000000, not %lld", (long long)max_mb);
 #ifndef _WIN32
     struct rlimit r; // a Mac only allows 256 connections if nobody asks for more
     if (!getrlimit(RLIMIT_NOFILE, &r) && r.rlim_cur < 2048) {
@@ -696,7 +1030,7 @@ static int64_t site_open(int64_t port, uint8_t everybody, int line) {
     if (!site_count) atexit(site_end_all);
     sites = realloc(sites, (size_t)(site_count + 1) * sizeof *sites);
     if (!sites) out_of_memory();
-    sites[site_count] = (Site){.net = net, .everybody = everybody};
+    sites[site_count] = (Site){.net = net, .everybody = everybody, .max = max_mb << 20};
     return site_count++;
 }
 static Site *site_get(int64_t i, int line) {
@@ -769,7 +1103,7 @@ static void site_wait(Site *s, double until) {
         } else if (v->state == V_READING) visitor_read(v);
         else if (v->state == V_SENDING) visitor_send(v);
         else {
-            char b[4096];
+            char b[65536];
             int64_t got = recv(v->s, b, sizeof b, 0);
             if (now > v->until || !got || (got < 0 && !SOCK_WOULD_WAIT && !SOCK_INTERRUPTED)) visitor_close(v);
         }
@@ -805,7 +1139,7 @@ static Text *site_part(int64_t i, int64_t what, int line) {
     a = visitor_piece(v, a);
     if (what == 0 && v->head_only) return t_new("GET", 3); // the same work, only the sending changes
     if (what == 1) return web_decoded(a, 0);
-    if (what == 4) return t_new(v->in + v->head, v->body);
+    if (what == 4) return v->big ? t_new(v->big->text.p, v->big->text.len) : t_new(v->in + v->head, v->body);
     if (what == 5) return t_new(v->host, strlen(v->host));
     return t_new(a.p, a.n);
 }
@@ -994,6 +1328,168 @@ static uint8_t site_file(int64_t i, Text *folder, Text *place, Text *path, int l
     if (fd < 0 && kind != 2) return 0;
     visitor_send(v);
     return 1;
+}
+// The name that a stranger gave to a file, without anything that could do harm: in a path, in an
+// address, in a page, in a command, on another system.
+static Text *safe_name(Piece a) {
+    static const char *const run[] = {"htm", "html", "xhtml", "xht", "shtml", "mhtml", "svg", "svgz", "xml", "xsl", "js", "mjs", "css", "wasm", "php", "phtml", "cgi", "asp", "aspx", "jsp", "coli"};
+    Text *t = web_clean(a.p, a.n);
+    Show s = {0};
+    for (int64_t i = 0; i < t->len;) {
+        unsigned char c = (unsigned char)t->data[i];
+        int64_t k = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+        const char *p = t->data + i;
+        i += k;
+        if (c == '/' || c == '\\') s.len = 0; // only the end of a path
+        // letters of the whole world, but not what is invisible or turns the writing around
+        else if (k == 1 ? (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (c == '.' && s.len)
+                        : !(c == 0xC2 || c == 0xEF || (c == 0xE2 && ((unsigned char)p[1] == 0x80 || (unsigned char)p[1] == 0x81)) || (c == 0xF3))) sh(&s, p, (size_t)k);
+        else if (s.len && s.p[s.len - 1] != '-') SH(&s, "-");
+    }
+    while (s.len && (s.p[s.len - 1] == '.' || s.p[s.len - 1] == '-')) s.len--;
+    size_t dot = s.len;
+    while (dot && s.p[dot - 1] != '.') dot--;
+    size_t end = dot && s.len - dot < 16 ? s.len - dot + 1 : 0; // .jpeg stays when the name is cut
+    if (s.len > 100) {
+        size_t cut = 100 - end;
+        while (cut && (s.p[cut] & 0xC0) == 0x80) cut--;
+        memmove(s.p + cut, s.p + s.len - end, end);
+        s.len = cut + end;
+    }
+    if (!s.len) SH(&s, "file");
+    if (!file_name_ok((Piece){s.p, s.len})) { // the devices of Windows
+        Show f = {0};
+        SH(&f, "file-");
+        sh(&f, s.p, s.len);
+        free(s.p);
+        s = f;
+    }
+    Piece last = {s.p + s.len, 0};
+    while (last.p > s.p && last.p[-1] != '.') last.p--, last.n++;
+    // a browser or a server would start these
+    for (size_t i = 0; i < sizeof run / sizeof *run; i++)
+        if (last.p > s.p && piece_is(last, run[i])) {
+            SH(&s, ".txt");
+            break;
+        }
+    t = t_new(s.p, s.len);
+    free(s.p);
+    return t;
+}
+static ListP *site_uploads(int64_t i, int line) { // six texts for each file
+    Body *b = site_asked(i, line)->big;
+    ListP *l = lP_new(0);
+    for (int k = 0; b && k < b->count; k++) {
+        Upload *u = &b->uploads[k];
+        const char *name = u->words + strlen(u->words) + 1, *type = name + strlen(name) + 1;
+        char n[24];
+        lP_add(l, web_clean(u->words, strlen(u->words)));
+        lP_add(l, t_new(n, (size_t)snprintf(n, sizeof n, "%lld", (long long)u->id)));
+        lP_add(l, web_clean(name, strlen(name)));
+        lP_add(l, safe_name((Piece){name, strlen(name)}));
+        lP_add(l, t_new(n, (size_t)snprintf(n, sizeof n, "%lld", (long long)u->size)));
+        lP_add(l, web_clean(type, strlen(type)));
+    }
+    return l;
+}
+static Upload *site_upload(int64_t i, int64_t id, int *file, int line) {
+    if (!id) fail(line, "nobody sent this file (look first if its size is above 0)");
+    Site *s = site_get(i, line);
+    Visitor *v = s->asked < s->count ? &s->list[s->asked] : NULL;
+    for (int k = 0; v && v->state == V_ASKED && v->big && k < v->big->count; k++)
+        if (v->big->uploads[k].id == id) {
+            *file = v->big->file;
+            return &v->big->uploads[k];
+        }
+    fail(line, "this file is gone: save it before the answer");
+}
+static int upload_read(Upload *u, int file, int64_t at, char *b, size_t max) { // 0 at the end, -1: the disk doesn't work
+    int64_t left = u->size - at;
+    if (left <= 0) return 0;
+#ifdef _WIN32
+    _lseeki64(file, u->from + at, SEEK_SET);
+#else
+    lseek(file, u->from + at, SEEK_SET);
+#endif
+    int n = (int)read(file, b, (unsigned)(left < (int64_t)max ? left : (int64_t)max));
+    return n > 0 ? n : -1;
+}
+static Text *site_file_text(int64_t i, int64_t id, int line) {
+    int file, n;
+    Upload *u = site_upload(i, id, &file, line);
+    char *b = malloc((size_t)u->size + 1);
+    if (!b) out_of_memory();
+    int64_t at = 0;
+    while ((n = upload_read(u, file, at, b + at, 1 << 20)) > 0) at += n;
+    if (n < 0) {
+        free(b);
+        fail(line, "can't read what was sent (%s)", strerror(errno));
+    }
+    size_t skip = at >= 3 && !memcmp(b, "\xEF\xBB\xBF", 3) ? 3 : 0; // like read_file
+    Text *t = t_new(b + skip, (size_t)at - skip);
+    free(b);
+    return t;
+}
+static int file_make(Text *path) { // a new one, never over another
+    PathChar *p = sys_path(path);
+#ifdef _WIN32
+    int f = _wopen(p, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+    int f = open(p, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+#endif
+    free(p);
+    return f;
+}
+// The result is where the file is: photo-2.jpg when there was already a photo.jpg.
+static Text *site_save(int64_t i, int64_t id, Text *path, uint8_t replace, int line) {
+    int from, n;
+    Upload *u = site_upload(i, id, &from, line);
+    if (!path->len || memchr(path->data, 0, (size_t)path->len)) fail(line, "\"%.*s\" can't be the name of a file", (int)(path->len > 200 ? 200 : path->len), path->data);
+    int64_t dot = path->len;
+    while (dot && !strchr("./\\", path->data[dot - 1])) dot--;
+    dot = dot > 1 && path->data[dot - 1] == '.' && !strchr("/\\", path->data[dot - 2]) ? dot - 1 : path->len;
+    Text *name = path;
+    int to = replace ? -1 : file_make(path), bad = to < 0 ? errno : 0, kind = path_kind(path);
+    if (kind == 2) bad = EISDIR;
+    for (int k = 2; to < 0 && k < 120 && (kind == 1 || (replace && !kind)); k++) {
+        char b[24];
+        int m = snprintf(b, sizeof b, "-%lld", k < 100 ? (long long)k : (long long)random_int(100, 999999999));
+        name = t_concat(t_concat(t_new(path->data, (size_t)dot), t_new(b, (size_t)m)), t_new(path->data + dot, (size_t)(path->len - dot)));
+        to = file_make(name);
+        bad = errno;
+        if (to < 0 && !path_kind(name)) break; // not because of its name
+    }
+    if (to < 0) {
+        errno = bad;
+        file_fail(path, "write", line);
+    }
+    char b[65536];
+    int64_t at = 0;
+    while ((n = upload_read(u, from, at, b, sizeof b)) > 0 && file_put(to, b, (size_t)n)) at += n;
+    bad = at < u->size ? errno : 0;
+    if (close(to) && !bad) bad = errno;
+    if (!bad && replace) {
+        PathChar *a = sys_path(name), *z = sys_path(path);
+#ifdef _WIN32
+        if (!MoveFileExW(a, z, MOVEFILE_REPLACE_EXISTING)) bad = EACCES;
+#else
+        if (rename(a, z)) bad = errno;
+#endif
+        free(a);
+        free(z);
+    }
+    if (bad) {
+        PathChar *p = sys_path(name);
+#ifdef _WIN32
+        _wunlink(p);
+#else
+        unlink(p);
+#endif
+        free(p);
+        errno = bad;
+        file_fail(path, "write", line);
+    }
+    return replace ? path : name;
 }
 static void site_end(Site *s) { // gives a few seconds to those who are still receiving
     for (double until = now_seconds() + 5; now_seconds() < until;) {

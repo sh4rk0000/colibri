@@ -92,7 +92,7 @@ fn mistakes_are_explained() {
 fn examples_of_the_docs_work() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut n = 0;
-    for doc in ["README.md", "GUIDE.md", "GUIDE.fr.md"] {
+    for doc in ["README.md", "README.fr.md", "GUIDE.md", "GUIDE.fr.md"] {
         let text = std::fs::read_to_string(root.join(doc)).unwrap();
         for part in text.split("```python coli\n") /* GitHub colors it like Python */.skip(1) {
             n += 1;

@@ -17,11 +17,11 @@ typedef struct { // a certificate with its key; it stays until the last visitor 
     mbedtls_x509_crt crt;
     mbedtls_pk_context key;
 } Keys;
-typedef int64_t Move(void *who, char *p, size_t n); // as in web.c: how many bytes, 0 the end, -1 later, -2 broken
+typedef int64_t Move(int64_t who, char *p, size_t n); // as in web.c, with a socket: how many bytes, 0 the end, -1 later, -2 broken
 typedef struct {
     mbedtls_ssl_context ssl;
     Keys *keys;
-    void *who;
+    int64_t who;
     Move *put, *take;
     size_t again;
 } Tls;
@@ -131,7 +131,7 @@ void https_free(void *p) {
     https_keys_free(t->keys);
     free(t);
 }
-void *https_new(void *keys, void *who, Move *put, Move *take) { // NULL: no memory left
+void *https_new(void *keys, int64_t who, Move *put, Move *take) { // NULL: no memory left
     Tls *t = calloc(1, sizeof *t);
     if (!t) return NULL;
     mbedtls_ssl_init(&t->ssl);

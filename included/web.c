@@ -721,16 +721,16 @@ static Site *sites;
 static int site_count;
 
 // Both give how many bytes, 0 when the visitor sends nothing more, -1 for later, -2 when it is gone.
-static int64_t sock_take(void *v, char *p, size_t n) {
+static int64_t sock_take(int64_t s, char *p, size_t n) {
     for (;;) {
-        int64_t k = recv(((Visitor *)v)->s, p, n > 1 << 20 ? 1 << 20 : n, 0);
+        int64_t k = recv((Sock)s, p, n > 1 << 20 ? 1 << 20 : n, 0);
         if (k >= 0) return k;
         if (!SOCK_INTERRUPTED) return SOCK_WOULD_WAIT ? -1 : -2;
     }
 }
-static int64_t sock_put(void *v, char *p, size_t n) { // p: only read, like everywhere
+static int64_t sock_put(int64_t s, char *p, size_t n) {
     for (;;) {
-        int64_t k = send(((Visitor *)v)->s, p, n > 1 << 20 ? 1 << 20 : n, SOCK_FLAGS);
+        int64_t k = send((Sock)s, p, n > 1 << 20 ? 1 << 20 : n, SOCK_FLAGS);
         if (k > 0) return k;
         if (k == 0 || !SOCK_INTERRUPTED) return k < 0 && SOCK_WOULD_WAIT ? -1 : -2;
     }
@@ -741,17 +741,17 @@ void https_keys_free(void *keys);
 int https_ends(void *keys, int days);
 int https_ours(void *keys);
 int https_make(char *crt, char *key, size_t room);
-void *https_new(void *keys, void *who, int64_t (*put)(void *, char *, size_t), int64_t (*take)(void *, char *, size_t));
+void *https_new(void *keys, int64_t who, int64_t (*put)(int64_t, char *, size_t), int64_t (*take)(int64_t, char *, size_t));
 void https_free(void *t);
 int https_hello(void *t);
 int64_t https_take(void *t, char *p, size_t n);
 int64_t https_put(void *t, const char *p, size_t n);
 void https_bye(void *t);
-static int64_t visitor_take(Visitor *v, char *p, size_t n) { return v->tls ? https_take(v->tls, p, n) : sock_take(v, p, n); }
-static int64_t visitor_put(Visitor *v, char *p, size_t n) { return v->tls ? https_put(v->tls, p, n) : sock_put(v, p, n); }
+static int64_t visitor_take(Visitor *v, char *p, size_t n) { return v->tls ? https_take(v->tls, p, n) : sock_take(v->s, p, n); }
+static int64_t visitor_put(Visitor *v, char *p, size_t n) { return v->tls ? https_put(v->tls, p, n) : sock_put(v->s, p, n); }
 #else
-#define visitor_take sock_take
-#define visitor_put sock_put
+#define visitor_take(v, p, n) sock_take((v)->s, p, n)
+#define visitor_put(v, p, n) sock_put((v)->s, p, n)
 #endif
 
 static void visitor_close(Visitor *v) {
@@ -1042,7 +1042,7 @@ static void visitor_hello(Site *s, Visitor *v) { // never waits: it goes on when
             visitor_is(v, V_READING, 10);
             return;
         }
-        if (n != 1 || c != 22 || !(v->tls = https_new(s->keys, v, sock_put, sock_take))) {
+        if (n != 1 || c != 22 || !(v->tls = https_new(s->keys, v->s, sock_put, sock_take))) {
             visitor_close(v);
             return;
         }

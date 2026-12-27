@@ -471,7 +471,7 @@ c.close()
 
 | | |
 |---|---|
-| `c.send(text)` `c.read()` | one message |
+| `c.send(text)` `c.read()` | one message. A text of several lines arrives as several messages: to keep it whole, send it as JSON |
 | `c.write(text)` `c.read_some()` | exactly these letters, for other protocols |
 | `c.read(0.5)` `server.next(0.5)` | wait for half a second at most: then the text, or the `news`, is `""` |
 | `c.open` `c.host` `c.name` | still there? its address, and a name that you choose |

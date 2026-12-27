@@ -129,6 +129,7 @@ typedef struct Picture {
     struct Picture *next;
 } Picture;
 static Picture *pictures;
+#define POINTS_MAX (1 << 26) // 8192 x 8192: more would take a lot of memory
 
 static uint32_t read_u32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static const char *png_read(const uint8_t *d, size_t size, Picture *pic) { // NULL, or what is wrong
@@ -139,6 +140,7 @@ static const char *png_read(const uint8_t *d, size_t size, Picture *pic) { // NU
     if (d[28]) return "save it without \"interlace\"";
     if (!parts || !w || !h || w > 16384 || h > 16384 || !(depth == 8 || depth == 16 || ((kind == 0 || kind == 3) && (depth == 1 || depth == 2 || depth == 4))))
         return "this kind of PNG is not known";
+    if ((uint64_t)w * h > POINTS_MAX) return "it is too big: 64 million points at most";
     for (int i = 0; i < 256; i++) palette[i] = 0xff000000;
     size_t step = ((size_t)parts * (size_t)depth + 7) / 8, row = ((size_t)w * (size_t)parts * (size_t)depth + 7) / 8, all = (row + 1) * h;
     if (all / 1100 > size) return "it is damaged"; // nothing can be packed that much
@@ -445,7 +447,7 @@ static const char *jpeg_start(Jpeg *j, const uint8_t *d, size_t n, size_t size) 
     int parts = d[5];
     if (parts == 4) return "it has colors for a printer (CMYK): save it with normal colors (RGB)";
     if (!j->w || !j->h || (parts != 1 && parts != 3) || n < 6 + (size_t)parts * 3) return "it is damaged";
-    if (j->w > 16384 || j->h > 16384) return "it is too big";
+    if ((int64_t)j->w * j->h > POINTS_MAX || j->w > 16384 || j->h > 16384) return "it is too big: 64 million points at most";
     j->most_across = j->most_down = 1;
     for (int i = 0; i < parts; i++) {
         JPart *c = &j->part[i];

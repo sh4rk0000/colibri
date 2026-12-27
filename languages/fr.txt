@@ -1584,6 +1584,8 @@ this program shows too much text for a web page
     ce programme affiche trop de texte pour une page web
 this program needs more memory than a web page has
     ce programme a besoin de plus de mémoire qu'une page web n'en a
+Light or dark
+    Clair ou sombre
 Try Colibri
     Essaie Colibri
 Guide

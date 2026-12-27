@@ -8,7 +8,7 @@ cp -R site/. dist/
 cp ../languages/fr.txt dist/fr.txt
 # the official packages, for the page of the packages: [{name, text}]
 python3 -c 'import glob, json; print(json.dumps([{"name": f.split("/")[2], "text": open(f, encoding="utf-8").read()} for f in sorted(glob.glob("../packages/*/*.coli"))]))' > dist/packages/official.json
-cp ../assets/logo.svg ../assets/nectar.png ../assets/calculator.png dist/
+cp ../assets/nectar.png ../assets/calculator.png dist/
 cp ../editors/vscode/icon.svg dist/icon.svg
 cp target/wasm32-unknown-unknown/release/colibri_playground.wasm dist/colibri.wasm
 cp -R ../blocks dist/blocks

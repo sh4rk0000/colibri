@@ -1,0 +1,29 @@
+# A small API that keeps notes in the file notes.db.
+import json
+import store
+import web
+
+thing Note
+    id = 0
+    text = ""
+
+notes = store.open("notes.db")
+site = web.serve(8000)
+print("Listening on {site.address}")
+
+repeat
+    page = site.next()
+    try
+        if page.path == "/notes" and page.method == "POST"
+            id = len(notes.names()) + 1
+            note = Note(id, json.read(page.body).text("text"))
+            notes.set("/notes/{id}", note)
+            page.json(note, 201)
+        elif page.path == "/notes" and page.method == "GET"
+            page.json([notes.get(name, Note()) for name in notes.names()])
+        elif notes.has(page.path) and page.method == "GET"
+            page.json(notes.get(page.path, Note()))
+        else
+            page.json({"error": "there is no {page.method} {page.path}"}, 404)
+    catch error                          # what the visitor sent is not right
+        page.json({"error": error}, 400)

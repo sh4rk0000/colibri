@@ -6,23 +6,19 @@
 <meta name="description" content="Colibri, an easy language that makes fast programs. Try it here, without installing anything.">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="header.css">
+<script src="language.js"></script>
 <style>
-:root{color-scheme:light;--back:#f4f8f6;--card:#fff;--ink:#0b1f1c;--soft:#55706a;--line:#d5e2dd;--brand:#007d64;--on:#fff;--red:#c5243f;--key:#b3246b;--str:#0a6b52;--num:#0b5cad;--fn:#6d3fc0;--com:#708a84;--hit:#e3f3ee}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--back:#0a1412;--card:#0f1d1a;--ink:#e6f4ef;--soft:#8fb0a7;--line:#213a34;--brand:#2ff0bb;--on:#04221b;--red:#ff7b8e;--key:#ff85b8;--str:#7ee0bf;--num:#7cc4ff;--fn:#c9a8ff;--com:#6d8b83;--hit:#16302a}}
-*{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;display:flex;flex-direction:column;background:var(--back);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;padding:0 20px 20px}
-section{display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.bar{display:flex;align-items:center;gap:8px;min-height:54px;padding:8px 10px 8px 16px;border-bottom:1px solid var(--line)}
-.bar h2{margin:0 auto 0 0;font-size:15px;font-weight:600}
-button,select{font:inherit;white-space:nowrap;font-size:15px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer}
-select{padding:0 8px;max-width:180px;min-width:0}
-button:hover,select:hover{background:var(--hit)}
-#run{background:var(--brand);border-color:var(--brand);color:var(--on);font-weight:650;min-width:84px}
-#run:hover{filter:brightness(1.08)}
-#run:active{transform:scale(.97)}
-:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+body{display:flex;flex-direction:column}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1px;background:var(--edge)}
+section{display:flex;flex-direction:column;min-height:0;background:var(--back);overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;height:46px;flex:none;padding-left:16px;background:var(--card);border-bottom:1px solid var(--edge)}
+.bar h2{margin:0 auto 0 0;font-size:15px;font-weight:650}
+.bar button,.bar select,#ask button{white-space:nowrap;height:32px;padding:0 14px;border:0;background:var(--hit);cursor:pointer}
+.bar select{padding:0 8px;max-width:180px;min-width:0}
+.bar button:hover,.bar select:hover{background:var(--line)}
+.bar #run{height:32px;margin-right:7px;background:var(--brand);color:var(--on);font-weight:700;min-width:84px}
+.bar :focus-visible{outline-offset:2px}
 .edit{position:relative;flex:1;min-height:0;overflow:auto}
 .edit>div{position:relative;min-height:100%;width:max-content;min-width:100%}
 pre,textarea,#ask input{font:15px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;tab-size:4}
@@ -33,29 +29,28 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
 .k{color:var(--key)}.s{color:var(--str)}.n{color:var(--num)}.f{color:var(--fn)}.c{color:var(--com)}
 #out{line-height:1.28;flex:1;min-height:0;overflow:auto;margin:0;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
 #out .bad{color:var(--red)}#out .me{color:var(--brand)}#out .note{color:var(--soft)}
-#stage{display:flex;justify-content:center;background:#000;border-bottom:1px solid var(--line)}
-#stage[hidden]{display:none}
+#stage{display:flex;justify-content:center;background:var(--deep);border-bottom:1px solid var(--edge)}
 #screen{display:block;outline:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #typist{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px}
-#keys button{position:fixed;z-index:1;min-width:58px;height:58px;padding:0 12px;border-radius:16px;background:var(--card);font-size:20px;opacity:.85;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#keys button{position:fixed;z-index:1;min-width:58px;height:58px;padding:0 12px;border:1px solid var(--line);background:var(--card);font-size:20px;opacity:.85;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #keys button.down{background:var(--hit)}
-#ask{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
-#ask[hidden]{display:none}
-#ask input{flex:1;min-width:0;height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--back);color:inherit}
+#ask{display:flex;gap:1px;padding:7px;background:var(--card);border-top:1px solid var(--edge)}
+#ask input{flex:1;min-width:0;height:32px;padding:0 10px;border:0;background:var(--deep)}
 @media (max-width:800px){
   body{height:auto;min-height:100%}
-  main{grid-template-columns:minmax(0,1fr);padding:0 14px 14px}
+  main{grid-template-columns:minmax(0,1fr)}
   .edit{height:52vh;flex:none}#out{min-height:32vh}
   #name{position:absolute;opacity:0;pointer-events:none}
-  .bar{padding-left:10px}.bar select{flex:1;min-width:0;max-width:none}
+  .bar{padding-left:7px}.bar select{flex:1;min-width:0;max-width:none}
 }
 @media (prefers-reduced-motion:reduce){#run:active{transform:none}}
 </style>
 <header>
-  <img src="logo.svg" alt="">
+  <img src="icon.svg" alt="">
   <h1 data-t="text">Try Colibri</h1>
   <nav><a href="blocks/">Blockibri</a><a data-t="text" href="games.html">Games</a><a data-t="text" href="packages/">Packages</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
   <select id="language" data-t="aria-label" aria-label="Language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
+  <button id="look-of-page" type="button" data-t="title aria-label" title="Light or dark" aria-label="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>
 </header>
 <main>
   <section data-t="aria-label" aria-label="Program">
@@ -68,7 +63,7 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
     <div class="edit"><div><pre id="look" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-labelledby="name"></textarea></div></div>
   </section>
   <section data-t="aria-label" aria-label="Result">
-    <div class="bar"><h2 data-t="text">Result</h2><span id="state" role="status" style="color:var(--soft);font-size:15px;padding-right:8px"></span></div>
+    <div class="bar"><h2 data-t="text">Result</h2><span id="state" role="status" style="color:var(--soft);padding-right:12px"></span></div>
     <div id="stage" hidden><canvas id="screen" tabindex="0"></canvas></div>
     <pre id="out" tabindex="0" data-t="aria-label" aria-label="What the program shows"></pre>
     <form id="ask" hidden><input id="answer" data-t="aria-label placeholder" aria-label="Your answer" placeholder="Your answer" autocomplete="off"><button data-t="text">Answer</button></form>
@@ -77,7 +72,6 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
 <input id="typist" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" tabindex="-1" aria-hidden="true" hidden>
 <div id="keys" hidden></div>
 <script src="window.js"></script>
-<script src="language.js"></script>
 <script>
 const EXAMPLES = {
   "First steps": `name = "Ada"

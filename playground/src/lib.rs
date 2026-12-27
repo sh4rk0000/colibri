@@ -19,6 +19,8 @@ pub mod syntax;
 #[path = "../../src/tidy.rs"]
 mod tidy;
 pub use tidy::text as tidy_text;
+#[path = "../../src/trace.rs"]
+pub mod trace;
 #[path = "../../src/tree.rs"]
 pub mod tree;
 
@@ -53,6 +55,16 @@ pub fn mistakes(text: String) -> String {
     let mut files = memory(name, text);
     match syntax::parse(&mut files, name).and_then(check::check) {
         Ok(_) => "{}".into(),
+        Err(e) => tree::mistake(&files, &e, &language::say),
+    }
+}
+/// Some steps of a program, for Blockibri. See trace.rs.
+pub fn steps(all: &str) -> String {
+    let Some((wanted, text)) = trace::Wanted::read(all) else { return "{}".into() };
+    let name = Path::new("program.coli");
+    let mut files = memory(name, text);
+    match syntax::parse(&mut files, name).and_then(check::check) {
+        Ok(c) => trace::trace(&c, wanted, |_, _| None),
         Err(e) => tree::mistake(&files, &e, &language::say),
     }
 }
@@ -169,14 +181,15 @@ mod page {
     }
     /// For Blockibri. `room` holds a program, or a tree of blocks for 1. The answer is JSON: this
     /// gives its size, and `answer` its place. 0: the tree of the program, 1: the program of the
-    /// tree, 2: the mistakes of the program.
+    /// tree, 2: the mistakes of the program, 3: some steps of the program (see trace.rs).
     #[no_mangle]
     pub extern "C" fn blocks(what: i32) -> usize {
         let text = taken();
         let out = match what {
             0 => tree::read_page(&text, &language::say),
             1 => tree::write(&text).unwrap_or_default(),
-            _ => mistakes(text),
+            2 => mistakes(text),
+            _ => steps(&text),
         };
         unsafe {
             ROOM = out.into_bytes();

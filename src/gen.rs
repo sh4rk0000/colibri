@@ -8,6 +8,9 @@ use crate::web;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
+/// The name of the file in `#line`, for all the files of the program: their number is in the line.
+pub const LINE_NAME: &str = "coli-line";
+
 struct Gen<'a> {
     c: &'a Checker,
     out: String,
@@ -63,6 +66,8 @@ struct Gen<'a> {
     seen: HashMap<u32, Range>,
     /// This line is never reached.
     dead: bool,
+    /// For `coli speed`: the C code says the line of the program that it comes from. 0: not wanted.
+    at: u32,
 }
 
 /// What is done at each turn of a loop.
@@ -147,7 +152,8 @@ fn is_text(t: &Ty) -> u8 {
 }
 
 /// Gives what goes in front (the runtime, the same for many programs) and the program itself.
-pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> (String, String) {
+/// `lines`: with the lines of the program, see speed.rs.
+pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool, lines: bool) -> (String, String) {
     let mut g = Gen {
         c,
         out: String::new(),
@@ -182,6 +188,7 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> (Str
         now: HashMap::new(),
         seen: HashMap::new(),
         dead: false,
+        at: lines as u32,
     };
     walk_all(c, &c.program(), &mut |_, n| g.tries |= matches!(n, Node::Stmt(Stmt { kind: Do::Try(..), .. })));
     let mut head = String::new();
@@ -219,6 +226,9 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> (Str
         let tries = if g.loops > 0 || g.tries { web::TRIES } else { "" };
         let code = web::finish(&(g.workers + &g.out));
         return (format!("{tries}{threads}{runtime}"), format!("{head}{}{}{code}{}", g.text_defs, g.desc_defs, web::START));
+    }
+    if lines {
+        g.out.push_str("#line 1 \"\"\n");
     }
     let program = format!(
         "{head}{}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
@@ -266,8 +276,21 @@ fn movers(c: &Checker) -> HashSet<usize> {
 
 impl Gen<'_> {
     fn line(&mut self, s: &str) {
+        if self.at > 0 {
+            // the lines of the modules that come with Colibri are not those of the user
+            let name = if self.c.program().included[(self.at >> 20) as usize] { "" } else { LINE_NAME };
+            for l in s.split('\n') {
+                let _ = writeln!(self.out, "#line {} \"{name}\"\n{l}", self.at);
+            }
+            return;
+        }
         self.out.push_str(s);
         self.out.push('\n');
+    }
+    fn come_from(&mut self, at: Pos) {
+        if self.at > 0 {
+            self.at = at.code();
+        }
     }
     fn new_tmp(&mut self) -> String {
         self.tmp += 1;
@@ -412,6 +435,11 @@ impl Gen<'_> {
         self.in_parallel = self.shared_work.contains(&i);
         let c = self.c;
         let inst = &c.insts[i];
+        match &inst.code {
+            Code::Func(f) => self.come_from(f.at),
+            Code::Init => self.come_from(c.things[inst.thing.unwrap()].ast.at),
+            Code::Main => {}
+        }
         let mut sig = if i == 0 { "static __attribute__((noinline)) void program(void)".into() } else { self.signature(i) };
         if copy > 0 {
             sig = sig.replacen("static ", "INLINE ", 1).replacen(&format!("fn{i}("), &format!("fn{i}_{copy}("), 1);
@@ -430,7 +458,8 @@ impl Gen<'_> {
             let t = inst.thing.unwrap();
             let info = &c.things[t];
             let mut vals = vec![];
-            for (k, (_, _, e)) in info.ast.fields.iter().enumerate() {
+            for (k, (_, at, e)) in info.ast.fields.iter().enumerate() {
+                self.come_from(*at);
                 let ty = c.ty(&info.fields[k].1);
                 let v = self.coerced(e, &ty);
                 vals.push(v);
@@ -707,6 +736,8 @@ impl Gen<'_> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        let before = self.at;
+        self.come_from(s.at);
         let mine = if matches!(s.kind, Do::For(..) | Do::While(..) | Do::Repeat(..)) { self.bring_near(s) } else { vec![] };
         self.any_stmt(s);
         for i in mine {
@@ -715,6 +746,7 @@ impl Gen<'_> {
             }
             self.now.remove(&if self.inst == 0 { VarRef::Local(i) } else { VarRef::Global(i) });
         }
+        self.at = before;
     }
     fn put_back(&mut self) {
         let mut all: Vec<usize> = self.near.iter().filter(|x| *x.1 && !self.tries).map(|x| *x.0).collect();

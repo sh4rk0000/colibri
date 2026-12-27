@@ -434,6 +434,13 @@ typedef struct {
 static TLS Todo *mark_stack;
 static TLS size_t mark_len, mark_cap;
 
+// `coli speed` puts runtime/speed.c here
+#ifndef SPEED
+#define SPEED_MEMORY(n) ((void)0)
+#define SPEED_DOING(what, size) ((void)0)
+#define SPEED_IMAGE(starts) ((void)0)
+#endif
+
 COLD _Noreturn void out_of_memory(void) {
     try_top = NULL; // nothing can be saved
     fail(0, "the computer has no more memory for this program");
@@ -571,6 +578,7 @@ static __attribute__((noinline)) void mark_all(void) {
     }
 }
 static __attribute__((noinline)) void gc_collect(void) {
+    SPEED_DOING(SPEED_CLEANING, SPEED_LONG);
     for (int a = 0; a < 2; a++)
         for (int c = 0; c < CLASSES; c++) {
             Bin *b = &bins[a][c];
@@ -698,6 +706,7 @@ static __attribute__((noinline)) void *gc_large(size_t n, int atomic) {
     return (char *)k + HEADER;
 }
 INLINE void *gc_alloc(size_t n, int atomic) {
+    SPEED_MEMORY(n);
 #if defined GC_TORTURE && !defined __wasm__
     static TLS int turn;
     if (++turn % GC_TORTURE == 0) gc_collect();
@@ -958,6 +967,7 @@ static Text *t_concat(Text *a, Text *b) {
     if (unlikely(n > ONE_MAX)) out_of_memory();
     Buf *buf = a->buf;
     if (!(buf && MINE(buf) && a->data + a->len == buf->data + buf->used && buf->used + b->len <= buf->cap)) {
+        SPEED_DOING(SPEED_COPY, a->len);
         buf = gc_alloc(sizeof(Buf) + (size_t)n * 2, 1);
         buf->cap = n * 2;
         buf->used = a->len;
@@ -1308,6 +1318,7 @@ static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth);
     static void l##N##_insert(List##N *l, int64_t i, T x, int line) {             \
         if (i != l->len) i = l##N##_at(l, i, line) - l->data;                     \
         if (l->len == l->cap) l##N##_grow(l);                                     \
+        SPEED_DOING(SPEED_MOVE, l->len - i);                                      \
         memmove(l->data + i + 1, l->data + i, (size_t)(l->len - i) * sizeof(T));  \
         l->data[i] = x;                                                           \
         l->len++;                                                                 \
@@ -1315,6 +1326,7 @@ static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth);
     static T l##N##_remove_at(List##N *l, int64_t i, int line) {                  \
         T *p = l##N##_at(l, i, line), x = *p;                                     \
         i = p - l->data;                                                          \
+        SPEED_DOING(SPEED_MOVE, l->len - i);                                      \
         l->len--;                                                                 \
         memmove(p, p + 1, (size_t)(l->len - i) * sizeof(T));                      \
         return x;                                                                 \
@@ -1370,6 +1382,7 @@ static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth);
         return r;                                                                 \
     }                                                                             \
     static int64_t l##N##_find(List##N *l, T x, const Type *t) {                  \
+        SPEED_DOING(SPEED_LOOK, l->len);                                          \
         for (int64_t i = 0; i < l->len; i++)                                      \
             if (EQ_##N(l->data[i], x, t)) return i;                               \
         return -1;                                                                \
@@ -2220,6 +2233,9 @@ static void rt_init(int argc, char **argv, void *base) {
     uint64_t bits;
     memcpy(&bits, &t, 8);
     rng_start(seed ^ bits ^ (uint64_t)(uintptr_t)base);
+#ifdef SPEED
+    speed_start();
+#endif
 }
 
 #ifdef THREADS
@@ -2337,6 +2353,9 @@ static void *worker_main(void *seed) {
     in_parallel = 1;
     gc_init();
     rng_start((uint64_t)(uintptr_t)seed);
+#ifdef SPEED
+    speed_thread();
+#endif
     lock(&team.door);
     for (;;) {
         Job *j;

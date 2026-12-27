@@ -1445,6 +1445,32 @@ static void site_wait(Site *s, double until) {
     if (other >= 0) site_welcome(s, other);
 #endif
 }
+// With `coli watch`, the program starts again when one of its files changes: the pages that are open ask
+// all the time who answers, and load themselves again when it is another one.
+#define WATCH_PLACE "/~colibri-watch"
+static int site_watched(void) {
+    static int yes = -1;
+    if (yes < 0) yes = getenv("COLIBRI_WATCH") != NULL;
+    return yes;
+}
+static int watch_answer(Visitor *v) {
+    static char number[24];
+    if (!site_watched() || !piece_is(visitor_piece(v, v->path), WATCH_PLACE)) return 0;
+    if (!number[0]) snprintf(number, sizeof number, "%.0f", now_seconds() * 1000);
+    visitor_head(v, 200, "text/plain", 10, "Cache-Control: no-store\r\n", 25, (int64_t)strlen(number));
+    if (!v->head_only) sh(&v->out, number, strlen(number));
+    visitor_send(v);
+    return 1;
+}
+// An answer that is all there.
+static void visitor_answer(Visitor *v, int status, const char *type, size_t type_n, const char *more, size_t more_n, const char *body, size_t n) {
+    static const char again[] = "<script>{let was;setInterval(async()=>{try{const now=await(await fetch('" WATCH_PLACE "')).text();if(was&&was!==now)location.reload();was=now}catch{}},400)}</script>";
+    int page = site_watched() && type_n >= 9 && !memcmp(type, "text/html", 9);
+    visitor_head(v, status, type, type_n, more, more_n, (int64_t)(n + (page ? sizeof again - 1 : 0)));
+    if (v->head_only || status == 204 || status == 304) return;
+    sh(&v->out, body, n);
+    if (page) SH(&v->out, again);
+}
 static uint8_t site_next(int64_t i, double seconds, int line) { // 0: nothing came in time
     Site *s = site_get(i, line);
     double until = net_until(seconds);
@@ -1453,6 +1479,7 @@ static uint8_t site_next(int64_t i, double seconds, int line) { // 0: nothing ca
             Visitor *v = &s->list[s->turn++];
             if (v->state != V_READING || !v->fresh || !visitor_look(s, v)) continue;
             visitor_is(v, V_ASKED, 0);
+            if (watch_answer(v)) continue;
             s->asked = s->turn - 1;
             return 1;
         }
@@ -1487,8 +1514,7 @@ static void site_answer(int64_t i, int64_t status, Text *type, Text *more, Text 
     if (status < 200 || status > 599) fail(line, "the status of an answer goes from 200 to 599, not %lld", (long long)status);
     for (int64_t k = 0; k < type->len; k++)
         if ((unsigned char)type->data[k] < 32) fail(line, "this type has a letter that can't be in it");
-    visitor_head(v, (int)status, type->data, (size_t)type->len, more->data, (size_t)more->len, body->len);
-    if (!v->head_only && status != 204 && status != 304) sh(&v->out, body->data, (size_t)body->len);
+    visitor_answer(v, (int)status, type->data, (size_t)type->len, more->data, (size_t)more->len, body->data, (size_t)body->len);
     visitor_send(v);
 }
 // Files of a folder. The names come from strangers: only plain ones, one folder after the other, never
@@ -1653,9 +1679,14 @@ static uint8_t site_file(int64_t i, Text *folder, Text *place, Text *path, int l
             } else if (status == 206) sh(&more, b, (size_t)snprintf(b, sizeof b, "Content-Range: bytes %lld-%lld/%lld\r\n", (long long)from, (long long)to, (long long)size));
         }
         int64_t left = status == 200 || status == 206 ? to - from + 1 : 0;
-        visitor_head(v, status, type, strlen(type), more.p, more.len, left);
+        char *whole = status == 200 && size < 10 << 20 && site_watched() && !memcmp(type, "text/html", 9) ? malloc((size_t)size + 1) : NULL;
+        int64_t n = 0, got;
+        while (whole && n < size && (got = read(fd, whole + n, (unsigned)(size - n))) > 0) n += got;
+        if (whole) visitor_answer(v, status, type, strlen(type), more.p, more.len, whole, (size_t)n);
+        else visitor_head(v, status, type, strlen(type), more.p, more.len, left);
+        free(whole);
         v->file = fd;
-        v->left = v->head_only ? 0 : left;
+        v->left = v->head_only || whole ? 0 : left;
 #ifdef _WIN32
         if (from) _lseeki64(fd, from, SEEK_SET);
 #else

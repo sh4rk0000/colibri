@@ -930,38 +930,43 @@ impl Gen<'_> {
             self.call_c(true, "wait_seconds(0)", None);
         }
     }
-    /// First finds which lines to do, in `w`, then does them: the C compiler joins both.
+    /// The lines to do are found with simple tests when all the values are written in the program.
+    /// If not, `w` is the number of the first case that fits, found before.
     fn match_stmt(&mut self, what: &Expr, cases: &[Case], other: &Option<Vec<Stmt>>) {
         let t = self.ty_of(what);
         let x = self.expr(what);
         let x = self.hold(&t, &x);
-        let w = self.new_tmp();
-        let (new, w) = self.var("int64_t ", &w);
-        let none = cases.len();
-        self.line(&format!("{new}{w} = {none};"));
         let values = || cases.iter().enumerate().flat_map(|(i, c)| c.values.iter().map(move |v| (i, v)));
-        if t == Ty::Int && values().all(|(_, v)| whole(v).is_some()) {
+        let text = |v: &Expr| if let Kind::Text(s) = &v.kind { Some(s.clone()) } else { None };
+        let byte = self.letter(what).cloned().filter(|_| values().all(|(_, v)| text(v).is_some_and(|s| s.len() == 1 && s.is_ascii())));
+        let tests: Vec<String> = if t == Ty::Int && values().all(|(_, v)| whole(v).is_some()) {
             let one = |r: Range| if r.0 == r.1 { format!("{x} == INT64_C({})", r.0) } else { format!("{x} >= INT64_C({}) && {x} <= INT64_C({})", r.0, r.1) };
-            for (i, c) in cases.iter().enumerate() {
-                let tests: Vec<String> = c.values.iter().filter_map(whole).map(one).collect();
-                self.line(&format!("{}if ({}) {w} = {i};", if i > 0 { "else " } else { "" }, tests.join(" || ")));
-            }
-        } else if t == Ty::Text && values().all(|(_, v)| matches!(v.kind, Kind::Text(_))) {
-            self.text_match(what, &x, values().map(|(i, v)| (i, if let Kind::Text(s) = &v.kind { s.as_str() } else { "" })).collect(), &w);
+            cases.iter().map(|c| c.values.iter().filter_map(whole).map(one).collect::<Vec<_>>().join(" || ")).collect()
+        } else if let Some(byte) = byte {
+            let one = |v: &Expr| format!("{byte} == {}", text(v).unwrap().as_bytes()[0]);
+            cases.iter().map(|c| c.values.iter().map(one).collect::<Vec<_>>().join(" || ")).collect()
         } else {
-            for (i, v) in values() {
-                self.line(&format!("if ({w} == {none}) {{"));
-                let test = if let Kind::Range(a, b, _) = &v.kind {
-                    let (a, b) = (self.expr(a), self.expr(b));
-                    format!("{x} >= {a} && {x} <= {b}")
-                } else {
-                    let y = self.expr(v);
-                    self.equal(&x, &t, &y)
-                };
-                self.line(&format!("if ({test}) {w} = {i};
-}}"));
+            let w = self.new_tmp();
+            let (new, w) = self.var("int64_t ", &w);
+            let none = cases.len();
+            self.line(&format!("{new}{w} = {none};"));
+            if t == Ty::Text && values().all(|(_, v)| text(v).is_some()) {
+                self.text_match(&x, values().map(|(i, v)| (i, text(v).unwrap())).collect(), &w);
+            } else {
+                for (i, v) in values() {
+                    self.line(&format!("if ({w} == {none}) {{"));
+                    let test = if let Kind::Range(a, b, _) = &v.kind {
+                        let (a, b) = (self.expr(a), self.expr(b));
+                        format!("{x} >= {a} && {x} <= {b}")
+                    } else {
+                        let y = self.expr(v);
+                        self.equal(&x, &t, &y)
+                    };
+                    self.line(&format!("if ({test}) {w} = {i};\n}}"));
+                }
             }
-        }
+            (0..none).map(|i| format!("{w} == {i}")).collect()
+        };
         let before = self.now.clone();
         // what is true after the ways already written, and whether they all stop before
         let (mut after, mut dead) = (HashMap::new(), true);
@@ -971,7 +976,7 @@ impl Gen<'_> {
                 self.compare(what, Op::Ge, all);
                 self.compare(what, Op::Le, all);
             }
-            self.line(&format!("{} ({w} == {i}) {{", if i > 0 { "} else if" } else { "if" }));
+            self.line(&format!("{} ({}) {{", if i > 0 { "} else if" } else { "if" }, tests[i]));
             self.block(&c.body);
             self.join(after, dead);
             (after, dead) = (std::mem::take(&mut self.now), std::mem::replace(&mut self.dead, false));
@@ -988,22 +993,15 @@ impl Gen<'_> {
         self.join(after, dead);
     }
     /// The first text that is equal to `x`: looks at the length first.
-    fn text_match(&mut self, what: &Expr, x: &str, all: Vec<(usize, &str)>, w: &str) {
-        if let Some(byte) = self.letter(what).filter(|_| all.iter().all(|(_, s)| s.len() == 1 && s.is_ascii())) {
-            let tests: Vec<String> = all.iter().map(|(i, s)| format!("if ({byte} == {}) {w} = {i};", s.as_bytes()[0])).collect();
-            return self.line(&tests.join("
-else "));
-        }
+    fn text_match(&mut self, x: &str, all: Vec<(usize, String)>, w: &str) {
         let mut sizes: Vec<usize> = all.iter().map(|(_, s)| s.len()).collect();
         sizes.sort();
         sizes.dedup();
         self.line(&format!("switch ({x}->len) {{"));
         for n in sizes {
-            let tests: Vec<String> = all.iter().filter(|(_, s)| s.len() == n).map(|(i, s)| format!("if (!memcmp({x}->data, {}, {n})) {w} = {i};", c_text(s))).collect();
-            self.line(&format!("case {n}:
-{}
-break;", tests.join("
-else ")));
+            let same = all.iter().filter(|(_, s)| s.len() == n);
+            let tests: Vec<String> = same.map(|(i, s)| format!("if (!memcmp({x}->data, {}, {n})) {w} = {i};", c_text(s))).collect();
+            self.line(&format!("case {n}:\n{}\nbreak;", tests.join("\nelse ")));
         }
         self.line("}");
     }
@@ -2210,11 +2208,9 @@ else ")));
                 self.line(&format!("{r} = {v};"));
                 self.def(r, t);
             }
-            self.line("break;
-}");
+            self.line("break;\n}");
         }
-        self.line("default: __builtin_unreachable();
-}");
+        self.line("default: __builtin_unreachable();\n}");
         r.map(|r| r.1)
     }
     /// `done`: the values, already computed. `copy`: see `copies`.

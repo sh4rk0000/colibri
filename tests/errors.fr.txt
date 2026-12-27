@@ -770,3 +770,15 @@ Hint: to use a function, add ( ): pass(...)
 ---
 ligne 2 : je ne m'attendais pas à `3` ici
 Conseil : pour utiliser une fonction, ajoute ( ) : pass(...)
+===
+line 6: `action` is a number, it can't become a function
+Hint: start `action` with a function, like action = hi, or write hi(...) to give its result
+---
+ligne 6 : `action` est un nombre, ça ne peut pas devenir une fonction
+Conseil : commence `action` avec une fonction, comme action = hi, ou écris hi(...) pour donner son résultat
+===
+line 6: `action` is a number, it can't become a function
+Hint: start `action` with a function, like action = hi, or write hi(...) to give its result
+---
+ligne 6 : `action` est un nombre, ça ne peut pas devenir une fonction
+Conseil : commence `action` avec une fonction, comme action = hi, ou écris hi(...) pour donner son résultat

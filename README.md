@@ -125,7 +125,7 @@ Then `./coli run examples/guess.coli` starts a first game. Everything is inside.
 <summary><b>Build Colibri yourself</b></summary>
 <br>
 
-You need [Rust](https://rustup.rs) and [Zig 0.17](https://ziglang.org/download/) in your `PATH`. Then `cargo build --release` makes `target/release/coli`.
+You need [Rust](https://rustup.rs) 1.87 or newer and [Zig 0.17](https://ziglang.org/download/) in your `PATH`. Then `cargo build --release` makes `target/release/coli`.
 
 </details>
 

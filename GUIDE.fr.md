@@ -369,7 +369,7 @@ print(sum(results))
 
 Partager le travail ne coûte que quelques millionièmes de seconde, donc un jeu peut le faire à chaque image. Ça vaut le coup quand tous les tours ensemble prennent plus de temps que ça, ou attendent Internet : `pages = parallel [web.get(a) for a in addresses]`.
 
-À l'intérieur, une fonction peut tout lire, mais elle ne peut changer que ce qu'elle a créé. Donne le résultat avec `return`. Colibri le vérifie, donc les cœurs ne peuvent jamais se gêner.
+À l'intérieur, une fonction peut tout lire, mais elle ne peut changer que ce qu'elle a créé. Donne le résultat avec `return`. Colibri le vérifie, donc les cœurs ne peuvent jamais se gêner. Seul le vrai programme le vérifie : `coli step`, le pas à pas de Blockibri et la page pour essayer Colibri font les tours l'un après l'autre, et le laissent passer.
 
 ## Internet : `web`
 

@@ -1019,3 +1019,25 @@ if true
 ---
 line 2: I didn't expect `3` here
 Hint: to use a function, add ( ): pass(...)
+===
+func hi()
+    print("hi")
+thing Button
+    name = ""
+    action = 0
+b = Button("ok", hi)
+b.action()
+---
+line 6: `action` is a number, it can't become a function
+Hint: start `action` with a function, like action = hi, or write hi(...) to give its result
+===
+func hi()
+    print("hi")
+thing Button
+    action = 0
+b = Button()
+b.action = hi
+b.action()
+---
+line 6: `action` is a number, it can't become a function
+Hint: start `action` with a function, like action = hi, or write hi(...) to give its result

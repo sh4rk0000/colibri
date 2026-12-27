@@ -539,6 +539,10 @@ decimal and whole numbers are mixed: write 1.0 instead of 1
     des nombres entiers et des nombres à virgule sont mélangés : écris 1.0 au lieu de 1
 `{name}` is {kind}, it can't become {kind2}
     `{name}` est {kind}, ça ne peut pas devenir {kind2}
+`{name}` is {kind}, it can't become a function
+    `{name}` est {kind}, ça ne peut pas devenir une fonction
+start `{name}` with a function, like {name2} = {function}, or write {function2}(...) to give its result
+    commence `{name}` avec une fonction, comme {name2} = {function}, ou écris {function2}(...) pour donner son résultat
 use another name for the new value
     prends un autre nom pour la nouvelle valeur
 the length can't be changed directly

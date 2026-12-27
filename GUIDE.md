@@ -369,7 +369,7 @@ print(sum(results))
 
 Sharing the work costs only a few millionths of a second, so a game can do it in every picture. It is worth it when all the turns together take longer than that, or wait for the Internet: `pages = parallel [web.get(a) for a in addresses]`.
 
-Inside, a function can read everything, but only change what it made itself. Give the result with `return`. Colibri checks it, so the cores can never disturb each other.
+Inside, a function can read everything, but only change what it made itself. Give the result with `return`. Colibri checks it, so the cores can never disturb each other. Only the real program checks this: `coli step`, the steps of Blockibri and the page to try Colibri do the turns one after the other, and let it pass.
 
 ## The Internet: `web`
 

@@ -1001,6 +1001,16 @@ impl Checker {
             _ => err_hint(e.at, "this is a function, it needs ( ) to be used", "add ( ) after it"),
         }
     }
+    /// The same for a field: with a function, the ( ) are not always what is missing.
+    fn field_mismatch<T>(&self, name: &str, old: &Ty, new: &Ty, at: Pos) -> Res<T> {
+        match (self.top(new), &self.function) {
+            (Ty::Func(_), Kind::Name(f) | Kind::Field(_, f)) if self.calls_values => {
+                let hint = format!("start `{name}` with a function, like {name} = {f}, or write {f}(...) to give its result");
+                err_hint(at, format!("`{name}` is {}, it can't become a function", self.describe(old)), hint)
+            }
+            _ => self.mismatch(name, old, new, at),
+        }
+    }
     fn mismatch<T>(&self, name: &str, old: &Ty, new: &Ty, at: Pos) -> Res<T> {
         if let Ty::Func(_) = self.top(new) {
             return self.no_call(&Expr { id: 0, at, kind: self.function.clone() });
@@ -1061,7 +1071,7 @@ impl Checker {
                     }
                 }
                 if !self.give(&ty, val, at) {
-                    return self.mismatch(name, &ty, val, at);
+                    return self.field_mismatch(name, &ty, val, at);
                 }
                 Ok(())
             }
@@ -1855,7 +1865,7 @@ impl Checker {
                     let t = self.given(cx, v)?;
                     let f = self.things[k].fields[i].1.clone();
                     if !self.give(&f, &t, v.at) {
-                        return self.mismatch(names[i].0, &f, &t, v.at);
+                        return self.field_mismatch(names[i].0, &f, &t, v.at);
                     }
                 }
             }

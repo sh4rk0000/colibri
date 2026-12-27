@@ -43,6 +43,9 @@ jobs:
         timeout-minutes: 8
         if: runner.os == 'Linux'
         run: bash .github/show.sh xvfb-run -s "-screen 0 800x600x24" python3 tests/window.py
+      - name: Another user of the computer can't use coli blocks (Linux)
+        if: runner.os == 'Linux'
+        run: bash .github/show.sh bash .github/other-user.sh target/release/coli
       - name: The installer
         if: runner.os != 'Linux'
         shell: bash

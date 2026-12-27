@@ -55,7 +55,7 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
   #name{position:absolute;opacity:0;pointer-events:none}
   .bar{padding-left:10px}select{flex:1;min-width:0;max-width:none}
 }
-@media (max-width:480px){nav{visibility:hidden;width:0}} /* a phone needs the room */
+@media (max-width:480px){nav a:not(:first-child){display:none}h1{font-size:18px}} /* a phone needs the room */
 @media (prefers-reduced-motion:reduce){#run:active{transform:none}}
 </style>
 <header>

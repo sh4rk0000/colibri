@@ -134,6 +134,9 @@ pub struct Run<'a, W> {
     fields: Vec<Vec<K>>,
     rng: [u64; 4],
     depth: u32,
+    /// How many functions can be running, and the last address of the stack that they can use. A web page
+    /// has little room and doesn't say how much; `coli step` goes as far as the real program.
+    pub deepest: (u32, usize),
     at_line: u32,
     files: HashMap<String, String>,
     /// real files that the program deleted
@@ -351,6 +354,7 @@ impl<'a, W: World> Run<'a, W> {
             vars: vec![],
             rng,
             depth: 0,
+            deepest: (5000, 0),
             at_line: 0,
             files: HashMap::new(),
             gone: vec![],
@@ -386,7 +390,6 @@ impl<'a, W: World> Run<'a, W> {
         if self.prog.included[at.file as usize] {
             return Ok(());
         }
-        self.calls.truncate(self.depth as usize); // a `catch` leaves several functions at once
         let mut s = self.steps.take().unwrap();
         let go = s.step(self, at);
         self.steps = Some(s);
@@ -1319,7 +1322,6 @@ impl<'a, W: World> Run<'a, W> {
     /// For `steps`: this function starts.
     fn follow(&mut self, h: &Here, at: Pos) {
         if self.steps.is_some() {
-            self.calls.truncate(self.depth as usize - 1);
             self.calls.push((h.clone(), at));
         }
     }
@@ -1327,6 +1329,7 @@ impl<'a, W: World> Run<'a, W> {
     fn after(&mut self, base: usize, r: R<()>) -> R<Option<V>> {
         self.vars.truncate(base);
         self.depth -= 1;
+        self.calls.truncate(self.depth as usize); // their variables are gone: nobody can look at them any more
         match r {
             Err(Stop::Return(v)) => Ok(v),
             Ok(()) => Ok(None),
@@ -1396,8 +1399,8 @@ impl<'a, W: World> Run<'a, W> {
         if inside(f.at) && !inside(e.at) {
             self.at_line = e.at.code();
         }
-        self.depth += 1;
-        if self.depth > 5000 {
+        let here = 0u8;
+        if self.depth >= self.deepest.0 || (&raw const here as usize) < self.deepest.1 {
             return bad(f.at.code(), "a function calls itself too many times without stopping");
         }
         let base = self.vars.len();
@@ -1405,6 +1408,7 @@ impl<'a, W: World> Run<'a, W> {
         for (p, v) in self.c.insts[i].params.iter().zip(args) {
             self.vars[base + p] = self.conv(v.unwrap(), self.kinds[i][*p], 0)?;
         }
+        self.depth += 1; // the last: `after` takes it away, and only for a function that started
         Ok(base)
     }
     fn new_thing(&mut self, i: usize) -> R<Rc<Obj>> {

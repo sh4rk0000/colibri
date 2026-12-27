@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Hunts for crashes. tests/fuzz.py [rounds] [seed] [web]
+"""Hunts for crashes. tests/fuzz.py [rounds] [seed] [web] [step]
 1. breaks good programs at random: the compiler must never crash, and what it accepts must compile
    (`coli tidy` must not crash either, nor change what they do)
 2. writes random programs in Colibri and in Python: both must print the same thing
-   (with `web`, also as a web page that waits at random places and cleans its memory all the time)"""
+   (with `web`, also as a web page that waits at random places and cleans its memory all the time,
+   with `step`, also line by line, forwards and backwards)"""
 import atexit, glob, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__))
@@ -447,6 +448,17 @@ def in_page(f, src, r, want):
     if p.returncode: return ("no web page", src, p.stderr.decode())
     got = subprocess.run(engine + [f + "w.html", "0"], capture_output=True, timeout=60).stdout
     if want.strip() != re.sub(rb"^ERROR .*\n+", b"", got).strip(): return ("different in a web page", src, got.decode()[-600:])
+if "step" in sys.argv: import steps
+def line_by_line(f, src, r, want, stopped):
+    moves = lambda: r.choice(["next", "next", "stepIn", "stepIn", "stepIn", "stepOut", "stepBack", "reverseContinue" if r.random() < .05 else "next"])
+    for choose in (lambda: "continue", moves):
+        try: shown, problem = steps.editor(coli, f + ".coli", choose)
+        except AssertionError as e: return ("broken steps", src, str(e))
+        if shown.encode() != want or (problem is not None) != stopped: return ("different line by line", src, f"{problem}\n{shown[-500:]}")
+    keys = "".join(r.choice(["\n", "i", "i", "o", "b", f"{r.randint(1, 60)}\n"]) for _ in range(60))
+    for k in ("gbbbiiiq", keys + "gbq"):
+        code, _, says = steps.keyboard(coli, f + ".coli", k)
+        if code or says: return ("broken keys", src, says)
 def compare(i):
     r = random.Random(seed * 7919 + i)
     body = Gen(r).block(3, 0) + [("print(i0, gi, t0, l0, l1, gl, len(l0), g0, gg, p0.a, gp.a, p1.items)",) * 2]
@@ -471,10 +483,11 @@ def compare(i):
         x, y = p.stdout.decode().split("\n"), q.stdout.decode().split("\n")
         diff = next((f"line {n}: {u!r} instead of {v!r}" for n, (u, v) in enumerate(zip(x, y)) if u != v), "")
         return ("different from python", a, p.stderr.decode() + diff + q.stderr.decode()[-200:])
+    if "step" in sys.argv and (wrong := line_by_line(f, a, r, q.stdout, q.returncode != 0)): return wrong
     if engine and (wrong := in_page(f, a, r, q.stdout)): return wrong
     return "ok" if not q.returncode else "stopped"
 
-with ThreadPoolExecutor(3 if engine else os.cpu_count()) as ex:
+with ThreadPoolExecutor(3 if engine or "step" in sys.argv else os.cpu_count()) as ex:
     for name, f, n in (("broken programs", mutate, rounds * 10), ("programs compared with python", compare, rounds)):
         good = 0
         for x in ex.map(f, range(n)):

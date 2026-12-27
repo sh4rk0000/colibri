@@ -1051,8 +1051,8 @@ Open this address in your browser.
 {file} is not a program of this folder
     {file} n'est pas un programme de ce dossier
 
-this program can't be shown step by step
-    ce programme ne peut pas être montré pas à pas
+Sorry, this is a mistake of `coli step`, not of your program: to run it without the steps, use `coli run`
+    Désolé, c'est une erreur de `coli step`, pas de ton programme : pour le lancer sans les pas, utilise `coli run`
 
 // coli watch
 {file} starts again

@@ -31,7 +31,7 @@ export class Steps {
     const news = await (this.asking ??= this.app.engine.steps([[this.seed, this.time, this.raw, COUNT, this.date].join(" "), this.text, ...this.answers].join("\0"), this.name));
     if (!this.asking || !this.alive) return;
     this.asking = null;
-    if (!news.steps) { this.result.mistake(news.mistake ?? { message: news.error || t("lost") }); return this.stop(); }
+    if (!news.steps) { this.result.mistake(news.crashed ? { message: t("noSteps") } : news.mistake ?? { message: news.error || t("lost") }); return this.stop(); }
     this.raw += news.steps.length;
     for (const s of news.steps) {
       s.out = this.late + s.out;

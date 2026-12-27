@@ -9,6 +9,11 @@ site = args()[0]
 print(web.get(site + "/a b/é?x=1").lines()[0])
 print(web.get(site, {"X-Key": "secret \"1\"\nX-Bad: 2"}).find("x-key: secret \"1\" X-Bad: 2") > 0)
 print(web.post(site, "line 1\nline \"2\" \\ é @x").ends_with("[line 1\nline \"2\" \\ é @x]"))
+print(web.get(site, {"X-Key": "1\r\0X-Bad: 2"}).find("x-key: 1  X-Bad: 2") > 0)
+try
+    web.post(site, "\0" + args()[1] + "/no.txt")   # these are only data
+catch e
+    print(e, file_exists(args()[1] + "/no.txt"))
 print(web.post(site, "@Cargo.toml").ends_with("[@Cargo.toml]"), web.post(site, "").starts_with("POST / "))
 print(web.send("DELETE", site + "/x").lines()[0], web.send("PUT", site, 12).ends_with("[12]"))
 print(web.get(site + "/moved").lines()[0], web.get(site + "/empty") == "")
@@ -29,6 +34,8 @@ catch e
 const WANT: &str = r#"GET /a%20b/%C3%A9?x=1 HTTP/1.1
 true
 true
+true
+this data has a letter number 0, it can't be sent false
 true true
 DELETE /x HTTP/1.1 true
 GET /there HTTP/1.1 true

@@ -150,20 +150,19 @@ static void web_address(Show *s, Text *t) { // spaces and accents
         else sh(s, b, (size_t)snprintf(b, sizeof b, "%%%02X", c));
     }
 }
-static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int line) {
+static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Text *file, int line) {
     int shown = (int)(address->len > 200 ? 200 : address->len);
     if (!(address->len > 7 && !memcmp(address->data, "http://", 7)) && !(address->len > 8 && !memcmp(address->data, "https://", 8)))
         fail(line, "\"%.*s\" is not the address of a page (it must start with https://)", shown, address->data);
-    int file = data->len > 0 && !data->data[0]; // see web.download
-    if (!file && memchr(data->data, 0, (size_t)data->len)) fail(line, "this data has a letter number 0, it can't be sent");
+    if (memchr(data->data, 0, (size_t)data->len)) fail(line, "this data has a letter number 0, it can't be sent");
     Show in = {0}, out = {0}, err = {0}, url = {0};
     web_address(&url, address);
     SH(&in, "silent\nshow-error\nlocation\ngloboff\nmax-redirs = 10\nconnect-timeout = 20\nspeed-limit = 1\nspeed-time = 60\n"
             "proto = \"=http,https\"\nproto-redir = \"=http,https\"\nuser-agent = \"Colibri\"\nwrite-out = \"\\n%{http_code}\"\n");
     web_quote(&in, "url", url.p, (int64_t)url.len);
-    if (file) {
+    if (file->len) {
         SH(&in, "fail\n");
-        web_quote(&in, "output", data->data + 1, data->len - 1);
+        web_quote(&in, "output", file->data, file->len);
     } else if (method->len) {
         web_quote(&in, "request", method->data, method->len);
         if (data->len || !memcmp(method->data, "P", 1)) web_quote(&in, "data-raw", data->data, data->len);

@@ -23,12 +23,15 @@ func send(method, address, data = "", headers = {})
     return ask_for(address, method, headers, "{data}")
 
 func ask_for(address, method, headers, data)
-    lines = ["{name}: {value}".replace("\n", " ") for name, value in headers]
-    return _web_run(address, method, lines.join("\n"), data)
+    # nothing in a value can begin another header
+    lines = ["{name}: {value}".replace("\n", " ").replace("\r", " ").replace("\0", " ") for name, value in headers]
+    return _web_run(address, method, lines.join("\n"), data, "")
 
 # Saves a page or a file on this computer.
 func download(address, file)
-    _web_run(address, "", "", "\0" + file)
+    if file == "" or "\0" in file
+        fail("\"{file}\" can't be the name of a file")
+    _web_run(address, "", "", "", file)
 
 # Makes a text safe inside an address: "a b" becomes "a%20b".
 func encode(t)

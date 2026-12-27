@@ -22,7 +22,7 @@ section{display:flex;flex-direction:column;min-height:0;background:var(--card);b
 .bar{display:flex;align-items:center;gap:8px;min-height:54px;padding:8px 10px 8px 16px;border-bottom:1px solid var(--line)}
 .bar h2{margin:0 auto 0 0;font-size:15px;font-weight:600}
 button,select{font:inherit;white-space:nowrap;font-size:15px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer}
-select{padding:0 8px;max-width:180px}
+select{padding:0 8px;max-width:180px;min-width:0}
 button:hover,select:hover{background:var(--hit)}
 #run{background:var(--brand);border-color:var(--brand);color:var(--on);font-weight:650;min-width:84px}
 #run:hover{filter:brightness(1.08)}
@@ -38,6 +38,12 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
 .k{color:var(--key)}.s{color:var(--str)}.n{color:var(--num)}.f{color:var(--fn)}.c{color:var(--com)}
 #out{line-height:1.28;flex:1;min-height:0;overflow:auto;margin:0;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
 #out .bad{color:var(--red)}#out .me{color:var(--brand)}#out .note{color:var(--soft)}
+#stage{display:flex;justify-content:center;background:#000;border-bottom:1px solid var(--line)}
+#stage[hidden]{display:none}
+#screen{display:block;outline:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#typist{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px}
+#keys button{position:fixed;z-index:1;min-width:58px;height:58px;padding:0 12px;border-radius:16px;background:var(--card);font-size:20px;opacity:.85;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#keys button.down{background:var(--hit)}
 #ask{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
 #ask[hidden]{display:none}
 #ask input{flex:1;min-width:0;height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--back);color:inherit}
@@ -45,17 +51,17 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
   body{height:auto;min-height:100%}
   header{padding:10px 14px}main{grid-template-columns:minmax(0,1fr);padding:0 14px 14px}
   .edit{height:52vh;flex:none}#out{min-height:32vh}
-  nav a:first-child{display:none}
+  nav a:nth-child(2){display:none}
   #name{position:absolute;opacity:0;pointer-events:none}
   .bar{padding-left:10px}select{flex:1;min-width:0;max-width:none}
 }
-@media (max-width:480px){nav{visibility:hidden;width:0}} /* a phone needs the room */
+@media (max-width:480px){nav a:not(:first-child){display:none}h1{font-size:18px}} /* a phone needs the room */
 @media (prefers-reduced-motion:reduce){#run:active{transform:none}}
 </style>
 <header>
   <img src="logo.svg" alt="">
   <h1 data-t="text">Try Colibri</h1>
-  <nav><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
+  <nav><a data-t="text" href="games.html">Games</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
   <select id="language" data-t="aria-label" aria-label="Language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
 </header>
 <main>
@@ -70,10 +76,15 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
   </section>
   <section data-t="aria-label" aria-label="Result">
     <div class="bar"><h2 data-t="text">Result</h2><span id="state" role="status" style="color:var(--soft);font-size:15px;padding-right:8px"></span></div>
+    <div id="stage" hidden><canvas id="screen" tabindex="0"></canvas></div>
     <pre id="out" tabindex="0" data-t="aria-label" aria-label="What the program shows"></pre>
     <form id="ask" hidden><input id="answer" data-t="aria-label placeholder" aria-label="Your answer" placeholder="Your answer" autocomplete="off"><button data-t="text">Answer</button></form>
   </section>
 </main>
+<input id="typist" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" tabindex="-1" aria-hidden="true" hidden>
+<div id="keys" hidden></div>
+<script src="window.js"></script>
+<script src="language.js"></script>
 <script>
 const EXAMPLES = {
   "First steps": `name = "Ada"
@@ -147,6 +158,38 @@ print()
 print("mean:", round(stats.mean(points.values()), 1))
 print(chart.line([round(sin(i / 4) * 10) for i in 0 to 50]))
 `,
+  "A small game": `import game
+
+game.open("Catch the lemons", 400, 420)
+x = 200                        # the basket
+lemons = [[random(20, 380), i * -120] for i in 1 to 4]
+score = 0
+missed = 0
+while game.running()
+    if game.key("left")
+        x = max(x - 6, 40)
+    if game.key("right")
+        x = min(x + 6, 360)
+    game.clear("#0e2a38")
+    for lemon in lemons
+        lemon[1] += 2 + score // 5
+        caught = lemon[1] > 370 and abs(lemon[0] - x) < 48
+        if caught
+            score += 1
+            game.beep(500 + score * 10)
+        else if lemon[1] > 420
+            missed += 1
+        if caught or lemon[1] > 420
+            lemon[0] = random(20, 380)
+            lemon[1] = -20
+        game.circle(lemon[0], lemon[1], 11, "yellow")
+    game.rect(x - 40, 380, 80, 22, "orange", 8)
+    game.text("{score}", 20, 12, size = 34)
+    game.text("missed: {missed} / 10", 210, 20, "gray", 18)
+    if missed >= 10
+        break
+print("You caught {score} lemons!")
+`,
   "Prime numbers": `# all the prime numbers up to a million
 size = 1000000
 prime = [true] * (size + 1)
@@ -177,27 +220,12 @@ print("{place.text("name")}, {place.text("country")}: {now.number("current.tempe
 };
 const $ = id => document.getElementById(id), code = $("code"), out = $("out");
 
-// ---- languages: the page is written in English, and fr.txt (languages/fr.txt) has the French
-let language = "en", words = {}; // English -> translation
-const t = s => words[s] ?? s;
 /** The lines of an example that have a translation. */
 const example = k => EXAMPLES[k].split("\n").map(l => l.replace(/\S.*/, t)).join("\n");
 async function speak(name) {
   const before = shown && code.value === example(shown);
-  words = {};
-  if (name !== "en") {
-    let key = "";
-    try {
-      for (const l of (await (await fetch(name + ".txt")).text()).split("\n")) l.startsWith("    ") ? words[key] = l.slice(4) : key = l;
-    } catch { name = "en"; }
-  }
-  language = $("language").value = document.documentElement.lang = name;
-  for (const e of document.querySelectorAll("[data-t]")) for (const what of e.dataset.t.split(" ")) {
-    const first = "first-" + what, now = what === "text" ? e.textContent : e.getAttribute(what);
-    if (!e.hasAttribute(first)) e.setAttribute(first, now);
-    const s = t(e.getAttribute(first));
-    what === "text" ? e.textContent = s : e.setAttribute(what, s);
-  }
+  await translate(name);
+  $("language").value = language;
   $("pick").innerHTML = `<option value="" disabled selected>${t("Examples")}</option>` + Object.keys(EXAMPLES).map(k => `<option value="${k}">${t(k)}</option>`).join("");
   if (before) put(example(shown));
 }
@@ -207,11 +235,6 @@ $("language").onchange = e => {
   try { localStorage.setItem("language", e.target.value); } catch {}
   speak(e.target.value);
 };
-function wanted() {
-  let list = [...navigator.languages || []];
-  try { list.unshift(localStorage.getItem("language") || ""); } catch {}
-  return list.map(l => l.slice(0, 2)).find(l => l === "en" || l === "fr") || "en";
-}
 
 const KEYS = new Set("if else elif while repeat for in func thing return break continue and or not true false global self try catch to step import use as parallel".split(" "));
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -256,17 +279,39 @@ function make() {
   worker = new Worker("worker.js");
   worker.onmessage = e => {
     if (e.data.out !== undefined) return show(e.data.out);
+    if (e.data.state === undefined) return inWindow(e.data);
     if (e.data.state === 2) { $("ask").hidden = false; $("answer").value = ""; $("answer").focus(); state(true, t("waiting for you")); return; }
     if (e.data.problem) say("bad", t("Error: {message}").replace("{message}", t(e.data.problem)) + "\n");
-    if (!out.textContent) say("note", t("The program is finished. It showed nothing: use print(...)"));
+    win.stop();
+    if (!out.textContent && $("stage").hidden) say("note", t("The program is finished. It showed nothing: use print(...)"));
     state(false, e.data.state ? t("stopped by an error") : t("finished"));
   };
   worker.onerror = () => { say("bad", t("This browser can't run Colibri.")); state(false, ""); };
 }
-function go() { skip = seen; state(true, t("running")); worker.postMessage({ code: code.value, answers, seed, language }); }
+function go() { skip = seen; state(true, t("running")); worker.postMessage({ code: code.value, answers, seed, language, dots: Math.min(devicePixelRatio || 1, 2) }); }
+
+// ---- the window of the program
+let last = {};
+const win = makeWindow({
+  screen: $("screen"), typist: $("typist"), keys: $("keys"),
+  room: () => [out.clientWidth, Math.max(out.parentNode.clientHeight - 54 - 70, 200)], // the bar above, some text below
+  mine: () => [$("screen"), $("typist")].includes(document.activeElement),
+  call: new Proxy({}, { get: (_, call) => (...args) => worker.postMessage({ call, args }) }),
+  state: () => last,
+  wake() {}, // what happens wakes the worker
+});
+function inWindow(m) {
+  if (m.open) { $("stage").hidden = false; win.open(...m.open); $("stage").scrollIntoView({ block: "nearest" }); }
+  if (m.show) win.show(...m.show);
+  if (m.after) { last = m.after; win.after(); }
+  if (m.hear) win.sound(), win.hear(m.hear);
+  if (m.copy !== undefined) win.copy(m.copy);
+  if (m.full !== undefined) win.full(m.full);
+  if (m.close) $("stage").hidden = true;
+}
 function run() {
-  if (busy) { worker.terminate(); make(); $("ask").hidden = true; say("note", "\n" + t("Stopped.")); return state(false, t("stopped")); }
-  out.textContent = ""; room = 0; answers = []; seen = 0; seed = Math.random();
+  if (busy) { worker.terminate(); win.stop(); make(); $("ask").hidden = true; say("note", "\n" + t("Stopped.")); return state(false, t("stopped")); }
+  out.textContent = ""; $("stage").hidden = true; room = 0; answers = []; seen = 0; seed = Math.random();
   $("ask").hidden = true;
   go();
 }

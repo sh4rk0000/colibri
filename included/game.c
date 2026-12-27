@@ -36,6 +36,7 @@ static struct {
     uint8_t button[3], click[3]; // left, right, middle
     double wheel;
     int typing; // the program reads what is typed
+    int writing; // a field has the focus in this image: a phone shows its keyboard
     Typed *typed;
     int typed_n, typed_max;
     Pad pads[PADS], raw[PADS]; // raw: what the system says
@@ -48,6 +49,10 @@ static struct {
     double next;
 } game;
 
+#ifdef __wasm__
+PAGE(image) void page_image(double rest); // and not before `rest`, if nothing happens
+static uint64_t asked; // the keys that the program looks at, one bit for each: a phone shows them
+#endif
 static void sys_open(const char *title, int line); // sets game.base, and says the size with game_event_size
 static void sys_events(void);
 static void sys_wait(double most); // until something happens
@@ -267,9 +272,7 @@ static void pads_read(void) {
         game.pads[i] = p;
     }
 }
-// Shows the image. `rest`: when nothing happens, wait for that many seconds instead of 1/60.
-static uint8_t game_running(double rest, int line) {
-    game_need(line);
+static void game_shown(void) { // this image is finished
     out_flush();
     if (!game.hidden && !game.closed) sys_show();
     memset(game.hit, 0, sizeof game.hit);
@@ -280,6 +283,30 @@ static uint8_t game_running(double rest, int line) {
     game.calm = game.news ? 0 : game.calm + 1;
     game.news = 0;
     game.image++;
+}
+static uint8_t game_next(int line) { // and here comes another one
+    game.writing = 0;
+    if (game.with_pads) pads_read();
+    game_resize();
+    game_clip(0, 0, game.w, game.h, line);
+    return !game.closed;
+}
+// Shows the image. `rest`: when nothing happens, wait for that many seconds instead of 1/60.
+static uint8_t game_running(double rest, int line) {
+    game_need(line);
+#ifdef __wasm__
+    if (waking) {
+        waking = 0;
+        return game_next(line);
+    }
+    game_shown();
+    if (game.hidden && game.images-- <= 0) return 0;
+    if (game.hidden) game_play();
+    page_image(rest > 0 && !game.news && game.calm > 1 ? fmin(rest, 3600) : 0);
+    pausing = 1;
+    return 0;
+#endif
+    game_shown();
     if (game.hidden) {
         if (game.images-- <= 0) return 0;
         game_play();
@@ -296,10 +323,7 @@ static uint8_t game_running(double rest, int line) {
             sys_events(); // what happened meanwhile
         } else if (left < -0.25) game.next = now_seconds(); // too slow: don't try to catch up
     }
-    if (game.with_pads) pads_read();
-    game_resize();
-    game_clip(0, 0, game.w, game.h, line);
-    return !game.closed;
+    return game_next(line);
 }
 static void game_close(int line) {
     game_need(line);
@@ -708,6 +732,9 @@ static uint8_t game_key(Text *name, int64_t how, int line) { // 0: is it down, 1
     game_need(line);
     int i = name_find(key_names, KEYS, name);
     if (i < 0) fail(line, "the key \"%.*s\" doesn't exist (try left, right, up, down, space, enter, escape, or a letter)", short_len(name), name->data);
+#ifdef __wasm__
+    asked |= 1ull << i;
+#endif
     return how == 0 ? game.down[i] || game.hit[i] : how == 1 ? game.hit[i] : game.again[i];
 }
 static Text *game_typed(int line) {
@@ -724,6 +751,10 @@ static ListP *game_edits(int line) { // letters and names of keys, in the right 
     ListP *l = lP_new(game.typed_n);
     for (int i = 0; i < game.typed_n; i++) lP_add(l, t_new(game.typed[i].t, strlen(game.typed[i].t)));
     return l;
+}
+static void game_writing(int line) {
+    game_need(line);
+    game.writing = 1;
 }
 static void game_copy(Text *t, int line) {
     game_need(line);

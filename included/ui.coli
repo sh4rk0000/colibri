@@ -507,6 +507,7 @@ func field(value, hint = "", secret = false)
         s.first = id
     shown = "•" * len(value) if secret else value
     if s.focus == id
+        _game_writing()
         if s.typing != id                    # it just got the focus
             s.typing = id
             s.slide = 0.0

@@ -20,10 +20,12 @@ mod included;
 mod language;
 mod names;
 mod packages;
+mod page;
 mod ranges;
 mod ready;
 mod syntax;
 mod tidy;
+mod web;
 
 use command::{program, HELP};
 use std::collections::hash_map::DefaultHasher;
@@ -43,6 +45,8 @@ const TARGETS: &[(&str, &str, &str)] = &[
     ("--mac", "x86_64-macos", "-mac-intel"),
 ];
 
+/// What a browser can run.
+const WEB: &str = "wasm32-wasi";
 /// What `coli run` makes, when zig does it: the same as `coli build` for this system, so that the
 /// libraries prepared in the downloads serve for both.
 const HERE: &str = if cfg!(windows) {
@@ -144,12 +148,21 @@ fn json(text: &str) -> String {
     out + "\""
 }
 
-fn to_c(file: &str) -> (String, String) {
+/// The program in C, the runtime then the rest, and what `look` finds in it.
+fn to_c_with<T>(file: &str, web: bool, look: impl Fn(&check::Checker) -> T) -> ((String, String), T) {
     let (c, files) = load(file);
+    if let Some(at) = web.then(|| web::cannot(&c)).flatten() {
+        let e = syntax::err_hint::<()>(at, "a web page can't open connections, and nobody can visit it", "web.get and web.post work, for the sites that allow it");
+        show_error(&files, &e.unwrap_err())
+    }
+    let seen = look(&c);
     let modules = || included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name));
     let words = language::for_programs(&modules().map(|m| m.name).collect::<Vec<_>>());
     let more: String = modules().map(|m| m.c).collect();
-    gen::generate(&c, &files.names, &(words + RUNTIME + &more))
+    (gen::generate(&c, &files.names, &(words + RUNTIME + &more), web), seen)
+}
+fn to_c(file: &str) -> (String, String) {
+    to_c_with(file, false, |_| ()).0
 }
 
 /// Zig comes next to `coli`: in `zig/` or `toolchain/zig/`, here or in a parent folder.
@@ -344,7 +357,12 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
             c.arg("-include-pch").arg(p);
         }
         c.arg(&src).arg("-o").arg(&tmp);
-        if cc.windows {
+        if target == Some(WEB) {
+            c.args(["-mexec-model=reactor", "-Wl,-z,stack-size=2097152"]); // twice what rt_init expects
+            if front.starts_with(web::TRIES) {
+                c.args(["-mllvm", "-wasm-enable-sjlj", "-mexception-handling"]);
+            }
+        } else if cc.windows {
             c.args(["-lshell32", "-lws2_32", "-luser32", "-lgdi32", "-lwinmm", "-Wl,--stack,67108864"]); // 64 MB, like rt_init expects
         } else {
             c.arg("-lm");
@@ -358,7 +376,7 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
         })
     };
     write(&[program]);
-    let quick = precompile(front, &cc, &cache, &work).is_some_and(|p| {
+    let quick = target != Some(WEB) && precompile(front, &cc, &cache, &work).is_some_and(|p| {
         let ok = make(Some(&p)).status.success();
         if !ok {
             // damaged, or made by another compiler
@@ -438,18 +456,29 @@ fn build(opts: &[String]) {
     let mut name = None;
     let mut file = None;
     let mut systems: Vec<&str> = vec![];
+    let (mut web, mut with) = (false, vec![]);
     let mut it = opts.iter();
     while let Some(o) = it.next() {
         match o.as_str() {
             "-o" => name = Some(it.next().unwrap_or_else(|| stop("Error: -o needs a name after it")).clone()),
             "--windows" | "--linux" | "--mac" => systems.push(o),
+            "--web" => web = true,
+            "--with" => with.push(it.next().unwrap_or_else(|| stop("Error: --with needs the name of a file or a folder")).clone()),
             f if !f.starts_with('-') && file.is_none() => file = Some(f),
-            _ => stop(&format!("Error: I don't know the option {o}\nHint: coli build game.coli --windows --linux --mac -o name")),
+            _ => stop(&format!("Error: I don't know the option {o}\nHint: coli build game.coli --windows --linux --mac --web -o name")),
         }
     }
     let file = &program(file, "build");
-    let (front, code) = to_c(file);
     let name = name.unwrap_or_else(|| Path::new(file).with_extension("").to_string_lossy().into_owned());
+    if web {
+        build_page(file, &name, &with);
+        if systems.is_empty() {
+            return;
+        }
+    } else if !with.is_empty() {
+        stop("Error: --with is only for --web: the other programs find their files on the computer");
+    }
+    let (front, code) = to_c(file);
     let picked: Vec<_> = TARGETS.iter().filter(|t| systems.is_empty() || systems.contains(&t.0)).collect();
     clean(&cache_dir());
     say_first_time(&picked.iter().map(|t| Some(t.1)).collect::<Vec<_>>());
@@ -464,6 +493,30 @@ fn build(opts: &[String]) {
             });
         }
     });
+}
+
+fn build_page(file: &str, name: &str, with: &[String]) {
+    let ((front, code), files) = to_c_with(file, true, |c| page::files(c, Path::new(file), with));
+    let out = format!("{}.html", name.strip_suffix(".html").unwrap_or(name));
+    say_first_time(&[Some(WEB)]);
+    let made = cache_dir().join(format!("{}.wasm", std::process::id()));
+    compile(&front, &code, Some(WEB), &made);
+    let title = Path::new(file).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let page = std::fs::read(&made).map(|b| page::make(&title, &b, &files));
+    let _ = std::fs::remove_file(&made);
+    if let Err(e) = page.and_then(|p| std::fs::write(&out, p)) {
+        stop(&format!("Error: can't write {out} ({e})"));
+    }
+    let size = std::fs::metadata(&out).map_or(0, |m| m.len() / 1024);
+    let names: Vec<&str> = files.inside.iter().map(|f| f.0.as_str()).collect();
+    if names.is_empty() {
+        println!("made {out} ({size} KB)");
+    } else {
+        println!("made {out} ({size} KB) with {}", names.join(", "));
+    }
+    if !files.left_out.is_empty() {
+        println!("not inside, because the program writes it: {} (--with puts it in)", files.left_out.join(", "));
+    }
 }
 
 fn start() {
@@ -501,8 +554,10 @@ fn start() {
         Some("add") => packages::add(after),
         Some("remove") => packages::remove(after),
         Some(what @ ("update" | "uninstall")) => command::installer(what),
-        Some("c") => {
-            let (front, code) = to_c(&file("c")); // for people who work on Colibri
+        Some("c") => { // for people who work on Colibri
+            let web = after.first().is_some_and(|a| a == "--web");
+            let file = program(after.get(web as usize).map(|s| s.as_str()), "c");
+            let (front, code) = to_c_with(&file, web, |_| ()).0;
             print!("{front}{code}")
         }
         Some(f) if f.ends_with(".coli") => run(&program(Some(f), "run"), after),

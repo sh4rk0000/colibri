@@ -13,6 +13,7 @@ Colibri, the tiny fast language
   coli check game.coli      look for mistakes without running
   coli tidy game.coli       put its spaces and empty lines in order (or a whole folder)
   coli build game.coli      make the programs for Windows, Linux and Mac
+  coli build --web game.coli  make a web page that plays it
 
   coli add table            get a package, then write `import table`
   coli add user/project     the same, from github.com/user/project
@@ -22,6 +23,7 @@ Colibri, the tiny fast language
 Options:
   coli build --windows --linux --mac    only these systems
   coli build -o name                    name of the program
+  coli build --web --with levels        also put this file or folder in the page
   coli tidy --check                     only say which files are not tidy
 
 Other:

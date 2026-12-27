@@ -148,6 +148,7 @@ const NATIVES: &[Native] = &[
     n("_game_key", "ti", 'b'),
     n("_game_typed", "", 't'),
     n("_game_edits", "", 'T'),
+    n("_game_writing", "", ' '),
     n("_game_copy", "t", ' '),
     n("_game_paste", "", 't'),
     n("_game_mouse", "b", 'i'),

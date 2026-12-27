@@ -1,0 +1,157 @@
+# `wait` everywhere: in a web page, each one leaves all the functions, then comes back to this line
+func slow(x)
+    wait(0)
+    return x
+
+func add(a, b)
+    return slow(a) + slow(b)
+print(slow(1) + add(slow(2), slow(3)) * slow(4), "{slow("a")}{slow("b")}" + slow("c"))
+print([slow(i) for i in 1 to 5 if slow(i) % 2 == 1], {"a": slow(1), slow("b"): 2}, [slow([1]), slow([2, 3])])
+print(slow(true) and slow(false) or slow(true), slow(5) if slow(1) > 2 else slow(6), slow("x") in slow(["x", "y"]))
+
+# loops of every kind, with break, continue and return in the middle
+func search(l, n)
+    for i, x in l
+        for k in 1 to 3
+            wait(0)
+            if x == n and k == 2
+                return "{x} at {i}"
+            if k == 2
+                break
+        if x == "b"
+            continue
+        wait(0)
+    return "not there"
+print(search(["a", "b", "c"], "c"), search(["a"], "z"))
+total = 0
+for c in "héé!"
+    wait(0)
+    total += 1 if slow(c) == "é" else 10
+for k, v in {"x": 1, "y": 2}
+    wait(0)
+    total += v * len(k)
+for x in 0 to 1 step 0.25
+    total += slow(x)
+for i in 10 to 1 step -3
+    wait(0)
+    total += i
+n = 0
+while slow(n) < 5
+    n += 1
+    if n == 3
+        continue
+    total += slow(n)
+repeat 3
+    total += slow(100)
+repeat
+    wait(0)
+    total += 1000
+    if total > 3000
+        break
+print(total)
+
+# lists that are read without checks, before and after a wait
+l = [i * i for i in 0 to 20]
+sum = 0
+for i in 1 to 19
+    sum += l[i - 1] + l[i + 1]
+    if i % 7 == 0
+        wait(0)
+l[slow(3)] += slow(5)
+l[slow(4)], l[5] = slow(1), slow(2)
+print(sum, l[3 to 5])
+
+# errors
+func risky(n)
+    wait(0)
+    if n % 3 == 0
+        fail("no {n}")
+    return n
+done = []
+for i in 1 to 7
+    try
+        wait(0)
+        try
+            done.add(risky(i))
+        catch e
+            wait(0)
+            done.add(-i)
+            if i == 6
+                fail("again: {slow(e)}")
+        wait(0)
+    catch e
+        wait(0)
+        print(e)
+print(done)
+func early(l)
+    for x in l
+        try
+            wait(0)
+            if x == 1
+                continue
+            if x == 2
+                return slow("two")
+            risky(x)
+        catch
+            wait(0)
+            break
+    return "end"
+print(early([1, 1, 2]), early([1, 3, 2]), early([]))
+
+# functions that call themselves, things, and what they keep
+thing Tree
+    name = ""
+    kids = []
+    func grow(depth)
+        wait(0)
+        if depth > 0
+            for i in 1 to 2
+                kid = Tree(name + "{i}")
+                kids.add(kid)
+                kid.grow(depth - 1)
+        return self
+    func names()
+        all = [name]
+        for k in kids
+            wait(0)
+            all = all + k.names()
+        return all
+t = Tree("t").grow(3)
+print(t.names().join(" "))
+func fib(n)
+    if n < 2
+        return slow(n)
+    return fib(n - 1) + fib(n - 2)
+print(fib(12))
+
+# a lot of memory while others wait
+func pieces(n)
+    l = []
+    for i in 1 to n
+        l.add("{i}" * 50)
+        if i % 20 == 0
+            wait(0)
+    return l
+a = pieces(100)
+b = pieces(60)
+print(a[99][0 to 5], b[59], len(a), len("{a}"))
+count = 0
+for round in 1 to 200                    # these loops never wait
+    for w in ["one", "two"]
+        count += len(w + "{round}")
+    a[round % 100] = "new"
+print(count, len([x for x in a if x == "new"]))
+
+# in a `parallel` too
+print(parallel [slow(i) * 2 for i in 1 to 4])
+
+# names with accents
+thing Élève
+    prénom = ""
+    été = [1]
+    func répéter(fois)
+        for é in 1 to fois
+            wait(0)
+            été.add(é)
+        return "{prénom}{été}"
+print(Élève("Zoé").répéter(2), "DEEP @frame fn1(")

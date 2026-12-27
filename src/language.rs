@@ -271,3 +271,14 @@ pub fn for_programs(modules: &[&str]) -> String {
     }
     out + "};\n"
 }
+
+/// The words of runtime/page.js, for the pages of `coli build --web`: {"fr": {"English": "French"}}
+#[allow(dead_code)]
+pub fn for_pages() -> String {
+    let text = |t: &str| format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\""));
+    let one = |(name, all): &(&str, &str)| {
+        let words: Vec<_> = read(all).filter(|e| e.0 == "a page").map(|e| format!("{}: {}", text(e.2), text(e.3))).collect();
+        format!("{}: {{{}}}", text(name), words.join(", "))
+    };
+    format!("{{{}}}", ALL.iter().map(one).collect::<Vec<_>>().join(", "))
+}

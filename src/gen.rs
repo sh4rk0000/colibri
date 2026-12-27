@@ -4,6 +4,7 @@
 use crate::check::*;
 use crate::ranges::{self, hull, meet, Range, Ranges, ALL};
 use crate::syntax::*;
+use crate::web;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
@@ -35,6 +36,17 @@ struct Gen<'a> {
     movers: HashSet<usize>,
     /// The list, map or thing that the last target is in.
     owner: Option<String>,
+    /// For a web page (see web.rs): the functions that can wait, and what this one keeps in its frame.
+    web: bool,
+    pausing: HashSet<usize>,
+    frame: Vec<(String, String)>,
+    /// The variables that are in the frame now.
+    framed: HashSet<usize>,
+    /// The line being written can wait, so the values that it needs are in the frame too.
+    can_wait: bool,
+    /// Where to go back to: the number of the place, and its label. One list for each `try` around.
+    places: Vec<Vec<(usize, String)>>,
+    place_count: usize,
     /// The main variables that the current loop keeps in variables of its own, much faster than
     /// the memory, and whether it changes them.
     near: HashMap<usize, bool>,
@@ -135,7 +147,7 @@ fn is_text(t: &Ty) -> u8 {
 }
 
 /// Gives what goes in front (the runtime, the same for many programs) and the program itself.
-pub fn generate(c: &Checker, files: &[String], runtime: &str) -> (String, String) {
+pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> (String, String) {
     let mut g = Gen {
         c,
         out: String::new(),
@@ -159,6 +171,13 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str) -> (String, String
         letters: HashMap::new(),
         tries: false,
         owner: None,
+        web,
+        pausing: if web { web::pausing(c) } else { HashSet::new() },
+        frame: vec![],
+        framed: HashSet::new(),
+        can_wait: false,
+        places: vec![],
+        place_count: 0,
         ranges: Ranges::new(c),
         now: HashMap::new(),
         seen: HashMap::new(),
@@ -196,6 +215,11 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str) -> (String, String
     let names: Vec<String> = files.iter().zip(included).map(name).collect();
     let _ = writeln!(head, "static const char *const all_files[] = {{{}}};", names.join(", "));
     let threads = if g.loops > 0 { "#define THREADS 1\n" } else { "" };
+    if web {
+        let tries = if g.loops > 0 || g.tries { web::TRIES } else { "" };
+        let code = web::finish(&(g.workers + &g.out));
+        return (format!("{tries}{threads}{runtime}"), format!("{head}{}{}{code}{}", g.text_defs, g.desc_defs, web::START));
+    }
     let program = format!(
         "{head}{}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
         g.text_defs, g.desc_defs, g.workers, g.out
@@ -251,8 +275,62 @@ impl Gen<'_> {
     }
     fn hold(&mut self, t: &Ty, v: &str) -> String {
         let n = self.new_tmp();
-        self.line(&format!("{}{n} = {v};", ctype(t)));
+        let (new, n) = self.var(&ctype(t), &n);
+        self.line(&format!("{new}{n} = {v};"));
+        self.def(&n, t);
         n
+    }
+    /// A C variable for a value: what to write in front of its first `=`, and its name.
+    fn var(&mut self, c: &str, name: &str) -> (String, String) {
+        if !self.can_wait {
+            return (c.into(), name.into());
+        }
+        if !self.frame.iter().any(|f| f.1 == name) {
+            self.frame.push((c.into(), name.into()));
+        }
+        (String::new(), format!("F->{name}"))
+    }
+    /// For web.rs: this C variable has a new value, maybe a pointer.
+    fn def(&mut self, name: &str, t: &Ty) {
+        if self.web && is_ptr(t) && !name.contains('>') {
+            self.line(&format!("@def {name}"));
+        }
+    }
+    fn open_loop(&mut self, s: &str) {
+        if self.web {
+            self.line("@loop");
+        }
+        self.line(s);
+    }
+    fn close_loop(&mut self) {
+        self.line("}");
+        if self.web {
+            self.line("@end");
+        }
+    }
+    /// Calls something that can wait. Then the page must get its turn back, and later we come back here.
+    fn waiting(&mut self, call: &str) {
+        if !self.can_wait {
+            return self.line(call);
+        }
+        self.place_count += 1;
+        let n = self.place_count;
+        self.places.last_mut().unwrap().push((n, format!("a{n}")));
+        self.line(&format!("a{n}:\n{call}\nif (pausing) {{\nF->at = {n};"));
+        self.leave_try(true);
+        self.line(&format!("pause_top = (char *)F;\nreturn{};\n}}", if self.gives() { " 0" } else { "" }));
+    }
+    fn gives(&self) -> bool {
+        let inst = &self.c.insts[self.inst];
+        inst.ret.is_some() || matches!(inst.code, Code::Init)
+    }
+    /// Goes back to where the function was, when the page starts it again.
+    fn go_back(places: &[(usize, String)]) -> String {
+        let cases: String = places.iter().map(|(n, l)| format!("case {n}: goto {l};\n")).collect();
+        if cases.is_empty() { cases } else { format!("if (waking) switch (F->at) {{\n{cases}}}\n") }
+    }
+    fn can_wait(&self, i: usize) -> bool {
+        self.pausing.contains(&i)
     }
     fn ty_of(&self, e: &Expr) -> Ty {
         self.c.ty(&self.c.insts[self.inst].types[&e.id])
@@ -279,6 +357,9 @@ impl Gen<'_> {
     fn copies(&self, i: usize) -> u32 {
         let inst = &self.c.insts[i];
         let Code::Func(f) = &inst.code else { return 0 };
+        if self.can_wait(i) {
+            return 0;
+        }
         let (mut size, mut calls, mut simple) = (0, 0, true);
         walk(&f.body, &mut |n| {
             size += 1;
@@ -299,6 +380,28 @@ impl Gen<'_> {
 
     /// `copy`: see `copies`.
     fn function(&mut self, i: usize, copy: u32) {
+        if !self.web {
+            return self.function_lines(i, copy);
+        }
+        let before = std::mem::take(&mut self.out);
+        self.frame.clear();
+        self.framed.clear();
+        self.places = vec![vec![]];
+        self.can_wait = self.can_wait(i);
+        self.function_lines(i, copy);
+        let mut all = std::mem::replace(&mut self.out, before);
+        // it needs more of the stack of the browser when it has many variables (no text of the program has this letter)
+        all = all.replace('\u{1}', &(64 + self.tmp * 8 * 3usize.pow(self.copies(i))).to_string());
+        if self.can_wait {
+            let fields: String = self.frame.iter().map(|(c, n)| format!("{c}{n};\n")).collect();
+            self.line(&format!("struct Frame{i} {{\nint at;\n{fields}}};"));
+            let line = if let Code::Func(f) = &self.c.insts[i].code { f.at.code() } else { 0 };
+            let start = format!("struct Frame{i} *F = pause_frame(sizeof *F, {line});\n{}", Self::go_back(&self.places[0]));
+            all = all.replacen("@frame\n", &start, 1);
+        }
+        self.out.push_str(&all);
+    }
+    fn function_lines(&mut self, i: usize, copy: u32) {
         self.inst = i;
         self.copy = if copy == self.copies(i) { 0 } else { copy + 1 };
         self.tmp = 0;
@@ -314,6 +417,15 @@ impl Gen<'_> {
             sig = sig.replacen("static ", "INLINE ", 1).replacen(&format!("fn{i}("), &format!("fn{i}_{copy}("), 1);
         }
         self.line(&format!("\n{sig} {{"));
+        if self.web {
+            self.line("@function");
+            if inst.thing.is_some() && matches!(inst.code, Code::Func(_)) {
+                self.line("@def self");
+            }
+            if self.can_wait {
+                self.line("@frame");
+            }
+        }
         if let Code::Init = inst.code {
             let t = inst.thing.unwrap();
             let info = &c.things[t];
@@ -328,6 +440,7 @@ impl Gen<'_> {
             for (v, (n, ..)) in vals.iter().zip(&info.ast.fields) {
                 self.line(&format!("self->f_{n} = {v};"));
             }
+            self.leave_frame();
             self.line("return self;\n}");
             return;
         }
@@ -348,19 +461,31 @@ impl Gen<'_> {
                 Some(p) => self.convert(&format!("p{p}"), &c.ty(&inst.args[p]), &ty, 0),
                 None => "0".into(),
             };
-            self.line(&format!("{}{}v{k} = {init};", ctype(&ty), self.keep()));
+            if self.can_wait {
+                self.framed.insert(k);
+            }
+            let (new, name) = self.var(&format!("{}{}", ctype(&ty), self.keep()), &format!("v{k}"));
+            self.line(&format!("{new}{name} = {init};"));
+            self.def(&name, &ty);
         }
         match &inst.code {
             Code::Main => {
                 self.block(&prog.main);
+                self.leave_frame();
             }
             Code::Func(f) => {
                 if copy == 0 && c.reach(i).contains(&i) {
-                    self.line(&format!("STACK_CHECK({});", f.at.code()));
+                    let room = if self.web { ", \u{1}" } else { "" };
+                    self.line(&format!("STACK_CHECK({}{room});", f.at.code()));
+                    if self.web {
+                        self.line("@poll");
+                    }
                 }
                 self.block(&f.body);
                 if inst.ret.is_some() {
                     self.line("__builtin_unreachable();");
+                } else {
+                    self.leave_frame();
                 }
             }
             Code::Init => {}
@@ -407,7 +532,7 @@ impl Gen<'_> {
                 let _ =
                     writeln!(self.desc_defs, "static const Type *const D{n}t[] = {{{}}};", [types, vec!["0".into()]].concat().join(", "));
                 let _ = writeln!(self.desc_defs, "static const uint32_t D{n}o[] = {{{}}};", [offs, vec!["0".into()]].concat().join(", "));
-                let _ = writeln!(self.desc_defs, "static void *D{n}f(void) {{ return fn{}(); }}", info.init.unwrap());
+                let _ = writeln!(self.desc_defs, "static void *D{n}f(void) {{ {} }}", if self.web { web::FRESH } else { "return fnN();" }.replace('N', &info.init.unwrap().to_string()));
                 format!(
                     ".kind = K_THING, .name = \"{}\", .fields = {}, .names = D{n}n, .types = D{n}t, .offsets = D{n}o, .fresh = D{n}f",
                     info.ast.name.rsplit('.').next().unwrap(),
@@ -425,8 +550,47 @@ impl Gen<'_> {
     fn block(&mut self, b: &[Stmt]) {
         for s in b {
             self.line("{");
-            self.stmt(s);
+            if self.can_wait && !web::waits(self.c, &self.pausing, self.inst, s) {
+                self.can_wait = false;
+                self.calm(s);
+                self.can_wait = true;
+            } else {
+                self.stmt(s);
+            }
             self.line("}");
+        }
+    }
+    /// A line that can't wait, in a function that can: its loops keep the variables out of the frame, because it is faster.
+    fn calm(&mut self, s: &Stmt) {
+        if self.jumps || !matches!(s.kind, Do::For(..) | Do::While(..) | Do::Repeat(..)) {
+            return self.stmt(s);
+        }
+        let mut used = vec![];
+        walk(std::slice::from_ref(s), &mut |n| {
+            if let Node::Expr(Expr { id, .. }) = n {
+                if let Some(VarRef::Local(i)) = self.c.insts[self.inst].vars.get(id) {
+                    if self.framed.contains(i) && !used.contains(i) {
+                        used.push(*i);
+                    }
+                }
+            }
+        });
+        for i in &used {
+            let ty = self.c.ty(&self.c.insts[self.inst].locals[*i].ty);
+            self.line(&format!("{}v{i} = F->v{i};", ctype(&ty)));
+            self.def(&format!("v{i}"), &ty);
+            self.framed.remove(i);
+        }
+        self.stmt(s);
+        for i in used {
+            self.line(&format!("F->v{i} = v{i};"));
+            self.framed.insert(i);
+        }
+    }
+    /// Before a `return`.
+    fn leave_frame(&mut self) {
+        if self.can_wait(self.inst) {
+            self.line("pause_top = (char *)F;");
         }
     }
 
@@ -527,6 +691,11 @@ impl Gen<'_> {
             }
         };
         self.line(&s);
+        if let Target::Place(p, t) = t {
+            if p.starts_with(['v', 's']) && !p.starts_with("self") {
+                self.def(p, t);
+            }
+        }
     }
     fn load(&mut self, t: &Target, line: u32) -> String {
         let (s, ty) = match t {
@@ -558,7 +727,7 @@ impl Gen<'_> {
     fn bring_near(&mut self, s: &Stmt) -> Vec<usize> {
         let mut found: HashMap<usize, bool> = HashMap::new();
         let mut far: HashSet<usize> = self.near.keys().copied().collect();
-        let mut simple = !self.jumps && !self.in_parallel;
+        let mut simple = !self.jumps && !self.in_parallel && !self.can_wait;
         let c = self.c;
         let inst = &c.insts[self.inst];
         walk(std::slice::from_ref(s), &mut |n| {
@@ -584,7 +753,9 @@ impl Gen<'_> {
         let mut all: Vec<usize> = found.keys().copied().collect();
         all.sort();
         for i in &all {
-            self.line(&format!("{}s{i} = G.v{i};", ctype(&c.ty(&c.insts[0].locals[*i].ty))));
+            let ty = c.ty(&c.insts[0].locals[*i].ty);
+            self.line(&format!("{}s{i} = G.v{i};", ctype(&ty)));
+            self.def(&format!("s{i}"), &ty);
             self.near.insert(*i, found[i]);
         }
         all
@@ -653,53 +824,69 @@ impl Gen<'_> {
             }
             Do::While(c, b) => {
                 self.enter_loop(b, None);
-                self.line("for (;;) {");
+                self.open_loop("for (;;) {");
                 let test = self.expr(c);
                 self.line(&format!("if (!{test}) break;"));
                 let start = self.now.clone();
                 self.learn(c, true);
                 self.turn(Body::Lines(b));
-                self.line("}");
+                self.close_loop();
                 self.after_loop(start);
             }
             Do::Repeat(None, b) => {
                 self.enter_loop(b, None);
-                self.line("for (;;) {");
+                self.open_loop("for (;;) {");
                 let start = self.now.clone();
                 self.turn(Body::Lines(b));
-                self.line("}");
+                self.close_loop();
                 self.after_loop(start);
             }
             Do::Repeat(Some(n), b) => {
                 let turns = self.coerced(n, &Ty::Int);
                 let k = self.new_tmp();
                 self.enter_loop(b, Some(self.range(n).1.max(0) as i128));
-                self.line(&format!("for (int64_t {k} = 0; {k} < {turns}; {k}++) {{"));
+                let (new, k) = self.var("int64_t ", &k);
+                self.open_loop(&format!("for ({new}{k} = 0; {k} < {turns}; {k}++) {{"));
                 let start = self.now.clone();
                 self.turn(Body::Lines(b));
-                self.line("}");
+                self.close_loop();
                 self.after_loop(start);
             }
             Do::For(names, e, b) => self.for_loop(names, e, Body::Lines(b)),
             Do::Return(None) => {
                 self.leave_try(true);
                 self.put_back();
+                self.leave_frame();
                 self.line("return;");
                 self.dead = true;
             }
             Do::Try(a, name, b) => {
                 let y = format!("y{}", self.new_tmp());
-                self.line(&format!("Try {y};\n{y}.prev = try_top;\ntry_top = &{y};\nif (!TRY({y}.jump)) {{"));
+                let (label, set, back) = if self.web {
+                    (format!("b{y}: ;\n"), format!("TRY_SET({y});\n"), format!("\nTRY_BACK({y});"))
+                } else {
+                    Default::default()
+                };
+                self.line(&format!("{label}Try {y};\n{y}.prev = try_top;\n{set}try_top = &{y};\nif (!TRY({y}.jump)) {{"));
                 self.around.push(Some(y.clone()));
                 // the catch can start after any line of the try
                 let mut before = self.now.clone();
                 let mut changed = HashMap::new();
                 self.growth(a, Some(1), &mut changed);
                 before.retain(|i, _| !changed.contains_key(i));
+                let above = std::mem::take(&mut self.out);
+                self.places.push(vec![]);
                 self.block(a);
+                let inside = self.places.pop().unwrap();
+                let body = std::mem::replace(&mut self.out, above);
+                self.out += &Self::go_back(&inside);
+                self.out += &body;
+                if let Some(p) = self.places.last_mut() {
+                    p.extend(inside.into_iter().map(|(n, _)| (n, format!("b{y}"))));
+                }
                 self.around.pop();
                 let (after, dead) = (std::mem::replace(&mut self.now, before), std::mem::replace(&mut self.dead, false));
-                self.line(&format!("try_top = {y}.prev;\n}} else {{\ntry_top = {y}.prev;"));
+                self.line(&format!("try_top = {y}.prev;\n}} else {{\ntry_top = {y}.prev;{back}"));
                 if let Some((_, id)) = name {
                     self.loop_var(*id, "t_new(try_text, strlen(try_text))", &Ty::Text, line);
                 }
@@ -712,6 +899,7 @@ impl Gen<'_> {
                 let v = self.coerced(e, &ret);
                 self.leave_try(true);
                 self.put_back();
+                self.leave_frame();
                 self.line(&format!("return {v};"));
                 self.dead = true;
             }
@@ -746,6 +934,9 @@ impl Gen<'_> {
         }
     }
     fn turn(&mut self, b: Body) {
+        if self.web {
+            self.line("@poll");
+        }
         self.around.push(None);
         self.dead = false;
         match b {
@@ -763,15 +954,24 @@ impl Gen<'_> {
         self.around.pop();
     }
     fn loop_var(&mut self, id: u32, v: &str, t: &Ty, line: u32) {
-        let (name, ty) = self.var_ref(id, "");
+        let VarRef::Local(i) = self.c.insts[self.inst].vars[&id] else { unreachable!() };
+        if self.can_wait {
+            self.framed.insert(i);
+        } else {
+            self.framed.remove(&i);
+        }
+        let ty = self.c.ty(&self.c.insts[self.inst].locals[i].ty);
         let v = self.convert(v, t, &ty, line);
-        self.line(&format!("{}{}{name} = {v};", ctype(&ty), self.keep()));
+        let (new, name) = self.var(&format!("{}{}", ctype(&ty), self.keep()), &format!("v{i}"));
+        self.line(&format!("{new}{name} = {v};"));
+        self.def(&name, &ty);
         self.set_range(id, ALL);
     }
 
     fn for_loop(&mut self, names: &[(String, u32)], e: &Expr, b: Body) {
         let line = e.at.code();
-        let k = self.new_tmp();
+        let raw = self.new_tmp();
+        let (new, k) = self.var("int64_t ", &raw);
         if let Kind::Range(from, to, step) = &e.kind {
             let step_ty = step.as_ref().map(|s| self.ty_of(s));
             if step_ty == Some(Ty::Dec) {
@@ -779,13 +979,14 @@ impl Gen<'_> {
                 let z = self.coerced(to, &Ty::Dec);
                 let s = self.coerced(step.as_ref().unwrap(), &Ty::Dec);
                 self.line(&format!("if ({s} == 0) fail({line}, \"step can't be zero\");"));
-                self.line(&format!("double n{k} = floor(({z} - {a}) / {s} + 1e-9);"));
-                self.line(&format!("for (int64_t {k} = 0; (double){k} <= n{k}; {k}++) {{"));
+                let (one, most) = self.var("double ", &format!("n{raw}"));
+                self.line(&format!("{one}{most} = floor(({z} - {a}) / {s} + 1e-9);"));
+                self.open_loop(&format!("for ({new}{k} = 0; (double){k} <= {most}; {k}++) {{"));
                 self.enter_loop(lines(b), None);
                 let inside = self.now.clone();
                 self.loop_var(names[0].1, &format!("({a} + (double){k} * {s})"), &Ty::Dec, line);
                 self.turn(b);
-                self.line("}");
+                self.close_loop();
                 self.after_loop(inside);
                 return;
             }
@@ -821,23 +1022,25 @@ impl Gen<'_> {
                 self.line(&format!("if ({}) {{", tests.join(" && ")));
                 for ((v, x), l) in places.iter().zip(&lists) {
                     let c = if is_ptr(x) { "Ptr ".to_string() } else { ctype(x) };
-                    self.line(&format!("{c}*d{v} = {v}->data;"));
+                    let data = self.new_tmp();
+                    let (one, data) = self.var(&format!("{c}*"), &data);
+                    self.line(&format!("{one}{data} = {v}->data;"));
                     for (id, add) in &l.uses {
                         // a cast can't be written to, so pointers go through *(T *)&
-                        let place = format!("d{v}[{k} + {add}]");
+                        let place = format!("{data}[{k} + {add}]");
                         let place = if is_ptr(x) { format!("(*({}*)&{place})", ctype(x)) } else { place };
                         self.fast.insert(*id, (place, v.clone()));
                     }
                 }
                 self.enter_loop(lines(b), Some(turns));
                 let inside = self.now.clone();
-                self.line(&format!("for (int64_t {k} = {a}; {k} <= {z}; {k} += {}) {{", by.as_ref().map_or("1", |s| &s.0)));
+                self.open_loop(&format!("for ({new}{k} = {a}; {k} <= {z}; {k} += {}) {{", by.as_ref().map_or("1", |s| &s.0)));
                 self.loop_var(names[0].1, &k, &Ty::Int, line);
                 let low = lists.iter().map(|l| -l.low).max().unwrap_or(ALL.0);
                 let high = if lists.is_empty() { ALL.1 - 1 } else { ranges::SIZE.1 + (1 << 30) };
                 self.set_range(names[0].1, meet(hull(ra, rz), (low, high)));
                 self.turn(b);
-                self.line("}");
+                self.close_loop();
                 self.after_loop(inside);
                 for ((v, _), l) in places.iter().zip(&lists) {
                     self.line(&format!("KEEP({v});"));
@@ -855,25 +1058,26 @@ impl Gen<'_> {
                     if rz.1 == i64::MAX {
                         self.line(&format!("if ({z} == INT64_MAX) fail_big({line});"));
                     }
-                    self.line(&format!("for (int64_t {k} = {a}; {k} <= {z}; {k}++) {{"));
+                    self.open_loop(&format!("for ({new}{k} = {a}; {k} <= {z}; {k}++) {{"));
                 }
                 Some((s, r)) if r.0 > 0 && rz.1.checked_add(r.1).is_some() => {
-                    self.line(&format!("for (int64_t {k} = {a}; {k} <= {z}; {k} += {s}) {{"));
+                    self.open_loop(&format!("for ({new}{k} = {a}; {k} <= {z}; {k} += {s}) {{"));
                 }
                 Some((s, r)) if r.1 < 0 && rz.0.checked_add(r.0).is_some() => {
-                    self.line(&format!("for (int64_t {k} = {a}; {k} >= {z}; {k} += {s}) {{"));
+                    self.open_loop(&format!("for ({new}{k} = {a}; {k} >= {z}; {k} += {s}) {{"));
                 }
                 Some((s, _)) => {
                     self.line(&format!("if ({s} == 0) fail({line}, \"step can't be zero\");"));
-                    self.line(&format!(
-                        "for (long long {k} = {a}, o{k} = 0; !o{k} && ({s} > 0 ? {k} <= {z} : {k} >= {z}); o{k} = __builtin_add_overflow({k}, {s}, &{k})) {{"
+                    let over = self.var("int64_t ", &format!("o{raw}")).1;
+                    self.open_loop(&format!(
+                        "for ({new}{k} = {a}, {over} = 0; !{over} && ({s} > 0 ? {k} <= {z} : {k} >= {z}); {over} = __builtin_add_overflow({k}, {s}, &{k})) {{"
                     ));
                 }
             }
             self.loop_var(names[0].1, &k, &Ty::Int, line);
             self.set_range(names[0].1, if by.is_none() { meet(hull(ra, rz), (ALL.0, ALL.1 - 1)) } else { hull(ra, rz) });
             self.turn(b);
-            self.line("}");
+            self.close_loop();
             self.after_loop(inside);
             if twice {
                 self.line("}");
@@ -886,18 +1090,19 @@ impl Gen<'_> {
         let last = names[names.len() - 1].1;
         if let (Ty::List(x), false) = (&t, self.can_resize(b)) {
             let c = if is_ptr(x) { "Ptr ".to_string() } else { ctype(x) };
-            self.line(&format!("{c}*d{k} = {v}->data;"));
+            let (one, data) = self.var(&format!("{c}*"), &format!("d{raw}"));
+            self.line(&format!("{one}{data} = {v}->data;"));
             let sums = self.safe_sums(names, b, ranges::SIZE.1 as i128);
             let start = self.now.clone();
             if !sums.is_empty() {
                 let mut tests = vec![];
                 self.sum_tests(&sums, &mut tests);
                 self.line(&format!("if ({}) {{", tests.join(" && ")));
-                self.over_list(names, x, &k, &v, b, line);
+                self.over_list(names, x, &raw, &data, &v, b, line);
                 self.line("} else {");
             }
             let after = std::mem::replace(&mut self.now, start);
-            self.over_list(names, x, &k, &v, b, line);
+            self.over_list(names, x, &raw, &data, &v, b, line);
             if !sums.is_empty() {
                 self.line("}");
                 self.join(after, false);
@@ -907,21 +1112,23 @@ impl Gen<'_> {
         }
         self.enter_loop(lines(b), Some(ranges::SIZE.1 as i128));
         let inside = self.now.clone();
+        let n = self.var("int64_t ", &format!("n{raw}")).1;
         match &t {
             Ty::List(x) => {
-                self.line(&format!("for (int64_t {k} = 0, n{k} = {v}->len; {k} < n{k} && {k} < {v}->len; {k}++) {{"));
+                self.open_loop(&format!("for ({new}{k} = 0, {n} = {v}->len; {k} < {n} && {k} < {v}->len; {k}++) {{"));
                 if names.len() == 2 {
                     self.loop_var(names[0].1, &k, &Ty::Int, line);
                 }
                 self.loop_var(last, &format!("({}){v}->data[{k}]", ctype(x)), x, line);
             }
             Ty::Text => {
-                self.line(&format!("for (int64_t {k} = 0, p{k} = 0; p{k} < {v}->len; {k}++) {{"));
+                self.open_loop(&format!("for ({new}{k} = 0, {n} = 0; {n} < {v}->len; {k}++) {{"));
                 if names.len() == 2 {
                     self.loop_var(names[0].1, &k, &Ty::Int, line);
                 }
-                self.line(&format!("uint8_t b{k} = (uint8_t){v}->data[p{k}];"));
-                self.loop_var(last, &format!("t_next({v}, &p{k})"), &Ty::Text, line);
+                let (one, byte) = self.var("uint8_t ", &format!("b{raw}"));
+                self.line(&format!("{one}{byte} = (uint8_t){v}->data[{n}];"));
+                self.loop_var(last, &format!("t_next({v}, &{n})"), &Ty::Text, line);
                 let mut same = true;
                 let vars = &self.c.insts[self.inst].vars;
                 walk(lines(b), &mut |n| match n {
@@ -930,11 +1137,11 @@ impl Gen<'_> {
                     _ => {}
                 });
                 if same {
-                    self.letters.insert(vars[&last], format!("b{k}"));
+                    self.letters.insert(vars[&last], byte);
                 }
             }
             Ty::Map(kt, vt) => {
-                self.line(&format!("for (int64_t {k} = 0, n{k} = {v}->used; {k} < n{k} && {k} < {v}->used; {k}++) {{"));
+                self.open_loop(&format!("for ({new}{k} = 0, {n} = {v}->used; {k} < {n} && {k} < {v}->used; {k}++) {{"));
                 self.line(&format!("if (!{v}->items[{k}].live) continue;"));
                 self.loop_var(names[0].1, &slot(&format!("{v}->items[{k}].key"), kt), kt, line);
                 if names.len() == 2 {
@@ -944,21 +1151,23 @@ impl Gen<'_> {
             _ => unreachable!(),
         }
         self.turn(b);
-        self.line("}");
+        self.close_loop();
         self.letters.remove(&self.c.insts[self.inst].vars[&last]);
         self.after_loop(inside);
     }
     /// A loop over a list that keeps its size.
-    fn over_list(&mut self, names: &[(String, u32)], x: &Ty, k: &str, v: &str, b: Body, line: u32) {
+    fn over_list(&mut self, names: &[(String, u32)], x: &Ty, raw: &str, data: &str, v: &str, b: Body, line: u32) {
+        let (new, k) = self.var("int64_t ", raw);
+        let n = self.var("int64_t ", &format!("n{raw}")).1;
         self.enter_loop(lines(b), Some(ranges::SIZE.1 as i128));
         let inside = self.now.clone();
-        self.line(&format!("for (int64_t {k} = 0, n{k} = {v}->len; {k} < n{k}; {k}++) {{"));
+        self.open_loop(&format!("for ({new}{k} = 0, {n} = {v}->len; {k} < {n}; {k}++) {{"));
         if names.len() == 2 {
-            self.loop_var(names[0].1, k, &Ty::Int, line);
+            self.loop_var(names[0].1, &k, &Ty::Int, line);
         }
-        self.loop_var(names[names.len() - 1].1, &format!("({})d{k}[{k}]", ctype(x)), x, line);
+        self.loop_var(names[names.len() - 1].1, &format!("({}){data}[{k}]", ctype(x)), x, line);
         self.turn(b);
-        self.line("}");
+        self.close_loop();
         self.after_loop(inside);
     }
 
@@ -988,6 +1197,7 @@ impl Gen<'_> {
         match (self.main_var(v), v) {
             (Some(i), _) if self.near.contains_key(&i) => format!("s{i}"),
             (Some(i), _) => format!("G.v{i}"),
+            (None, VarRef::Local(i)) if self.framed.contains(&i) => format!("F->v{i}"),
             (None, VarRef::Local(i)) => format!("v{i}"),
             _ => unreachable!(),
         }
@@ -1466,16 +1676,21 @@ impl Gen<'_> {
                 let t = self.ty_of(e);
                 let c = self.expr(test);
                 let r = self.new_tmp();
-                self.line(&format!("{}{r};\nif ({c}) {{", ctype(&t)));
+                let (new, r) = self.var(&ctype(&t), &r);
+                self.line(&if new.is_empty() { format!("if ({c}) {{") } else { format!("{new}{r};\nif ({c}) {{") });
                 let before = self.now.clone();
                 self.learn(test, true);
                 let v = self.coerced(a, &t);
-                self.line(&format!("{r} = {v};\n}} else {{"));
+                self.line(&format!("{r} = {v};"));
+                self.def(&r, &t);
+                self.line("} else {");
                 self.now = before.clone();
                 self.learn(test, false);
                 let v = self.coerced(b, &t);
                 self.now = before;
-                self.line(&format!("{r} = {v};\n}}"));
+                self.line(&format!("{r} = {v};"));
+                self.def(&r, &t);
+                self.line("}");
                 r
             }
             Kind::Map(items) => {
@@ -1505,8 +1720,7 @@ impl Gen<'_> {
             Kind::And(a, b) | Kind::Or(a, b) => {
                 let and = matches!(e.kind, Kind::And(..));
                 let v = self.expr(a);
-                let r = self.new_tmp();
-                self.line(&format!("uint8_t {r} = {v};"));
+                let r = self.hold(&Ty::Bool, &v);
                 self.line(&format!("if ({}{r}) {{", if and { "" } else { "!" }));
                 let before = self.now.clone();
                 self.learn(a, and);
@@ -1709,8 +1923,9 @@ impl Gen<'_> {
         }
         for (v, id, name) in used {
             let (place, ty) = self.var_ref(id, &name);
-            if !inner.contains(&v) && !place.starts_with("G.") && !seen.iter().any(|s| s.1 == place) {
-                seen.push((ctype(&ty), place.clone(), place));
+            let inside = place.trim_start_matches("F->").to_string();
+            if !inner.contains(&v) && !place.starts_with("G.") && !seen.iter().any(|s| s.1 == inside) {
+                seen.push((ctype(&ty), inside, place));
             }
         }
         if let (Some(t), Code::Func(_)) = (inst.thing, &inst.code) {
@@ -1722,11 +1937,22 @@ impl Gen<'_> {
         let fast = std::mem::take(&mut self.fast);
         let letters = std::mem::take(&mut self.letters);
         let (jumps, was) = (std::mem::replace(&mut self.jumps, false), std::mem::replace(&mut self.in_parallel, true));
+        let framed = std::mem::take(&mut self.framed);
+        let can_wait = std::mem::take(&mut self.can_wait);
         self.line(&format!("static void turns{n}(Job *job, int64_t from, int64_t to, void *mine, int64_t *at) {{"));
+        if self.web {
+            self.line("@function\n@def mine");
+        }
         for (ty, name, _) in &seen {
             self.line(&format!("{ty}{name} = ((struct Seen{n} *)job->seen)->{name};"));
+            if self.web && ty.ends_with('*') {
+                self.line(&format!("@def {name}"));
+            }
         }
-        self.line("for (int64_t k = from; k < to; k++) {\n*at = k;\nif (k > __atomic_load_n(&job->bad, __ATOMIC_RELAXED)) return;");
+        self.open_loop("for (int64_t k = from; k < to; k++) {\n*at = k;\nif (k > __atomic_load_n(&job->bad, __ATOMIC_RELAXED)) return;");
+        if self.web {
+            self.line("@poll");
+        }
         if names.len() == 2 {
             self.loop_var(names[0].1, "k", &Ty::Int, line);
         }
@@ -1741,8 +1967,11 @@ impl Gen<'_> {
         if is_ptr(x) {
             self.line(&format!("lP_add(mine, {v});"));
         }
-        self.line("}\n}");
+        self.close_loop();
+        self.line("}");
         let body = std::mem::replace(&mut self.out, outside);
+        self.framed = framed;
+        self.can_wait = can_wait;
         self.around = around;
         self.fast = fast;
         self.letters = letters;
@@ -1754,16 +1983,17 @@ impl Gen<'_> {
         let k = kind_letter(x);
         let vals: Vec<String> = seen.iter().map(|s| s.2.clone()).collect();
         let r = self.hold(&t, &format!("l{k}_new({count})"));
-        self.line(&format!("{r}->len = {count};\nstruct Seen{n} s{r} = {{{}}};", vals.join(", ")));
-        self.line(&format!("Job j{r} = {{.run = turns{n}, .seen = &s{r}, .out = (char *){r}->data, .count = {count}, .pointers = {}}};", is_ptr(x) as u8));
+        let j = self.new_tmp();
+        self.line(&format!("{r}->len = {count};\nstruct Seen{n} s{j} = {{{}}};", vals.join(", ")));
+        self.line(&format!("Job j{j} = {{.run = turns{n}, .seen = &s{j}, .out = (char *){r}->data, .count = {count}, .pointers = {}}};", is_ptr(x) as u8));
         if test.is_some() {
-            self.line(&format!("memset(j{r}.keep = gc_alloc((size_t){count} + 1, 1), 0, (size_t){count} + 1);"));
+            self.line(&format!("memset(j{j}.keep = gc_alloc((size_t){count} + 1, 1), 0, (size_t){count} + 1);"));
         }
-        self.line(&format!("parallel(&j{r}, {});", if is_ptr(x) { "in_parallel ? lP_new(0) : NULL" } else { "NULL" }));
+        self.line(&format!("parallel(&j{j}, {});", if is_ptr(x) { "in_parallel ? lP_new(0) : NULL" } else { "NULL" }));
         if test.is_some() {
-            self.line(&format!("if (j{r}.bad == INT64_MAX) {{\nint64_t n = 0;\nfor (int64_t i = 0; i < {count}; i++) if (j{r}.keep[i]) {r}->data[n++] = {r}->data[i];\n{r}->len = n;\n}}\nKEEP(j{r}.keep);"));
+            self.line(&format!("if (j{j}.bad == INT64_MAX) {{\nint64_t n = 0;\nfor (int64_t i = 0; i < {count}; i++) if (j{j}.keep[i]) {r}->data[n++] = {r}->data[i];\n{r}->len = n;\n}}\nKEEP(j{j}.keep);"));
         }
-        self.line(&format!("if (j{r}.bad != INT64_MAX) fail_with(j{r}.bad_line, j{r}.bad_text);\nKEEP({source});"));
+        self.line(&format!("if (j{j}.bad != INT64_MAX) fail_with(j{j}.bad_line, j{j}.bad_text);\nKEEP({source});"));
         r
     }
 
@@ -1804,13 +2034,26 @@ impl Gen<'_> {
         }
         let copy = if i == self.inst && self.copy > 0 { format!("_{}", self.copy) } else { String::new() };
         let s = format!("fn{i}{copy}({})", args.join(", "));
-        match &inst.ret {
-            Some(t) => Some(self.hold(&self.c.ty(t), &s)),
-            None => {
+        self.call_c(self.can_wait(i), &s, inst.ret.as_ref().map(|t| self.c.ty(t)))
+    }
+
+    /// Calls a C function that maybe can wait, and gives its value.
+    fn call_c(&mut self, waits: bool, s: &str, gives: Option<Ty>) -> Option<String> {
+        if !waits {
+            if gives.is_none() {
                 self.line(&format!("{s};"));
-                None
             }
+            return gives.map(|t| self.hold(&t, s));
         }
+        let Some(t) = gives else {
+            self.waiting(&format!("{s};"));
+            return None;
+        };
+        let r = self.new_tmp();
+        let (new, r) = self.var(&ctype(&t), &r);
+        self.waiting(&format!("{new}{r} = {s};"));
+        self.def(&r, &t);
+        Some(r)
     }
 
     fn call(&mut self, e: &Expr, n: &str, a: &Args) -> Option<String> {
@@ -1828,7 +2071,7 @@ impl Gen<'_> {
                     let v = self.coerced(x, &self.c.ty(&info.fields[k].1));
                     sets.push((k, v));
                 }
-                let r = self.hold(&Ty::Thing(t), &format!("fn{i}()"));
+                let r = self.call_c(self.can_wait(i), &format!("fn{i}()"), Some(Ty::Thing(t))).unwrap();
                 for (k, v) in sets {
                     self.line(&format!("{r}->f_{} = {v};", names[k].0));
                 }
@@ -1880,25 +2123,21 @@ impl Gen<'_> {
             }
             vals.push(line.to_string());
             let s = format!("{}({})", &n[1..], vals.join(", "));
-            if f.gives == ' ' {
-                self.line(&format!("{s};"));
-                return None;
-            }
-            let t = self.ty_of(e);
-            return Some(self.hold(&t, &s));
+            let t = (f.gives != ' ').then(|| self.ty_of(e));
+            return self.call_c(self.web && web::WAIT.contains(&n), &s, t);
         }
         let types: Vec<Ty> = a.list.iter().map(|x| self.ty_of(x)).collect();
         let num = |g: &mut Self, i: usize, t: Ty| g.coerced(&a.list[i], &t);
         let ty = |g: &Self| g.ty_of(e);
         let s = match n {
             "ask" => {
-                if a.list.is_empty() {
-                    format!("ask(NULL, {line})")
+                let v = if a.list.is_empty() {
+                    "NULL".into()
                 } else {
                     let v = self.expr(&a.list[0]);
-                    let v = self.to_text(&v, &types[0]);
-                    format!("ask({v}, {line})")
-                }
+                    self.to_text(&v, &types[0])
+                };
+                return self.call_c(self.web, &format!("ask({v}, {line})"), Some(Ty::Text));
             }
             "text" => {
                 let v = self.expr(&a.list[0]);
@@ -1968,8 +2207,7 @@ impl Gen<'_> {
             }
             "wait" => {
                 let x = num(self, 0, Ty::Dec);
-                self.line(&format!("wait_seconds({x});"));
-                return None;
+                return self.call_c(self.web, &format!("wait_seconds({x})"), None);
             }
             "time" => "now_seconds()".into(),
             "date" => "date_text()".into(),

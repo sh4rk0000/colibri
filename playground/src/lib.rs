@@ -68,7 +68,7 @@ pub fn play<W: World>(name: &Path, source: Option<String>, world: W, seed: u64, 
 
 #[cfg(target_arch = "wasm32")]
 mod page {
-    use super::*;
+    use super::{run::Game, *};
 
     #[link(wasm_import_module = "page")]
     extern "C" {
@@ -77,6 +77,14 @@ mod page {
         fn wait(seconds: f64);
         /// These two leave their answer with `room`; below 0: there is none.
         fn date() -> i32;
+        /// For `game`: a text or the colors that the next function takes, then the function. Below 0: `room`
+        /// has the error, else it has the texts that it gives, with a letter number 0 after each one.
+        fn game_text(k: usize, p: *const u8, n: usize);
+        fn game_colors(p: *const i64, n: usize);
+        fn game(name: *const u8, n: usize, numbers: *const f64, count: usize, gives: u32) -> i32;
+        fn game_number() -> f64;
+        /// Shows the image, and comes back for the next one: 1, or 0 when the window is closed.
+        fn game_image(rest: f64) -> i32;
         fn web(a: *const u8, an: usize, m: *const u8, mn: usize, h: *const u8, hn: usize, d: *const u8, dn: usize) -> i32;
     }
     static mut ROOM: Vec<u8> = vec![];
@@ -119,6 +127,24 @@ mod page {
         fn web(&mut self, a: &str, m: &str, h: &str, d: &str) -> Result<String, String> {
             let ok = unsafe { web(a.as_ptr(), a.len(), m.as_ptr(), m.len(), h.as_ptr(), h.len(), d.as_ptr(), d.len()) };
             if ok == 0 { Ok(taken()) } else { Err(taken()) }
+        }
+        fn game(&mut self, name: &str, a: Game) -> Result<(f64, Vec<String>), String> {
+            if name == "running" {
+                return Ok((unsafe { game_image(a.numbers[0]) } as f64, vec![]));
+            }
+            unsafe {
+                for (k, t) in a.texts.iter().enumerate() {
+                    game_text(k, t.as_ptr(), t.len());
+                }
+                if name == "pixels" {
+                    game_colors(a.colors.as_ptr(), a.colors.len());
+                }
+                if game(name.as_ptr(), name.len(), a.numbers.as_ptr(), a.numbers.len(), a.gives as u32) < 0 {
+                    return Err(taken());
+                }
+                let texts = if matches!(a.gives, 't' | 'T') { taken().split_terminator('\0').map(|t| t.to_string()).collect() } else { vec![] };
+                Ok((game_number(), texts))
+            }
         }
     }
     /// `room` holds the name of the language of the messages, like "fr". Before `run`.

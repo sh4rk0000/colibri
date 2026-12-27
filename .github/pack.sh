@@ -12,6 +12,7 @@ alone() { env -u COLIBRI_CACHE COLIBRI_LANG=en COLIBRI_ZIG="$zig" HOME="$temp/ho
 # Zig prepares its C libraries for every system, which takes minutes: here, once for all
 zig=$PWD/colibri/zig/zig; [ "$RUNNER_OS" = Windows ] && zig=$zig.exe
 alone ./colibri/coli build examples/hello.coli -o "$temp/hello"
+alone ./colibri/coli build --web examples/hello.coli -o "$temp/hello"
 mv "$(find "$temp/home" -type d -path '*colibri/zig')" colibri/zig/ready
 rm -rf colibri/zig/ready/z colibri/zig/ready/tmp "$temp/home" # not needed any more
 mkdir "$temp/home"
@@ -25,6 +26,7 @@ alone ./coli run examples/game.coli
 echo "the first run took $((SECONDS - start)) seconds"
 start=$SECONDS
 alone ./coli build examples/hello.coli -o "$temp/again"
+alone ./coli build --web examples/hello.coli -o "$temp/again"
 echo "the first build took $((SECONDS - start)) seconds"
 again=$(find zig/ready/o -type f -newer "$temp/mark" | wc -l)
 if [ "$again" -gt 0 ]; then

@@ -18,7 +18,7 @@ const NOT_MESSAGES: &[&str] = &[
     // code that a hint shows
     "a if test else b", "catch error", "for i in 1 to 10", "[x * 2 for x in list]", "\u{1} = 0", "import \u{1}", "func \u{1}()",
     "results = parallel [work(x) for x in list]", "coli \u{1} \u{1}", "coli new hello", "coli add table", "coli remove \u{1}", "coli remove table",
-    "coli run \u{1}", "cd \u{1}", "coli tidy --check game.coli", "coli build game.coli --windows --linux --mac -o name",
+    "coli run \u{1}", "cd \u{1}", "coli tidy --check game.coli", "coli build game.coli --windows --linux --mac --web -o name",
     "coli version    coli update    coli uninstall", "for color_name in [\"red\", \"yellow\", \"green\"]", "print(color(\"Colibri\", color_name))",
     "irm \u{1}/install.ps1 | iex", "curl -fsSL \u{1}/install.sh | sh", "& ([scriptblock]::Create((irm \u{1}/install.ps1))) uninstall", "colibri \u{1}",
     // for people who work on Colibri
@@ -30,7 +30,8 @@ const NOT_MESSAGES: &[&str] = &[
     // the value of a number
     "not a number",
     // the answers of a tool, of a file, of a site
-    "curl -q -K -", "colibri store 1", "fmt ", "ctrl ", "shift ",
+    "curl -q -K -", "colibri store 1", "colibri store ",
+    "<script type=\"text/plain\" id=\"program\">\u{1}</script>", "<script type=\"text/plain\" data-file=\"\u{1}\">\u{1}</script>", "fmt ", "ctrl ", "shift ",
 ];
 
 fn root() -> &'static Path {
@@ -133,7 +134,7 @@ fn sources() -> Vec<(String, bool)> {
         }
     };
     for f in files("src", ".rs").into_iter().chain(["run.rs", "json.rs"].map(|f| root().join("playground/src").join(f))) {
-        let inside = ["gen.rs", "language.rs"].iter().any(|n| f.ends_with(n)); // they say nothing
+        let inside = ["gen.rs", "language.rs", "web.rs"].iter().any(|n| f.ends_with(n)); // they say nothing
         // JSON, and colors around what `say` already translates
         let said = |t: &str| !t.contains("\": ") && !t.contains(" | ") && !t.contains(&format!("{HOLE}Error"));
         if !inside {
@@ -164,6 +165,7 @@ fn sources() -> Vec<(String, bool)> {
     let page = text(&root().join("playground/site/index.html"));
     add(after(&page, "t("), false, &|_| true);
     let (html, script) = page.split_once("<script>").unwrap();
+    let html = html.to_string() + &text(&root().join("playground/site/games.html"));
     for tag in html.split('<').filter_map(|t| t.split_once('>')).filter(|t| t.0.contains("data-t=")) {
         let value = |name: &str| tag.0.split_once(&format!(" {name}=\"")).map_or("", |x| x.1.split('"').next().unwrap());
         let all = value("data-t").split(' ').map(|n| if n == "text" { tag.1 } else { value(n) }.to_string()).collect();
@@ -172,6 +174,8 @@ fn sources() -> Vec<(String, bool)> {
     let examples = script.split_once("};").unwrap().0;
     add(examples.lines().filter_map(|l| l.strip_prefix("  \"")?.split_once("\": `")).map(|x| x.0.to_string()).collect(), false, &|_| true);
     add(examples.lines().map(|l| l.replace('{', "{{").replace('}', "}}")).collect(), false, &|_| false);
+    // the pages of `coli build --web`
+    add(["page.js", "web.js", "window.js"].iter().flat_map(|f| after(&text(&root().join("runtime").join(f)), "say(")).collect(), false, &|_| true);
     // the worker sends these to the page
     add(texts(&text(&root().join("playground/site/worker.js")), "//"), false, &|t| t.len() > 30 && !t.contains(';'));
     out

@@ -639,6 +639,26 @@ coli add                  get again all those of packages.txt
     coli add                  reprendre tous ceux de packages.txt
 Options:
     Options :
+a web page can't open connections, and nobody can visit it
+    une page web ne peut pas ouvrir de connexions, et personne ne peut la visiter
+web.get and web.post work, for the sites that allow it
+    web.get et web.post marchent, pour les sites qui le permettent
+--with needs the name of a file or a folder
+    --with a besoin du nom d'un fichier ou d'un dossier
+--with is only for --web: the other programs find their files on the computer
+    --with ne sert qu'avec --web : les autres programmes trouvent leurs fichiers sur l'ordinateur
+"{file}" can't go in the page: only what is in the folder of the program
+    "{file}" ne peut pas aller dans la page : seulement ce qui est dans le dossier du programme
+there is no "{file}" next to {program}
+    il n'y a pas de "{file}" à côté de {program}
+made {file} ({size} KB) with {names}
+    {file} est prêt ({size} Ko) avec {names}
+not inside, because the program writes it: {names} (--with puts it in)
+    pas dedans, parce que le programme l'écrit : {names} (--with l'y met)
+coli build --web game.coli  make a web page that plays it
+    coli build --web game.coli  créer une page web qui y joue
+coli build --web --with levels        also put this file or folder in the page
+    coli build --web --with levels        mettre aussi ce fichier ou ce dossier dans la page
 coli build --windows --linux --mac    only these systems
     coli build --windows --linux --mac    seulement ces systèmes
 coli build -o name                    name of the program
@@ -982,6 +1002,8 @@ this needs the program `curl`, please install it
     "{address}" a répondu {status} (cette page n'existe pas)
 can't reach "{address}": wrong address, or no Internet
     impossible de joindre "{address}" : l'adresse est fausse, ou il n'y a pas Internet
+can't reach "{address}": wrong address, no Internet, or this site doesn't let the pages of others read it
+    impossible de joindre "{address}" : l'adresse est fausse, il n'y a pas Internet, ou ce site ne laisse pas les pages des autres le lire
 can't get "{address}" ({text})
     impossible de récupérer "{address}" ({text})
 "{name}" can't be the name of a header (use letters, digits and -)
@@ -1193,6 +1215,22 @@ The .coli file
 Where the program coli is, for example /Users/me/colibri/coli or C:\colibri\coli.exe. When it is empty, it is looked for in the PATH, then where the installer puts it.
     Où est le programme coli, par exemple /Users/me/colibri/coli ou C:\colibri\coli.exe. Si c'est vide, il est cherché dans le PATH, puis là où l'installeur le met.
 
+// ------------------------------------------------------------ the pages made by coli build --web
+
+== a page ==
+Start again
+    Recommencer
+Your answer
+    Ta réponse
+This browser can't keep what this program saves: it will be gone with the page.
+    Ce navigateur ne peut pas garder ce que ce programme enregistre : ça disparaîtra avec la page.
+This browser is too old for this page: it needs Chrome or Edge 95, Firefox 100 or Safari 15.2, or a newer one.
+    Ce navigateur est trop vieux pour cette page : il faut Chrome ou Edge 95, Firefox 100 ou Safari 15.2, ou un plus récent.
+a function calls itself too many times without stopping
+    une fonction s'appelle elle-même trop de fois sans s'arrêter
+the program broke:
+    le programme a cassé :
+
 // ------------------------------------------------------------ the page to try Colibri
 
 == page ==
@@ -1268,6 +1306,32 @@ Prime numbers
     Nombres premiers
 The weather
     La météo
+A small game
+    Un petit jeu
+Games
+    Jeux
+Games made with Colibri
+    Des jeux faits avec Colibri
+A hummingbird flies over a river, between flowers and mountains
+    Un colibri vole au-dessus d'une rivière, entre des fleurs et des montagnes
+A small round bird between two flowers
+    Un petit oiseau rond entre deux fleurs
+A calculator with big buttons
+    Une calculatrice avec de gros boutons
+Fly from flower to flower, in 3D. Arrows and space, or your fingers.
+    Vole de fleur en fleur, en 3D. Les flèches et espace, ou tes doigts.
+Space or click to flap. 111 lines.
+    Espace ou un clic pour battre des ailes. 111 lignes.
+Not a game: its buttons come from the module ui.
+    Pas un jeu : ses boutons viennent du module ui.
+Calculator
+    Calculatrice
+See the program
+    Voir le programme
+Each one is a single file, made by this command:
+    Chacun est un seul fichier, fait par cette commande :
+this browser is too old to show a window here: it needs Chrome or Edge 137, Firefox 153, Safari 27, or a newer one
+    ce navigateur est trop vieux pour montrer une fenêtre ici : il faut Chrome ou Edge 137, Firefox 153, Safari 27, ou un plus récent
 
 // the examples of the page, line by line
 == examples ==
@@ -1281,6 +1345,14 @@ print(fruits, "the first one is", fruits[0])
     print(fruits, "le premier est", fruits[0])
 func double(x)                 # works with numbers, texts, lists...
     func double(x)                 # marche avec des nombres, des textes, des listes...
+game.open("Catch the lemons", 400, 420)
+    game.open("Attrape les citrons", 400, 420)
+x = 200                        # the basket
+    x = 200                        # le panier
+game.text("missed: {missed} / 10", 210, 20, "gray", 18)
+    game.text("ratés : {missed} / 10", 210, 20, "gray", 18)
+print("You caught {score} lemons!")
+    print("Tu as attrapé {score} citrons !")
 catch error                    # nothing crashes
     catch error                    # rien ne plante
 print("Oops: {error}")

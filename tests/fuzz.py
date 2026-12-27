@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Hunts for crashes. tests/fuzz.py [rounds] [seed]
+"""Hunts for crashes. tests/fuzz.py [rounds] [seed] [web]
 1. breaks good programs at random: the compiler must never crash, and what it accepts must compile
    (`coli tidy` must not crash either, nor change what they do)
-2. writes random programs in Colibri and in Python: both must print the same thing"""
+2. writes random programs in Colibri and in Python: both must print the same thing
+   (with `web`, also as a web page that waits at random places and cleans its memory all the time)"""
 import atexit, glob, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__))
@@ -362,6 +363,21 @@ exec(compile(ast.fix_missing_locations(Like().visit(ast.parse(PROGRAM))), "progr
 """
 START = "i0 = 3\nd0 = 1.5\nt0 = \"héllo\"\nl0 = [4, 8, 15, 16]\nl1 = [23, 42]\ng0 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]\np0 = P()\np1 = P()\n"
 MAIN = "gi = 5\ngd = 0.5\ngl = [3, 1, 2]\ngg = [[60, 70, 80, 90], [1, 2, 3, 4]]\ngp = P()\n"
+JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
+engine = None if "web" not in sys.argv else [JSC, here + "/page.js", "--"] if os.path.exists(JSC) else ["node", here + "/page.js"]
+def in_page(f, src, r, want):
+    lines, fields = [], False
+    for l in src.split("\n"):
+        word = l.split("(")[0].split()[:1]
+        fields = word == ["thing"] or (fields and l.startswith("    ") and "func" not in word)
+        if word and word[0] not in ("else", "elif", "catch", "func", "thing", "global") and not fields and r.random() < .15: lines.append(l[:len(l) - len(l.lstrip())] + "wait(0)")
+        lines.append(l)
+    src = "\n".join(lines)
+    open(f + "w.coli", "w").write(src)
+    p = subprocess.run([coli, "build", "--web", f + "w.coli"], capture_output=True, env=dict(os.environ, COLIBRI_CFLAGS=r.choice(["", "-DGC_TORTURE"])))
+    if p.returncode: return ("no web page", src, p.stderr.decode())
+    got = subprocess.run(engine + [f + "w.html", "0"], capture_output=True, timeout=60).stdout
+    if want.strip() != re.sub(rb"^ERROR .*\n+", b"", got).strip(): return ("different in a web page", src, got.decode()[-600:])
 def compare(i):
     r = random.Random(seed * 7919 + i)
     body = Gen(r).block(3, 0) + [("print(i0, gi, t0, l0, l1, gl, len(l0), g0, gg, p0.a, gp.a, p1.items)",) * 2]
@@ -386,9 +402,10 @@ def compare(i):
         x, y = p.stdout.decode().split("\n"), q.stdout.decode().split("\n")
         diff = next((f"line {n}: {u!r} instead of {v!r}" for n, (u, v) in enumerate(zip(x, y)) if u != v), "")
         return ("different from python", a, p.stderr.decode() + diff + q.stderr.decode()[-200:])
+    if engine and (wrong := in_page(f, a, r, q.stdout)): return wrong
     return "ok" if not q.returncode else "stopped"
 
-with ThreadPoolExecutor(os.cpu_count()) as ex:
+with ThreadPoolExecutor(3 if engine else os.cpu_count()) as ex:
     for name, f, n in (("broken programs", mutate, rounds * 10), ("programs compared with python", compare, rounds)):
         good = 0
         for x in ex.map(f, range(n)):

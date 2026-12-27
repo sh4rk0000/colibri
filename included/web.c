@@ -1,6 +1,7 @@
 
 // ---------------------------------------------------------------- web (comes after net.c)
 // The program `curl` does the work: Windows and Mac have it, and it knows how to stay safe.
+#ifndef __wasm__
 #ifndef _WIN32
 #include <fcntl.h>
 #include <signal.h>
@@ -116,6 +117,7 @@ static int web_curl(Show *in, Show *out, Show *err) {
     return code;
 }
 #endif
+#endif
 
 static void web_quote(Show *s, const char *name, const char *p, int64_t n) { // one line of settings for curl
     sh(s, name, strlen(name));
@@ -150,15 +152,47 @@ static void web_address(Show *s, Text *t) { // spaces and accents
         else sh(s, b, (size_t)snprintf(b, sizeof b, "%%%02X", c));
     }
 }
-static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Text *file, int line) {
-    int shown = (int)(address->len > 200 ? 200 : address->len);
+static int web_shown(Text *address) { return (int)(address->len > 200 ? 200 : address->len); }
+static void web_check(Text *address, Text *method, Text *data, int line) {
     if (!(address->len > 7 && !memcmp(address->data, "http://", 7)) && !(address->len > 8 && !memcmp(address->data, "https://", 8)))
-        fail(line, "\"%.*s\" is not the address of a page (it must start with https://)", shown, address->data);
+        fail(line, "\"%.*s\" is not the address of a page (it must start with https://)", web_shown(address), address->data);
     for (int64_t i = 0; i < method->len; i++) { // a space or a new line would begin something else
         char c = method->data[i];
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-')) fail(line, "\"%.*s\" is not a method (try GET, POST, PUT, PATCH or DELETE)", (int)(method->len > 40 ? 40 : method->len), method->data);
     }
     if (memchr(data->data, 0, (size_t)data->len)) fail(line, "this data has a letter number 0, it can't be sent");
+}
+static void web_answered(Text *address, int answer, int line) {
+    if (answer >= 400) fail(line, "\"%.*s\" answered %d%s", web_shown(address), address->data, answer, answer == 404 ? " (this page doesn't exist)" : "");
+}
+#ifdef __wasm__
+PAGE(fetch) void page_fetch(const char *address, size_t address_n, const char *method, size_t method_n, const char *headers, size_t headers_n, const char *data, size_t data_n, int now); // now: the browser waits too
+static int web_status; // the number of the answer, 0: there is none
+FOR_PAGE(got) void page_got(int status) { web_status = status; }
+static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Text *file, int line) {
+    web_check(address, method, data, line);
+    if (!waking) {
+        Show url = {0};
+        web_address(&url, address);
+        out_flush();
+        page_fetch(url.p, url.len, method->data, (size_t)method->len, headers->data, (size_t)headers->len, data->data, (size_t)data->len, no_pause);
+        free(url.p);
+        if (!no_pause) {
+            pausing = 1;
+            return NULL;
+        }
+    }
+    waking = 0;
+    if (!web_status) fail(line, "can't reach \"%.*s\": wrong address, no Internet, or this site doesn't let the pages of others read it", web_shown(address), address->data);
+    web_answered(address, web_status, line);
+    if (!file->len) return t_new(given, given_n);
+    write_file(file, t_new(given, given_n), "wb", line);
+    return &t_empty;
+}
+#else
+static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Text *file, int line) {
+    int shown = web_shown(address);
+    web_check(address, method, data, line);
     Show in = {0}, out = {0}, err = {0}, url = {0};
     web_address(&url, address);
     SH(&in, "silent\nshow-error\nlocation\ngloboff\nmax-redirs = 10\nconnect-timeout = 20\nspeed-limit = 1\nspeed-time = 60\n"
@@ -206,7 +240,7 @@ static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Tex
         free(out.p);
         free(err.p);
         if (code == -1) fail(line, "this needs the program `curl`, please install it");
-        if (answer >= 400) fail(line, "\"%.*s\" answered %d%s", shown, address->data, answer, answer == 404 ? " (this page doesn't exist)" : "");
+        web_answered(address, answer, line);
         if (code == 6 || code == 7) fail(line, "can't reach \"%.*s\": wrong address, or no Internet", shown, address->data);
         fail(line, "can't get \"%.*s\" (%s)", shown, address->data, why);
     }
@@ -215,6 +249,7 @@ static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Tex
     free(err.p);
     return r;
 }
+#endif
 
 // ---------------------------------------------------------------- reading what a browser sends
 typedef struct {
@@ -379,6 +414,7 @@ static Text *web_place(Text *address, int line) { // for a redirection
     return t;
 }
 
+#ifndef __wasm__
 // ---------------------------------------------------------------- a site
 // `site_next` looks after all the visitors at once and never waits for one of them: the program
 // only sees whole requests, one after the other. The limits keep strangers from filling the memory.
@@ -1030,3 +1066,4 @@ static void site_close(int64_t i, int line) {
     (void)line;
     if (i >= 0 && i < site_count && sites[i].net >= 0) site_end(&sites[i]);
 }
+#endif

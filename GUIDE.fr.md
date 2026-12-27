@@ -585,6 +585,17 @@ Seuls les espaces et les lignes vides changent, jamais ce que fait le programme.
 
 `coli build game.coli` crée `game-windows.exe`, `game-linux`, `game-linux-arm`, `game-mac` et `game-mac-intel`. Chacun marche seul, sans rien installer.
 
+### Le mettre sur le web
+
+`coli build --web game.coli` crée une seule page, `game.html`. Un double clic l'ouvre. Pour la donner à tout le monde, mets-la sur n'importe quel site : GitHub Pages, ou itch.io (type de projet : HTML). Elle marche dans les navigateurs sortis depuis 2022, sur téléphone aussi, presque aussi vite que sur un ordinateur.
+
+- **Les fichiers.** Les images, les sons et les textes que ton programme nomme, comme `"bird.png"`, vont dans la page. Pour un dossier, le nom doit finir par un `/`, comme dans `"levels/{n}.txt"`. La commande dit ce qu'elle a mis dedans. `--with levels` ajoute un fichier ou un dossier.
+- **Ce que le programme garde**, avec `write_file` ou `store`, reste dans le navigateur de chaque joueur.
+- **Sur un téléphone**, le doigt est la souris. Un jeu qui regarde les flèches, espace ou quelques lettres reçoit des boutons pour ces touches.
+- Un programme sans fenêtre montre son texte dans la page, et `ask` marche.
+- `web.get` ne lit que les sites qui le permettent. `net` et `web.serve` ne peuvent pas marcher dans une page : `coli build` te le dit.
+- Un `parallel` utilise un seul cœur, et une fonction peut s'appeler elle-même environ 5000 fois de suite. Les navigateurs ne jouent les sons qu'après le premier clic ou la première touche.
+
 ## Bon à savoir
 
 - Les noms comme `web` et `game` viennent avec Colibri : `import game` marche même à côté de ton propre `game.coli`. Pour le tien, écris `import "./game"`.

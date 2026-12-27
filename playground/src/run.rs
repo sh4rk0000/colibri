@@ -18,6 +18,16 @@ pub trait World {
     fn date(&mut self) -> String;
     fn wait(&mut self, seconds: f64);
     fn web(&mut self, address: &str, method: &str, headers: &str, data: &str) -> Result<String, String>;
+    /// A function of the module `game`, like "rect". Gives a number and some texts.
+    fn game(&mut self, name: &str, a: Game) -> Result<(f64, Vec<String>), String>;
+}
+/// What a function of `game` takes, and the letter of what it gives (see Native).
+#[derive(Default)]
+pub struct Game {
+    pub numbers: Vec<f64>,
+    pub texts: Vec<Rc<str>>,
+    pub colors: Vec<i64>,
+    pub gives: char,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1453,6 +1463,32 @@ impl<'a, W: World> Run<'a, W> {
                         }
                         Ok(Some(text(t)))
                     }
+                }
+            }
+            "_game_caller" => Ok(Some(V::I(self.at_line as i64))),
+            _ if n.starts_with("_game_") => {
+                let mut a = Game { gives: native.gives, ..Default::default() };
+                for v in &v {
+                    match v {
+                        V::I(x) => a.numbers.push(*x as f64),
+                        V::F(x) => a.numbers.push(*x),
+                        V::B(x) => a.numbers.push(*x as u8 as f64),
+                        V::T(x) => a.texts.push(x.clone()),
+                        V::L(x) => a.colors = x.v.borrow().iter().map(|c| if let V::I(c) = c { *c } else { 0 }).collect(),
+                        _ => unreachable!(),
+                    }
+                }
+                self.flush();
+                match self.world.game(&n[6..], a) {
+                    Err(e) => bad(line, e),
+                    Ok((x, texts)) => Ok(match native.gives {
+                        'b' => Some(V::B(x != 0.0)),
+                        'i' => Some(V::I(x as i64)),
+                        'd' => Some(V::F(x)),
+                        't' => Some(text(texts.concat())),
+                        'T' => Some(List::new(K::T, texts.iter().map(text).collect())),
+                        _ => None,
+                    }),
                 }
             }
             _ => bad(line, format!("`{}` doesn't work in a web page: get Colibri for your computer", native.alone().unwrap_or("web"))),

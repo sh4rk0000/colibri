@@ -459,3 +459,529 @@ for i in 0 to 1
 print(t)
 ---
 line 5: a whole number is needed here, but this is 3.14159265358979 (you can use round)
+===
+func get_score()
+    return 5
+x = get_score
+print(x + 1)
+---
+line 3: `get_score` needs ( ) to be used
+Hint: get_score(...)
+===
+func double(x)
+    return x * 2
+age = 5
+age()
+print(double)
+---
+line 4: `age` is not a function
+Hint: remove the ( )
+===
+age = 20
+match age
+    > 18
+        print("adult")
+---
+line 3: a `match` only looks for equal values
+Hint: write `1 to 10`, or use `if` for other tests
+===
+n = 1
+match n
+    1
+        print("hi")
+else
+    print("no")
+---
+line 5: this `else` is not inside the `match`
+Hint: move it 4 spaces to the right, with the values
+===
+k = "a"
+match k
+    "left"
+    "a"
+        print("hi")
+---
+line 3: nothing says what to do for this value
+Hint: put the lines below it 4 spaces to the right. Several values go on the same line: 1, 2, 3
+===
+k = 1
+match k:
+    case 1:
+        print("hi")
+    case _:
+        print("no")
+---
+line 3: `case` is not needed here
+Hint: just write the value
+===
+k = 1
+match k:
+    1:
+        print("hi")
+    _:
+        print("no")
+---
+line 5: `_` doesn't exist here
+Hint: use `else` for all the other values
+===
+thing P
+    life = 3
+l = [P()]
+l.sort_by(lambda p: p.life)
+---
+line 4: `lambda` doesn't exist here
+Hint: make a function above, with a name, then write this name here
+===
+k = 1
+match k
+    1 or 2
+        print("hi")
+---
+line 3: `or` is not needed here
+Hint: put , between the values: 1, 2, 3
+===
+func double(x)
+    return x * 2
+l = [1]
+print(l.map(double))
+---
+line 4: a list of numbers has no function `map`
+Hint: write [f(x) for x in list]
+===
+l = [1]
+print(l.map(x => x * 2))
+---
+line 2: `=>` doesn't exist here
+Hint: to compare, write >=. To make a function, use `func`
+===
+key = 1
+switch (key)
+    case 1:
+        print(1)
+---
+line 2: `switch` doesn't exist here
+Hint: use `match`
+===
+key = 1
+match key
+    1:
+        print(1)
+        break
+---
+line 5: `break` and `continue` only work inside a loop
+Hint: a `match` stops by itself: remove this line
+===
+func add(a, b)
+    return a + b
+func bye()
+    print("bye")
+commands = {"add": add, "bye": bye}
+commands["add"](2, 3)
+---
+line 6: `bye` takes 0 values, but you gave 2
+===
+func least(l, min)
+    return min(l)
+func first(l)
+    return l[0]
+print(least([3, 1], first))
+---
+line 2: `min` is a function, and also the name of a value here
+Hint: give the value another name
+===
+func a()
+    return 5
+func b()
+    return "t"
+func c()
+    print("c")
+for s in [a, b, c]
+    s()
+for s in [a, b]
+    print(s())
+---
+line 10: `a` gives a number, but `b` gives a text
+Hint: functions that are used at the same place must give the same kind
+===
+match ask("? ")
+    18
+        print(1)
+---
+line 2: can't compare a text with a number
+Hint: number(...) turns a text into a number
+===
+match 5
+    1 to 9
+        print(1)
+    5
+        print(1)
+---
+line 4: line 2 already has this value, so it is never used here
+Hint: remove one of them
+===
+match 5
+    9 to 1
+        print(1)
+---
+line 2: no number is between these two
+Hint: write the smallest one first, like `1 to 9`
+===
+match 5
+    else
+        print(1)
+---
+line 1: this `match` compares with nothing
+Hint: put a value above the `else`
+===
+match 5
+    else
+        print(1)
+    1
+        print(2)
+---
+line 4: nothing can come after the `else` of a `match`
+Hint: put the `else` at the end
+===
+n = 5
+word = match n
+    1: "one"
+---
+line 2: a `match` gives no value
+Hint: put `match` alone on its line, and `name = ...` under each value
+===
+n = 5
+match n
+    n > 3
+        print(1)
+---
+line 3: can't compare a number with true/false
+Hint: a `match` only looks for equal values: use `if` for a test
+===
+n = 5
+match n
+    [1, 2]
+        print(1)
+---
+line 3: can't compare a number with a list of numbers
+Hint: put , between the values, without [ ]
+===
+n = 5
+match n
+    1
+        print(1)
+    default
+        print(2)
+---
+line 5: `default` doesn't exist here
+Hint: use `else` for all the other values
+===
+func f(n)
+    match n
+        1
+            return 1
+        2
+            return 2
+print(f(1))
+---
+line 1: `f` doesn't always return a value
+Hint: add a `return` at the end
+===
+func double(x)
+    return x * 2
+f = double
+f = 5
+print(f(3))
+---
+line 4: `f` is a function, it can't become a number
+Hint: use another name for the new value
+===
+func double(x)
+    return x * 2
+f = double
+print(f(3))
+x = 5
+x = double
+---
+line 6: `double` needs ( ) to be used
+Hint: double(...)
+===
+import json
+func f()
+    print(1)
+thing P
+    act = f
+p = P()
+p.act()
+print(json.write(p))
+---
+line 8: `json.write` can't work with this: there is a function in it, and a function can't be saved
+===
+thing P
+    a = 1
+m = P
+x = m()
+---
+line 3: `P` needs ( ) to be used
+Hint: P(...)
+===
+func each(l, f)
+    for x in l
+        f(x)
+each([1], func(x) print(x))
+---
+line 4: a function can't be made here
+Hint: make it above, with a name, then write this name here
+===
+print(2(3 + 1))
+---
+line 1: only a function name can be followed by ( )
+===
+x = 5
+match x
+    1
+        y = 1
+    else
+        y = 2
+print(y)
+match x
+    1: z = 1
+print(z)
+---
+line 10: `z` may not have a value here
+Hint: give it a first value above, before the `if` or the loop: z = ...
+===
+thing P
+    a = 1
+    func hit()
+        return 1
+    func l()
+        return hit
+p = P()
+hit = p.hit
+print(p.l()())
+---
+line 6: `hit` is a function, and also the name of a value here
+Hint: give the value another name
+===
+f = abs
+print(f(1, 2))
+---
+line 2: `abs` takes 1 value, but you gave 2
+===
+f = len
+x = f(1)
+print(f)
+---
+line 2: a number has no length
+===
+func f(g)
+    return g(1)
+func a(x)
+    print(x)
+print(f(a))
+---
+line 2: `a` gives no value back, so it can't be used here
+===
+func f(g)
+    return g(1)
+func a(x)
+    print(x)
+func b(x)
+    return x
+for h in [a, b]
+    print(h(1))
+---
+line 8: `a` can be called here, but it gives no value back
+===
+thing P
+    a = 1
+func f(p)
+    return p
+l = [P()]
+l.sort_by(f)
+---
+line 6: can't sort with `f`, it gives a P
+===
+func f(p)
+    print(p)
+l = [1]
+l.sort_by(f)
+---
+line 4: `f` gives no value back, so I can't sort with it
+Hint: it needs a `return`
+===
+func f()
+    return 1
+g = f
+g()
+match 5
+    f
+        print(1)
+---
+line 6: `f` needs ( ) to be used
+Hint: f(...)
+===
+func f()
+    return 1
+g = f
+g()
+l = [g, 5]
+---
+line 5: everything inside must be the same kind: here it's a function, but this is a number
+===
+func f()
+    return 1
+g = f
+g()
+l = [5, g]
+---
+line 5: `g` needs ( ) to be used
+Hint: g(...)
+===
+func f()
+    return 1
+g = f
+g()
+print("{g}", [g])
+---
+line 5: `g` needs ( ) to be used
+Hint: g(...)
+===
+func f()
+    return 1
+l = [f]
+print(l[0] + 1)
+l[0]()
+---
+line 4: this is a function, it needs ( ) to be used
+Hint: add ( ) after it
+===
+func count(n)
+    global total
+    total += n
+func all(l, f)
+    return parallel [run(f, x) for x in l]
+func run(f, x)
+    f(x)
+    return x
+total = 0
+print(all([1], count))
+---
+line 5: `count` can't run in a `parallel`: it changes `total`, which belongs to the whole program
+Hint: give the result with `return`, and use it after the loop
+===
+func shrink(x)
+    l.pop()
+    return x
+l = [1, 2, 3]
+l.sort_by(shrink)
+---
+line 5: this list changed while it was being sorted
+===
+f = quit
+f(1)
+---
+line 2: `quit` takes 0 values, but you gave 1
+===
+match 3
+    1
+        print(1)
+    else if 4
+        print(2)
+---
+line 4: there is no `else if` in a `match`
+Hint: put an `if` inside the `else`
+===
+match 3
+    1 to 5 step 2
+        print(1)
+---
+line 2: `step` can't be used here
+===
+match "a"
+    1 to 5
+        print(1)
+---
+line 1: a number is needed here, but this is a text
+Hint: number(...) turns a text into a number
+===
+match 3
+    2.5
+        print(1)
+    -2
+        print(1)
+    2.5
+        print(1)
+---
+line 6: line 2 already has this value, so it is never used here
+Hint: remove one of them
+===
+match "a"
+    "b", "a", "b"
+        print(1)
+---
+line 2: line 2 already has this value, so it is never used here
+Hint: remove one of them
+===
+match
+    1
+        print(1)
+---
+line 1: I expected a value here, but found the end of the line
+===
+match(3)
+print(match)
+---
+line 1: the function `match` doesn't exist
+Hint: make it with `func match(...)`
+===
+x = 3
+match x
+    1: print(1)
+    x = 5
+---
+line 4: `=` gives a value to a name
+Hint: to compare two values, use ==
+===
+if 3 > 2
+    match 3
+        1: print(1)
+    else: print(2)
+---
+line 4: this `else` is not inside the `match`
+Hint: move it 4 spaces to the right, with the values
+===
+import "TESTS/packages/units/units"
+f = units.square
+print(f(2))
+g = units.print_all
+print(units.unit, units.nope(1))
+---
+line 5: `units` has no `nope`
+Hint: it has: print_all, square, unit
+===
+import "TESTS/packages/shapes/shapes"
+f = shapes
+---
+line 2: `shapes` is a file of functions, not a value
+Hint: use something inside it, like shapes.name(...)
+===
+use_abs = abs
+print(use_abs("a"))
+---
+line 2: a number is needed here, but this is a text
+Hint: number(...) turns a text into a number
+===
+names = ["b"]
+print(names.sort_by(1))
+---
+line 2: sort_by needs the name of a field
+Hint: players.sort_by("life")
+===
+func a()
+    return hello()
+hello = 5
+print(a())
+---
+line 2: `hello` is not a function
+Hint: remove the ( )

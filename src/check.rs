@@ -8,7 +8,7 @@
 //! decimal), we write down what we learned as a "hint" and read the program
 //! again. The pass that needs no new hint is the good one.
 
-use crate::syntax::*;
+use crate::syntax::{self, *};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -22,6 +22,14 @@ pub enum Ty {
     List(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
     Thing(usize),
+    /// A function that is a value: all those that can be there, in order. A call is checked for each of them.
+    Func(Vec<Fun>),
+}
+/// The thing that a function is in, and its name.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Fun {
+    pub thing: Option<usize>,
+    pub name: String,
 }
 const UNKNOWN: Ty = Ty::Var(usize::MAX);
 
@@ -56,12 +64,20 @@ pub struct Inst {
     pub locals: Vec<Local>,
     pub types: HashMap<u32, Ty>,
     pub calls: HashMap<u32, usize>,
+    /// The calls of a value, with all that it can be. The type of the call is there when its result is used.
+    pub values: HashMap<u32, Vec<(Fun, usize)>>,
     pub vars: HashMap<u32, VarRef>,
     reads: HashSet<usize>,
     pub callees: HashSet<usize>,
     at: Pos,
     /// What it does that only one core can do at a time.
     alone: Vec<String>,
+}
+impl Inst {
+    /// The functions that this expression can call.
+    pub fn called(&self, id: u32) -> impl Iterator<Item = usize> + '_ {
+        self.calls.get(&id).copied().into_iter().chain(self.values.get(&id).into_iter().flatten().map(|f| f.1))
+    }
 }
 pub struct ThingInfo {
     pub ast: Rc<Thing>,
@@ -81,6 +97,7 @@ struct Ctx {
     breaks: Vec<Vec<Set>>,
     has_ret: bool,
     parallel: bool,
+    in_match: bool,
 }
 
 pub struct Checker {
@@ -91,7 +108,7 @@ pub struct Checker {
     needed: Vec<(usize, Pos)>,
     guessed: Option<Pos>,
     pub insts: Vec<Inst>,
-    index: HashMap<(Option<usize>, String), Vec<usize>>,
+    index: HashMap<(Option<usize>, String, u32), Vec<usize>>, // thing, name, place
     pub things: Vec<ThingInfo>,
     main_names: HashMap<String, usize>,
     main_declared: HashSet<String>,
@@ -103,6 +120,14 @@ pub struct Checker {
     pub makers: HashSet<usize>,
     /// Functions called from a `parallel`, and where.
     pub parallel: Vec<(usize, Pos)>,
+    /// The program calls what is in a variable. If not, the name of a function without ( ) is always a mistake.
+    calls_values: bool,
+    /// Ready-to-use functions that are values: `abs` becomes a function that calls abs.
+    ready: HashMap<(String, usize, u32), Rc<Func>>,
+    /// The call whose result is not used.
+    alone: u32,
+    /// How the last function that is a value was written, for the messages.
+    function: Kind,
 }
 
 fn plural(n: usize, w: &str) -> String {
@@ -157,6 +182,8 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("listdir", "use list_files(...)"),
     ("randint", "use random(1, 6)"),
     ("length", "use len(...)"),
+    ("map", "write [f(x) for x in list]"),
+    ("filter", "write [x for x in list if x > 0]"),
     ("size", "use len(...)"),
 ];
 
@@ -220,9 +247,84 @@ pub fn collect(body: &[Stmt], names: &mut HashSet<String>, globals: &mut HashSet
                 collect(b, names, globals, ret);
             }
             Do::While(_, b) | Do::Repeat(_, b) | Do::For(_, _, b) => collect(b, names, globals, ret),
+            Do::Match(_, cases, other) => cases.iter().map(|c| &c.body).chain(other).for_each(|b| collect(b, names, globals, ret)),
             _ => {}
         }
     }
+}
+
+/// Does the program call what is in a variable, a field or a list?
+fn calls_values(prog: &Program) -> bool {
+    let methods = prog.things.iter().flat_map(|t| &t.methods);
+    let fields: HashSet<&str> = prog.things.iter().flat_map(|t| &t.fields).map(|f| f.0.as_str()).collect();
+    let bodies: Vec<(&[Param], &[Stmt])> = prog.funcs.iter().chain(methods).map(|f| (&f.params[..], &f.body[..])).chain([(&[][..], &prog.main[..])]).collect();
+    let mut names = HashSet::new();
+    for (params, body) in &bodies {
+        names.extend(params.iter().map(|p| p.name.clone()));
+        collect(body, &mut names, &mut HashSet::new(), &mut false);
+        walk(body, &mut |n| match n {
+            syntax::Node::Stmt(Stmt { kind: Do::For(v, ..), .. }) | syntax::Node::Expr(Expr { kind: Kind::Each(_, v, ..), .. }) => names.extend(v.iter().map(|x| x.0.clone())),
+            _ => {}
+        });
+    }
+    let function = |n: &str| BUILTINS.contains(&n) || prog.funcs.iter().any(|f| f.name == n) || prog.things.iter().any(|t| t.name == n);
+    let mut yes = false;
+    for (params, body) in &bodies {
+        walk(body, &mut |n| {
+            let syntax::Node::Expr(e) = n else { return };
+            yes |= match &e.kind {
+                Kind::Call(n, _) => params.iter().any(|p| p.name == *n) || (names.contains(n) || fields.contains(n.as_str())) && !function(n.as_str()),
+                Kind::Method(_, n, a) => fields.contains(n.as_str()) || n == "sort_by" && a.list.first().is_some_and(|x| !matches!(x.kind, Kind::Text(_))),
+                Kind::CallIt(..) => true,
+                _ => false,
+            };
+        });
+    }
+    yes
+}
+
+/// The values of a `match` that are written as they are.
+#[derive(Clone, PartialEq)]
+enum Written {
+    Whole(i64, i64),
+    Dec(f64),
+    Text(String),
+    Bool(bool),
+}
+fn written(e: &Expr) -> Option<Written> {
+    Some(match &e.kind {
+        Kind::Int(v) => Written::Whole(*v, *v),
+        Kind::Dec(v) => Written::Dec(*v),
+        Kind::Text(t) => Written::Text(t.clone()),
+        Kind::Bool(b) => Written::Bool(*b),
+        Kind::Neg(a) => match written(a)? {
+            Written::Whole(v, _) => Written::Whole(-v, -v),
+            Written::Dec(v) => Written::Dec(-v),
+            _ => return None,
+        },
+        Kind::Range(a, b, None) => match (written(a)?, written(b)?) {
+            (Written::Whole(a, _), Written::Whole(b, _)) => Written::Whole(a, b),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+/// The numbers of `5` or `1 to 9`.
+pub fn whole(e: &Expr) -> Option<(i64, i64)> {
+    if let Some(Written::Whole(a, b)) = written(e) { Some((a, b)) } else { None }
+}
+/// Is all of `b` in `a`?
+fn covers(a: &Written, b: &Written) -> bool {
+    match (a, b) {
+        (Written::Whole(a, z), Written::Whole(b, y)) => a <= b && y <= z,
+        (Written::Whole(a, z), Written::Dec(d)) => *a as f64 <= *d && *d <= *z as f64,
+        (a, b) => a == b,
+    }
+}
+/// Does one of the cases always fit?
+pub fn complete(cases: &[Case], other: &Option<Vec<Stmt>>) -> bool {
+    let has = |b: bool| cases.iter().flat_map(|c| &c.values).any(|v| matches!(v.kind, Kind::Bool(x) if x == b));
+    other.is_some() || has(true) && has(false)
 }
 
 fn e_at(e: &Error) -> Pos {
@@ -236,8 +338,27 @@ fn join(a: Set, b: Set) -> Set {
     }
 }
 
+/// Two ways to know the same thing: a decimal stays one, and functions add up.
+fn both(old: Option<&Ty>, new: Ty) -> Ty {
+    match (old, new) {
+        (Some(Ty::Dec), _) => Ty::Dec,
+        (Some(Ty::Func(a)), Ty::Func(b)) => Ty::Func(union(a, &b)),
+        (_, new) => new,
+    }
+}
+fn union(a: &[Fun], b: &[Fun]) -> Vec<Fun> {
+    let mut all = [a, b].concat();
+    all.sort();
+    all.dedup();
+    all
+}
+
 pub fn check(prog: Program) -> Res<Checker> {
     let mut c = Checker {
+        calls_values: calls_values(&prog),
+        ready: HashMap::new(),
+        alone: 0,
+        function: Kind::SelfRef,
         prog: Rc::new(prog),
         nodes: vec![],
         hints: HashMap::new(),
@@ -269,7 +390,8 @@ pub fn check(prog: Program) -> Res<Checker> {
         }
         let mut progress = false;
         for (k, t) in news {
-            if c.hints.get(&k) != Some(&t) && c.hints.get(&k) != Some(&Ty::Dec) {
+            let t = both(c.hints.get(&k), t);
+            if c.hints.get(&k) != Some(&t) {
                 c.hints.insert(k, t);
                 progress = true;
             }
@@ -310,12 +432,12 @@ impl Checker {
         let mut v = vec![];
         let mine = |n: &str| !n.contains('.'); // not those of the packages
         for f in self.prog.funcs.iter().filter(|f| mine(&f.name)) {
-            if !self.index.contains_key(&(None, f.name.clone())) {
+            if !self.index.contains_key(&(None, f.name.clone(), f.at.code())) {
                 v.push(f.name.clone());
             }
         }
         for (i, t) in self.prog.things.iter().enumerate().filter(|(_, t)| mine(&t.name)) {
-            for f in t.methods.iter().filter(|f| !self.index.contains_key(&(Some(i), f.name.clone()))) {
+            for f in t.methods.iter().filter(|f| !self.index.contains_key(&(Some(i), f.name.clone(), f.at.code()))) {
                 v.push(format!("{}.{}", t.name, f.name));
             }
         }
@@ -350,7 +472,8 @@ impl Checker {
     }
     fn sub(&mut self, key: &str, part: &str, hint: Ty) -> Ty {
         let k = format!("{key}{part}");
-        if hint != UNKNOWN && self.hints.get(&k) != Some(&Ty::Dec) {
+        if hint != UNKNOWN {
+            let hint = both(self.hints.get(&k), hint);
             self.hints.insert(k.clone(), hint);
         }
         self.var(k)
@@ -403,11 +526,15 @@ impl Checker {
         matches!(t, Ty::Var(x) if self.root(*x) == v) || self.contains(t, v)
     }
     fn to_decimal(&mut self, v: usize) -> bool {
+        self.widen(v, Ty::Dec)
+    }
+    /// More can go in this place than what we thought.
+    fn widen(&mut self, v: usize, t: Ty) -> bool {
         let r = self.root(v);
-        self.nodes[r].bind = Some(Ty::Dec);
+        self.nodes[r].bind = Some(t.clone());
         let origins = self.nodes[r].origins.clone();
         let ok = !origins.is_empty();
-        self.learned.extend(origins.into_iter().map(|o| (o, Ty::Dec)));
+        self.learned.extend(origins.into_iter().map(|o| (o, t.clone())));
         ok
     }
     /// Makes two types identical (used for what lists and maps hold).
@@ -421,6 +548,10 @@ impl Checker {
                 (Some(p), Some(q)) => match (self.top(&p), self.top(&q)) {
                     (Ty::Int, Ty::Dec) => return self.to_decimal(x),
                     (Ty::Dec, Ty::Int) => return self.to_decimal(y),
+                    (Ty::Func(f), Ty::Func(g)) if f != g => {
+                        let all = Ty::Func(union(&f, &g));
+                        return self.widen(x, all.clone()) && self.widen(y, all);
+                    }
                     _ => {
                         if self.contains_in(&p, y) || self.contains_in(&q, x) || !self.same(&p, &q) {
                             return false;
@@ -454,6 +585,11 @@ impl Checker {
             }
             (Ty::Int, Ty::Dec) => matches!(a, Ty::Var(v) if self.to_decimal(*v)),
             (Ty::Dec, Ty::Int) => matches!(b, Ty::Var(v) if self.to_decimal(*v)),
+            (Ty::Func(f), Ty::Func(g)) if f != g => {
+                let all = union(&f, &g);
+                let mut fits = |t: &Ty, own: &[Fun]| *own == all || matches!(t, Ty::Var(v) if self.widen(*v, Ty::Func(all.clone())));
+                fits(a, &f) && fits(b, &g)
+            }
             (Ty::List(x), Ty::List(y)) => self.same(&x, &y),
             (Ty::Map(k, v), Ty::Map(l, w)) => self.same(&k, &l) && self.same(&v, &w),
             (x, y) => x == y,
@@ -469,6 +605,10 @@ impl Checker {
             }
             (Ty::Dec, Ty::Int) => true,
             (Ty::Int, Ty::Dec) => matches!(place, Ty::Var(v) if self.to_decimal(*v)),
+            (Ty::Func(old), Ty::Func(new)) => {
+                let all = union(&old, &new);
+                all == old || matches!(place, Ty::Var(v) if self.widen(*v, Ty::Func(all)))
+            }
             (Ty::Var(a), t) => {
                 if self.contains(&t, a) {
                     return false;
@@ -499,6 +639,7 @@ impl Checker {
                 Ty::List(e) => format!("lists of {}", many(c, &e)),
                 Ty::Map(k, v) => format!("maps from {} to {}", many(c, &k), many(c, &v)),
                 Ty::Thing(n) => format!("{}s", c.things[n].ast.name),
+                Ty::Func(_) => "functions".into(),
             }
         }
         match self.top(t) {
@@ -509,6 +650,7 @@ impl Checker {
             Ty::List(e) => format!("a list of {}", many(self, &e)),
             Ty::Map(k, v) => format!("a map from {} to {}", many(self, &k), many(self, &v)),
             Ty::Thing(n) => format!("a {}", self.things[n].ast.name),
+            Ty::Func(_) => "a function".into(),
         }
     }
 
@@ -550,6 +692,7 @@ impl Checker {
             breaks: vec![],
             has_ret: false,
             parallel: false,
+            in_match: false,
         };
         self.block(&mut cx, &prog.main)
     }
@@ -564,6 +707,7 @@ impl Checker {
             locals: vec![],
             types: HashMap::new(),
             calls: HashMap::new(),
+            values: HashMap::new(),
             vars: HashMap::new(),
             reads: HashSet::new(),
             callees: HashSet::new(),
@@ -633,9 +777,8 @@ impl Checker {
         seen
     }
 
-    fn call(&mut self, cx: &mut Ctx, id: u32, callee: usize, at: Pos) {
+    fn call(&mut self, cx: &mut Ctx, callee: usize, at: Pos) {
         self.insts[cx.inst].callees.insert(callee);
-        self.insts[cx.inst].calls.insert(id, callee);
         if cx.parallel {
             self.parallel.push((callee, at));
         }
@@ -647,7 +790,7 @@ impl Checker {
     }
 
     fn func(&mut self, cx: &Ctx, f: &Rc<Func>, thing: Option<usize>, args: Vec<Ty>, id: u32, at: Pos) -> Res<usize> {
-        let slot = (thing, f.name.clone());
+        let slot = (thing, f.name.clone(), f.at.code());
         let full: Vec<Ty> = args.iter().map(|a| self.full(a)).collect();
         for &i in self.index.get(&slot).into_iter().flatten() {
             if self.insts[i].args.iter().map(|a| self.full(a)).eq(full.iter().cloned()) {
@@ -673,6 +816,7 @@ impl Checker {
             breaks: vec![],
             has_ret: false,
             parallel: false,
+            in_match: false,
         };
         collect(&f.body, &mut cx.declared, &mut cx.globals, &mut cx.has_ret);
         let ret = if cx.has_ret { Some(self.var(format!("{}:return", cx.key))) } else { None };
@@ -721,9 +865,10 @@ impl Checker {
             breaks: vec![],
             has_ret: false,
             parallel: false,
+            in_match: false,
         };
         for (n, (_, _, e)) in ast.fields.iter().enumerate() {
-            let v = self.expr(&mut cx, e)?;
+            let v = self.given(&mut cx, e)?;
             let f = self.things[t].fields[n].1.clone();
             if !self.give(&f, &v, e.at) {
                 return self.mismatch(&ast.fields[n].0, &f, &v, e.at);
@@ -800,6 +945,9 @@ impl Checker {
             return err_hint(at, format!("`{name}` has no value yet"), format!("write `{name} = ...` above this line"));
         }
         if cx.inst != 0 && self.main_declared.contains(name) {
+            if self.held(cx, name) && self.function_named(cx, name).is_some_and(|f| f.thing.is_some()) {
+                return self.two_meanings(name, at);
+            }
             let i = self.main_var(name);
             self.shared.insert(i);
             self.insts[cx.inst].reads.insert(i);
@@ -809,7 +957,11 @@ impl Checker {
         if name == "pi" {
             return Ok(Ty::Dec);
         }
-        if BUILTINS.contains(&name) || self.prog.funcs.iter().any(|f| f.name == name) || self.prog.things.iter().any(|t| t.name == name) {
+        let found = self.function_named(cx, name);
+        if let Some(f) = found.clone().filter(|_| self.calls_values) {
+            return Ok(Ty::Func(vec![f]));
+        }
+        if found.is_some() || self.prog.things.iter().any(|t| t.name == name) {
             return err_hint(at, format!("`{name}` needs ( ) to be used"), format!("{name}(...)"));
         }
         let names = self.all_names(cx);
@@ -819,7 +971,36 @@ impl Checker {
         }
     }
 
+    /// The function that this name means here. Inside a thing, its own come first.
+    fn function_named(&self, cx: &Ctx, name: &str) -> Option<Fun> {
+        let inst = &self.insts[cx.inst];
+        let thing = inst.thing.filter(|k| matches!(inst.code, Code::Func(_)) && self.things[*k].ast.methods.iter().any(|m| m.name == name));
+        let found = thing.is_some() || BUILTINS.contains(&name) || self.prog.funcs.iter().any(|f| f.name == name);
+        found.then(|| Fun { thing, name: name.to_string() })
+    }
+    /// The function in a variable that this line can read.
+    fn held(&self, cx: &Ctx, name: &str) -> bool {
+        let inst = &self.insts[cx.inst];
+        let own = cx.names.get(name).map(|i| &inst.locals[*i].ty);
+        let field = || self.things[inst.thing.filter(|_| matches!(inst.code, Code::Func(_)))?].fields.iter().find(|f| f.0 == name).map(|f| &f.1);
+        let main = || self.main_names.get(name).map(|i| &self.insts[0].locals[*i].ty);
+        own.or_else(field).or_else(main).is_some_and(|t| matches!(self.top(t), Ty::Func(_)))
+    }
+    fn two_meanings<T>(&self, name: &str, at: Pos) -> Res<T> {
+        err_hint(at, format!("`{name}` is a function, and also the name of a value here"), "give the value another name")
+    }
+    /// A function where it can't be a value: most often the ( ) are missing.
+    fn no_call<T>(&self, e: &Expr) -> Res<T> {
+        match &e.kind {
+            Kind::Name(n) => err_hint(e.at, format!("`{n}` needs ( ) to be used"), format!("{n}(...)")),
+            Kind::Field(_, n) => err_hint(e.at, format!("`{n}` needs ( ) to be used"), format!("{n}()")),
+            _ => err_hint(e.at, "this is a function, it needs ( ) to be used", "add ( ) after it"),
+        }
+    }
     fn mismatch<T>(&self, name: &str, old: &Ty, new: &Ty, at: Pos) -> Res<T> {
+        if let Ty::Func(_) = self.top(new) {
+            return self.no_call(&Expr { id: 0, at, kind: self.function.clone() });
+        }
         let (o, n) = (self.describe(old), self.describe(new));
         if o == n {
             return err_hint(at, format!("this doesn't fit in `{name}`"), "decimal and whole numbers are mixed: write 1.0 instead of 1");
@@ -866,7 +1047,7 @@ impl Checker {
                 Ok(())
             }
             Kind::Field(_, name) => {
-                let ty = self.expr(cx, target)?;
+                let ty = self.given(cx, target)?;
                 if name == "length" && !matches!(self.top(&ty), Ty::Var(_)) {
                     if let Kind::Field(o, _) = &target.kind {
                         let ot = self.insts[cx.inst].types.get(&o.id).cloned();
@@ -906,6 +1087,9 @@ impl Checker {
     fn item(&mut self, item: &Ty, val: &Ty, at: Pos) -> Res<()> {
         if self.give(item, val, at) {
             return Ok(());
+        }
+        if let Ty::Func(_) = self.top(val) {
+            return self.no_call(&Expr { id: 0, at, kind: self.function.clone() });
         }
         let (i, v) = (self.describe(item), self.describe(val));
         if i == v {
@@ -953,12 +1137,38 @@ impl Checker {
     fn stmt(&mut self, cx: &mut Ctx, s: &Stmt) -> Res<()> {
         match &s.kind {
             Do::Expr(e) => {
+                self.alone = e.id;
                 self.any(cx, e)?;
+            }
+            Do::Match(what, cases, other) => {
+                let t = self.given(cx, what)?;
+                let mut above: Vec<(Written, u32)> = vec![];
+                for v in cases.iter().flat_map(|c| &c.values) {
+                    self.case(cx, what, &t, v)?;
+                    let Some(w) = written(v) else { continue };
+                    if matches!(w, Written::Whole(a, b) if a > b) {
+                        return err_hint(v.at, "no number is between these two", "write the smallest one first, like `1 to 9`");
+                    }
+                    if let Some((_, line)) = above.iter().find(|a| covers(&a.0, &w)) {
+                        return err_hint(v.at, format!("line {line} already has this value, so it is never used here"), "remove one of them");
+                    }
+                    above.push((w, v.at.line));
+                }
+                let before = cx.assigned.clone();
+                let mut after = if complete(cases, other) { None } else { before.clone() };
+                let outside = std::mem::replace(&mut cx.in_match, true);
+                for b in cases.iter().map(|c| &c.body).chain(other) {
+                    cx.assigned = before.clone();
+                    self.block(cx, b)?;
+                    after = join(after, cx.assigned.take());
+                }
+                cx.in_match = outside;
+                cx.assigned = after;
             }
             Do::Assign(l, r) => {
                 let mut vals = vec![];
                 for e in r {
-                    vals.push(self.expr(cx, e)?);
+                    vals.push(self.given(cx, e)?);
                 }
                 for ((t, v), e) in l.iter().zip(vals).zip(r) {
                     self.assign(cx, t, &v, e.at)?;
@@ -1007,9 +1217,12 @@ impl Checker {
                 }
                 match v {
                     Some(e) => {
-                        let t = self.expr(cx, e)?;
+                        let t = self.given(cx, e)?;
                         let ret = self.insts[cx.inst].ret.clone().unwrap();
                         if !self.give(&ret, &t, e.at) {
+                            if let Ty::Func(_) = self.top(&t) {
+                                return self.no_call(e);
+                            }
                             return err(
                                 e.at,
                                 format!("this function returns {} elsewhere, but here it is {}", self.describe(&ret), self.describe(&t)),
@@ -1024,6 +1237,9 @@ impl Checker {
             Do::Break | Do::Continue => {
                 let state = cx.assigned.take();
                 let Some(l) = cx.breaks.last_mut() else {
+                    if cx.in_match {
+                        return err_hint(s.at, "`break` and `continue` only work inside a loop", "a `match` stops by itself: remove this line");
+                    }
                     return err(s.at, "`break` and `continue` only work inside a loop");
                 };
                 if matches!(s.kind, Do::Break) {
@@ -1160,11 +1376,68 @@ impl Checker {
         })
     }
 
+    /// One value of a `match` on `what`.
+    fn case(&mut self, cx: &mut Ctx, what: &Expr, t: &Ty, v: &Expr) -> Res<()> {
+        if let Ty::Func(_) = self.top(t) {
+            let c = self.given(cx, v)?;
+            return if matches!(self.top(&c), Ty::Func(_) | Ty::Var(_)) { Ok(()) } else { self.no_call(what) };
+        }
+        if let Kind::Range(a, b, step) = &v.kind {
+            if step.is_some() {
+                return err(v.at, "`step` can't be used here");
+            }
+            self.range(cx, a, b, None)?;
+            return self.want_num(t, what.at);
+        }
+        if let Kind::Name(n) = &v.kind {
+            if ["default", "otherwise", "other"].contains(&n.as_str()) && !self.all_names(cx).contains(n) {
+                return err_hint(v.at, format!("`{n}` doesn't exist here"), "use `else` for all the other values");
+            }
+        }
+        // 1 or 2
+        if let (Kind::Or(a, _), Some(p)) = (&v.kind, self.need(t, what.at)) {
+            if p != Ty::Bool && !matches!(a.kind, Kind::Bin(Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, ..)) {
+                return err_hint(v.at, "`or` is not needed here", "put , between the values: 1, 2, 3");
+            }
+        }
+        let c = self.expr(cx, v)?;
+        let (Some(p), Some(q)) = (self.need(t, what.at), self.need(&c, v.at)) else { return Ok(()) };
+        if matches!((&p, &q), (Ty::Int | Ty::Dec, Ty::Int | Ty::Dec)) || self.same(&p, &q) {
+            return Ok(());
+        }
+        let hint = match (&p, &q) {
+            (_, Ty::Bool) => "a `match` only looks for equal values: use `if` for a test",
+            (_, Ty::List(_)) => "put , between the values, without [ ]",
+            (Ty::Text, _) | (_, Ty::Text) => "number(...) turns a text into a number",
+            _ => "check both sides",
+        };
+        err_hint(v.at, format!("can't compare {} with {}", self.describe(&p), self.describe(&q)), hint)
+    }
+
     fn expr(&mut self, cx: &mut Ctx, e: &Expr) -> Res<Ty> {
+        let t = self.given(cx, e)?;
+        if let Ty::Func(_) = self.top(&t) {
+            return self.no_call(e);
+        }
+        Ok(t)
+    }
+    /// A value that goes somewhere: only these can be functions.
+    fn given(&mut self, cx: &mut Ctx, e: &Expr) -> Res<Ty> {
         match self.any(cx, e)? {
-            Some(t) => Ok(t),
+            Some(t) => {
+                if let Ty::Func(_) = self.top(&t) {
+                    self.function = e.kind.clone();
+                }
+                Ok(t)
+            }
             None => {
+                let calls = self.insts[cx.inst].values.get(&e.id);
+                let quiet = calls.and_then(|v| v.iter().find(|f| self.insts[f.1].ret.is_none()));
+                if let Some((f, _)) = quiet.filter(|_| calls.unwrap().len() > 1) {
+                    return err(e.at, format!("`{}` can be called here, but it gives no value back", f.name));
+                }
                 let n = match &e.kind {
+                    _ if quiet.is_some() => quiet.unwrap().0.name.as_str(),
                     Kind::Call(n, _) | Kind::Method(_, n, _) => n.as_str(),
                     _ => "this",
                 };
@@ -1200,7 +1473,7 @@ impl Checker {
             Kind::List(items) => {
                 let item = self.var(format!("{}#{}", cx.key, e.id));
                 for i in items {
-                    let t = self.expr(cx, i)?;
+                    let t = self.given(cx, i)?;
                     self.item(&item, &t, i.at)?;
                 }
                 Ty::List(Box::new(item))
@@ -1213,7 +1486,7 @@ impl Checker {
                     self.condition(cx, t)?;
                 }
                 let item = self.var(format!("{}#{}", cx.key, e.id));
-                let t = self.expr(cx, v)?;
+                let t = self.given(cx, v)?;
                 self.item(&item, &t, v.at)?;
                 self.leave(cx, names, saved);
                 cx.assigned = before;
@@ -1237,10 +1510,15 @@ impl Checker {
             Kind::Pick(test, a, b) => {
                 self.condition(cx, test)?;
                 let r = self.var(format!("{}#{}", cx.key, e.id));
-                let x = self.expr(cx, a)?;
+                let x = self.given(cx, a)?;
                 self.give(&r, &x, a.at);
-                let y = self.expr(cx, b)?;
+                let y = self.given(cx, b)?;
                 if !self.give(&r, &y, b.at) {
+                    for (t, e) in [(&x, a), (&y, b)] {
+                        if let Ty::Func(_) = self.top(t) {
+                            return self.no_call(e);
+                        }
+                    }
                     return err(b.at, format!("both sides must be the same kind: here {}, there {}", self.describe(&x), self.describe(&y)));
                 }
                 r
@@ -1255,7 +1533,7 @@ impl Checker {
                         return err(a.at, "the keys of a map must be texts or whole numbers");
                     }
                     self.key(&k, &t, a.at)?;
-                    let t = self.expr(cx, b)?;
+                    let t = self.given(cx, b)?;
                     self.item(&v, &t, b.at)?;
                 }
                 Ty::Map(Box::new(k), Box::new(v))
@@ -1295,8 +1573,18 @@ impl Checker {
                 Ty::Bool
             }
             Kind::Bin(op, a, b) => {
-                let x = self.expr(cx, a)?;
-                let y = self.expr(cx, b)?;
+                let x = self.given(cx, a)?;
+                let y = self.given(cx, b)?;
+                let function = |c: &Self, t: &Ty| matches!(c.top(t), Ty::Func(_));
+                if function(self, &x) && function(self, &y) && matches!(op, Op::Eq | Op::Ne) {
+                    return Ok(Some(Ty::Bool));
+                }
+                if function(self, &x) && !matches!((op, self.top(&y)), (Op::Eq | Op::Ne, Ty::Var(_))) {
+                    return self.no_call(a);
+                }
+                if function(self, &y) && !matches!((op, self.top(&x)), (Op::Eq | Op::Ne, Ty::Var(_))) {
+                    return self.no_call(b);
+                }
                 if !matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
                     return Ok(Some(self.math(*op, &x, &y, a.at, b.at)?));
                 }
@@ -1361,6 +1649,9 @@ impl Checker {
                         None => {
                             let th = &self.things[k].ast;
                             if th.methods.iter().any(|m| m.name == *n) {
+                                if self.calls_values && !hidden(&th.name, n) {
+                                    return Ok(Some(Ty::Func(vec![Fun { thing: Some(k), name: n.clone() }])));
+                                }
                                 return err_hint(e.at, format!("`{n}` needs ( ) to be used"), format!("{n}()"));
                             }
                             let all: Vec<&str> = th.fields.iter().map(|f| f.0.as_str()).filter(|f| !hidden(&th.name, f)).collect();
@@ -1388,17 +1679,19 @@ impl Checker {
             Kind::Call(n, a) => return self.call_name(cx, e, n, a),
             Kind::Method(o, n, a) => {
                 let t = self.expr(cx, o)?;
-                let mut types = vec![];
-                for x in &a.list {
-                    types.push(self.expr(cx, x)?);
-                }
                 let Some(t) = self.need(&t, o.at) else {
+                    a.list.iter().try_for_each(|x| self.given(cx, x).map(drop))?;
                     return Ok(Some(self.fresh()));
                 };
                 if let Ty::Thing(k) = t {
                     let th = self.things[k].ast.clone();
                     let Some(f) = th.methods.iter().find(|m| m.name == *n).cloned() else {
-                        if th.fields.iter().any(|f| f.0 == *n) {
+                        if let Some(t) = self.field(k, n) {
+                            match self.need(&t, e.at) {
+                                None => return Ok(Some(self.fresh())),
+                                Some(Ty::Func(all)) => return self.call_value(cx, e, &all, a),
+                                Some(_) => {}
+                            }
                             return err_hint(e.at, format!("`{n}` is not a function"), "remove the ( )");
                         }
                         let hint = match closest(n, th.methods.iter().map(|m| m.name.as_str()).filter(|m| !hidden(&th.name, m))) {
@@ -1409,15 +1702,92 @@ impl Checker {
                     };
                     return self.call_func(cx, e, &f, Some(k), a);
                 }
+                let mut types = vec![];
+                // when the name is wrong, what is in the ( ) doesn't matter
+                for (i, x) in a.list.iter().enumerate().filter(|_| methods(&t).contains(&n.as_str())) {
+                    let item = matches!((&t, n.as_str(), i), (Ty::List(_), "add" | "remove" | "find" | "sort_by", 0) | (Ty::List(_), "insert", 1) | (Ty::Map(..), "get", 1));
+                    types.push(if item { self.given(cx, x)? } else { self.expr(cx, x)? });
+                }
                 if let Some((n, _)) = a.named.first() {
                     return err(e.at, format!("`{n}=` can't be used here"));
                 }
                 return self.method(cx, e, o, &t, n, a, &types);
             }
+            Kind::CallIt(f, a) => {
+                let t = self.given(cx, f)?;
+                return match self.need(&t, f.at) {
+                    None => Ok(Some(self.fresh())),
+                    Some(Ty::Func(all)) => self.call_value(cx, e, &all, a),
+                    Some(_) => err(e.at, "only a function name can be followed by ( )"),
+                };
+            }
         }))
     }
 
+    /// Calls what is in a value: any of these functions.
+    fn call_value(&mut self, cx: &mut Ctx, e: &Expr, all: &[Fun], a: &Args) -> Res<Option<Ty>> {
+        let mut types = HashMap::new();
+        for x in a.list.iter().chain(a.named.iter().map(|x| &x.1)) {
+            types.insert(x.id, self.given(cx, x)?);
+        }
+        self.call_each(cx, e, all, a, &types)
+    }
+    fn call_each(&mut self, cx: &mut Ctx, e: &Expr, all: &[Fun], a: &Args, types: &HashMap<u32, Ty>) -> Res<Option<Ty>> {
+        let used = self.alone != e.id;
+        let mut found = vec![];
+        for f in all {
+            let list = f.thing.map_or(&self.prog.funcs, |k| &self.things[k].ast.methods);
+            let own = list.iter().find(|x| x.name == f.name).cloned();
+            let func = own.unwrap_or_else(|| self.ready_made(&f.name, a.list.len(), e.at));
+            let i = self.call_with(cx, e, &func, f.thing, a, Some(types))?;
+            found.push((f.clone(), i));
+        }
+        let gives: Vec<Option<Ty>> = found.iter().map(|f| self.insts[f.1].ret.clone()).collect();
+        self.insts[cx.inst].values.insert(e.id, found);
+        if !used || gives.iter().any(|t| t.is_none()) {
+            return Ok(None);
+        }
+        if gives.len() == 1 {
+            return Ok(gives.into_iter().next().unwrap());
+        }
+        let r = self.var(format!("{}#{}", cx.key, e.id));
+        for (i, t) in gives.iter().flatten().enumerate() {
+            if !self.give(&r, t, e.at) {
+                let (x, y) = (self.describe(gives[0].as_ref().unwrap()), self.describe(t));
+                return err_hint(e.at, format!("`{}` gives {x}, but `{}` gives {y}", all[0].name, all[i].name), "functions that are used at the same place must give the same kind");
+            }
+        }
+        Ok(Some(r))
+    }
+    /// A function that only calls a ready-to-use one, with `n` values. Its line is the one of the call.
+    fn ready_made(&mut self, name: &str, n: usize, at: Pos) -> Rc<Func> {
+        let mut id = u32::MAX - self.ready.values().map(|f| f.params.len() as u32 + 1).sum::<u32>();
+        let mut mk = |kind| (Expr { id, at, kind }, id -= 1).0;
+        let mut make = || {
+            let names: Vec<String> = (1..=n).map(|i| format!("x{i}")).collect();
+            let list = names.iter().map(|x| mk(Kind::Name(x.clone()))).collect();
+            let call = mk(Kind::Call(name.to_string(), Args { list, named: vec![] }));
+            let quiet = ["print", "write", "wait", "quit", "clear", "fail", "write_file", "append_file", "delete_file", "make_folder"].contains(&name);
+            let kind = if quiet { Do::Expr(call) } else { Do::Return(Some(call)) };
+            let params = names.into_iter().map(|name| Param { name, default: None }).collect();
+            Rc::new(Func { name: name.to_string(), at, params, body: vec![Stmt { at, kind }] })
+        };
+        let key = (name.to_string(), n, at.code());
+        if !self.ready.contains_key(&key) {
+            let f = make();
+            self.ready.insert(key.clone(), f);
+        }
+        self.ready[&key].clone()
+    }
+
     fn call_func(&mut self, cx: &mut Ctx, e: &Expr, f: &Rc<Func>, thing: Option<usize>, a: &Args) -> Res<Option<Ty>> {
+        let i = self.call_with(cx, e, f, thing, a, None)?;
+        self.insts[cx.inst].calls.insert(e.id, i);
+        Ok(self.insts[i].ret.clone())
+    }
+    /// `known`: the types of the values, when they are for several functions.
+    fn call_with(&mut self, cx: &mut Ctx, e: &Expr, f: &Rc<Func>, thing: Option<usize>, a: &Args, known: Option<&HashMap<u32, Ty>>) -> Res<usize> {
+        let own = if known.is_some() { format!("{thing:?}{}", f.name) } else { String::new() };
         let names: Vec<(&str, bool)> = f.params.iter().map(|p| (p.name.as_str(), p.default.is_some())).collect();
         let vals = match_args(&f.name, &names, a, e.at)?;
         let mut types = vec![];
@@ -1425,21 +1795,40 @@ impl Checker {
             let default = || p.default.as_ref().unwrap();
             types.push(match (v, p.default.as_ref().map(|d| &d.kind)) {
                 // a new empty one for each call, that can hold something else each time
-                (None, Some(Kind::List(_))) => Ty::List(Box::new(self.var(format!("{}#{}.{k}", cx.key, e.id)))),
+                (None, Some(Kind::List(_))) => Ty::List(Box::new(self.var(format!("{}#{}{own}.{k}", cx.key, e.id)))),
                 (None, Some(Kind::Map(_))) => {
-                    let (a, b) = (self.var(format!("{}#{}.{k}k", cx.key, e.id)), self.var(format!("{}#{}.{k}v", cx.key, e.id)));
+                    let (a, b) = (self.var(format!("{}#{}{own}.{k}k", cx.key, e.id)), self.var(format!("{}#{}{own}.{k}v", cx.key, e.id)));
                     Ty::Map(Box::new(a), Box::new(b))
                 }
-                _ => self.expr(cx, v.unwrap_or_else(default))?,
+                _ => match v.and_then(|v| known?.get(&v.id)) {
+                    Some(t) => t.clone(),
+                    None => self.given(cx, v.unwrap_or_else(default))?,
+                },
             });
         }
         let i = self.func(cx, f, thing, types, e.id, e.at)?;
-        self.call(cx, e.id, i, e.at);
-        Ok(self.insts[i].ret.clone())
+        self.call(cx, i, e.at);
+        Ok(i)
+    }
+
+    /// Is there a function somewhere inside?
+    fn has_function(&self, t: &Ty, seen: &mut HashSet<usize>) -> bool {
+        match self.top(t) {
+            Ty::Func(_) => true,
+            Ty::List(e) => self.has_function(&e, seen),
+            Ty::Map(_, v) => self.has_function(&v, seen),
+            Ty::Thing(k) => seen.insert(k) && self.things[k].fields.iter().any(|f| self.has_function(&f.1, seen)),
+            _ => false,
+        }
     }
 
     fn call_name(&mut self, cx: &mut Ctx, e: &Expr, n: &str, a: &Args) -> Res<Option<Ty>> {
         let prog = self.prog.clone();
+        let named = self.function_named(cx, n).is_some() || prog.things.iter().any(|t| t.name == n);
+        let short = n.rsplit('.').next().unwrap();
+        if named && self.held(cx, short) {
+            return self.two_meanings(short, e.at);
+        }
         // inside a thing, its own functions come first
         if let (Some(k), Code::Func(_)) = (self.insts[cx.inst].thing, &self.insts[cx.inst].code) {
             let th = self.things[k].ast.clone();
@@ -1456,14 +1845,15 @@ impl Checker {
             let init = self.init_thing(k)?;
             for (v, i) in vals.iter().zip(0..) {
                 if let Some(v) = v {
-                    let t = self.expr(cx, v)?;
+                    let t = self.given(cx, v)?;
                     let f = self.things[k].fields[i].1.clone();
                     if !self.give(&f, &t, v.at) {
                         return self.mismatch(names[i].0, &f, &t, v.at);
                     }
                 }
             }
-            self.call(cx, e.id, init, e.at);
+            self.insts[cx.inst].calls.insert(e.id, init);
+            self.call(cx, init, e.at);
             return Ok(Some(Ty::Thing(k)));
         }
         if let Some(f) = crate::included::native(n).filter(|_| self.prog.included[e.at.file as usize]) {
@@ -1485,6 +1875,9 @@ impl Checker {
                         }
                     }
                     _ => {
+                        if self.has_function(&t, &mut HashSet::new()) {
+                            return err(x.at, "there is a function in it, and a function can't be saved");
+                        }
                         self.need(&t, x.at);
                     }
                 }
@@ -1500,6 +1893,14 @@ impl Checker {
             });
         }
         if !BUILTINS.contains(&n) {
+            if self.all_names(cx).iter().any(|x| x == n) {
+                let t = self.read(cx, n, e.id, e.at)?;
+                match self.need(&t, e.at) {
+                    None => return Ok(Some(self.fresh())),
+                    Some(Ty::Func(all)) => return self.call_value(cx, e, &all, a),
+                    Some(_) => {}
+                }
+            }
             if let Some(h) = OTHER_NAMES.iter().find(|o| o.0 == n) {
                 return err_hint(e.at, format!("the function `{n}` doesn't exist"), h.1);
             }
@@ -1690,7 +2091,7 @@ impl Checker {
 
     #[allow(clippy::too_many_arguments)]
     fn method(&mut self, cx: &mut Ctx, e: &Expr, o: &Expr, on: &Ty, n: &str, a: &Args, t: &[Ty]) -> Res<Option<Ty>> {
-        let _ = (&cx, o);
+        let _ = o;
         let count = |lo: usize, hi: usize| -> Res<()> {
             if t.len() >= lo && t.len() <= hi {
                 return Ok(());
@@ -1748,6 +2149,19 @@ impl Checker {
             }
             (Ty::List(x), "sort_by") => {
                 count(1, 1)?;
+                if let Ty::Func(all) = self.top(&t[0]) {
+                    // it is called with each item, that has no expression of its own: `e` takes its place
+                    let item = Args { list: vec![Expr { id: e.id, at: at(0), kind: Kind::SelfRef }], named: vec![] };
+                    self.alone = 0;
+                    let Some(key) = self.call_each(cx, e, &all, &item, &HashMap::from([(e.id, (**x).clone())]))? else {
+                        return err_hint(at(0), format!("`{}` gives no value back, so I can't sort with it", all[0].name), "it needs a `return`");
+                    };
+                    self.insts[cx.inst].types.insert(e.id, key.clone());
+                    return match self.need(&key, at(0)) {
+                        None | Some(Ty::Int | Ty::Dec | Ty::Bool | Ty::Text) => Ok(None),
+                        Some(t) => err(at(0), format!("can't sort with `{}`, it gives {}", all[0].name, self.describe(&t))),
+                    };
+                }
                 let Kind::Text(f) = &a.list[0].kind else {
                     return err_hint(at(0), "sort_by needs the name of a field", "players.sort_by(\"life\")");
                 };
@@ -1829,6 +2243,9 @@ impl Checker {
                     (Ty::List(_) | Ty::Text | Ty::Map(..), "contains" | "includes" | "has") => "use `in`: if x in list".into(),
                     (Ty::Text, "strip") => "use trim()".into(),
                     (Ty::List(_), "index") => "use find(...)".into(),
+                    (Ty::List(_), "map") => "write [f(x) for x in list]".into(),
+                    (Ty::List(_), "filter") => "write [x for x in list if x > 0]".into(),
+                    (Ty::List(_), "each" | "forEach") => "write `for x in list`".into(),
                     (Ty::Map(..), "items") => "write `for key, value in map`".into(),
                     _ => match closest(n, methods(on).iter().copied()) {
                         Some(c) => format!("did you mean `{c}`?"),

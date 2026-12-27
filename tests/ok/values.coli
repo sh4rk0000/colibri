@@ -1,0 +1,239 @@
+# Functions as values: given to a function, kept in a variable, a list, a map, a field.
+import "parts/moves"
+import "parts/moves" as m
+import units
+
+func double(x)
+    return x * 2
+func half(x)
+    return x / 2
+func each(l, f)
+    return [f(x) for x in l]
+print(each([1, 2, 3], double), each(["a", "b"], double), each([1, 2], half))
+print(each([-1, 2], abs), each([-1.5, 2], abs), each(["one", "three"], len), each(["1", "2.5"], number), each([4, 9], sqrt))
+print([each([1.5, 2.5, -3], f) for f in [round, floor, ceil]])
+f = double
+print(f(4), f(f(1)))
+f = half
+print(f(4), f == half, f == double, f != half)
+
+# whole numbers and decimals: what comes out fits both
+small = [double, half]
+for g in small
+    print(g(5) + 1)
+print([g(3) for g in small], small, len(small), small[1](1), pick([double])(21))
+
+# maps, commands, defaults and names
+func add(a, b = 10)
+    return a + b
+func less(a, b = 1)
+    return a - b
+actions = {"+": add, "-": less}
+print(actions["+"](1), actions["-"](1), actions["+"](1, 2), actions["-"](b = 5, a = 1), actions.get("?", add)(0))
+best = {"min": min, "max": max}
+best["add"] = add
+print(best["max"](3, 4), best["add"](3, 4), best.keys())
+for name, a in actions
+    write(name, a(8, 9), "")
+print()
+print(actions)
+
+# functions that give nothing, or different kinds, when nobody looks
+func hello()
+    print("hello")
+func five()
+    return 5
+func word()
+    return "word"
+func empty()
+    return []
+for g in [hello, five, word, empty]
+    g()
+for x in [1, 2]
+    show = print if x == 1 else write
+    show("number {x} ")
+print()
+
+# things
+thing Button
+    text = "?"
+    action = hello
+    clicks = 0
+    func click()
+        clicks += 1
+        action()
+        return self
+thing Player
+    name = "?"
+    life = 100
+    func hit(n)
+        life -= n
+        return life
+    func alive()
+        return life > 0
+    func later()
+        return hit
+b = Button("ok")
+b.click().click()
+print(b, b.clicks)
+bob = Player("bob", 50)
+zoe = Player("zoe", 70)
+touch = bob.hit
+print(touch(1), touch(1), bob.life)
+touch = zoe.hit
+print(touch(5), zoe.life, touch == zoe.hit, touch == bob.hit)
+print(bob.later()(3), [h(1) for h in [bob.hit, zoe.hit, bob.later()]], [p.alive for p in [bob, zoe]][1]())
+buttons = [Button("bye", bob.alive), Button("beep", zoe.alive), Button()]
+print([x.text for x in buttons if x.text != "?"], buttons[0].action == bob.alive)
+
+# sort with a function
+func score(p)
+    return -p.life
+players = [bob, zoe, Player("al", 60), Player("max", 60)]
+players.sort_by(score)
+print([p.name for p in players])
+func initial(p, upper = false)
+    return p.name[0]
+players.sort_by(initial)
+print([p.name for p in players])
+players.sort_by("life")
+print([p.name for p in players])
+words = "the quick brown fox jumps over a lazy dog".split()
+words.sort_by(len)
+print(words)
+numbers = [3, -10, 2.5, 0, -0.5]
+numbers.sort_by(abs)
+print(numbers)
+flags = [true, false, true]
+func not_it(x)
+    return not x
+flags.sort_by(not_it)
+print(flags)
+many = [(i * 7919) % 1000 for i in 1 to 1000]
+func last_digit(n)
+    return n % 10
+many.sort_by(last_digit)
+print(many[0], many[999], [last_digit(x) for x in many][500])
+nothing = [1]
+nothing.clear()
+nothing.sort_by(last_digit)
+print(nothing)
+for key in [last_digit, abs]
+    l = [19, 5, 7, 21]
+    l.sort_by(key)
+    print(l)
+
+# lists of functions
+listeners = []
+listeners.add(five)
+listeners.add(five)
+listeners.insert(0, five)
+listeners.remove(five)
+print(len(listeners), listeners.find(five), listeners)
+
+# recursion, by a value
+func again(f, n)
+    if n == 0
+        return 0
+    return f(f, n - 1) + 1
+print(again(again, 100))
+func even(n, other)
+    return true if n == 0 else other(n - 1, even)
+func odd(n, other)
+    return false if n == 0 else other(n - 1, odd)
+print(even(10, odd), even(7, odd))
+thing Tree
+    value = 0
+    children = []
+func visit(t, f)
+    f(t)
+    for c in t.children
+        visit(c, f)
+total = 0
+func count(t)
+    global total
+    total += t.value
+visit(Tree(1, [Tree(2), Tree(3, [Tree(4)])]), count)
+print(total)
+
+# a state, and functions that change the main variables
+state = five
+turns = 0
+func start()
+    global state, turns
+    turns += 1
+    state = stop if turns > 2 else start
+    return turns
+func stop()
+    return -1
+state = start
+while state != stop
+    print(state())
+print(state(), total)
+func change(f)
+    global total
+    total = 1
+    f(1)
+    return total
+func more(n)
+    global total
+    total += n * 9223372036854775000
+print(change(more))
+try
+    more(1)
+catch error
+    print(error)
+
+# errors, on the line of the call
+func bad(x)
+    fail("bad {x}")
+for g in [bad, print]
+    try
+        g("one")
+    catch error
+        print("caught: {error}")
+root = sqrt
+try
+    print(root(-1))
+catch error
+    print(error)
+stop_here = fail
+try
+    stop_here("stopped")
+catch error
+    print(error)
+func shrink(x)
+    l.pop()
+    return x
+l = [1, 2, 3, 4]
+try
+    l.sort_by(shrink)
+catch error
+    print(error)
+
+# several cores
+func work(n)
+    return sum([i % 7 for i in 1 to n])
+func run_all(jobs, n)
+    return parallel [job(n) for job in jobs]
+print(run_all([work, double, abs], 100), parallel [f(i) for i in 1 to 4])
+g = work
+print(sum(parallel [g(i) for i in 1 to 200]))
+
+# modules
+print(moves.last(), moves.walk(), moves.last(), moves.says(), moves.twice(5))
+w = moves.walk
+print(w(3), m.last(), m.steps, moves.apply(units.square, 6), each([1, 2], moves.double))
+r = moves.Robot()
+print(r.go(2), r.log)
+r.act = w
+print(r.act(), r.log)
+moved = [moves.run, moves.still]
+print([x() for x in moved], moved)
+
+# names that are also something else
+func call(len)
+    return len + 1
+print(call(3))
+use_it = [f for f in [double]]
+print(use_it[0](2), (double)(3), (double if total > 0 else half)(4))

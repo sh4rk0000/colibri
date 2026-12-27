@@ -54,6 +54,10 @@ pub fn value(c: &Checker, inst: usize, e: &Expr, inside: &mut dyn FnMut(&Expr) -
     if i.types.get(&e.id).is_none_or(|t| c.ty(t) != Ty::Int) {
         return ALL;
     }
+    // a call of a value: only when it can be one function, it is like any other call
+    if let Some(all) = i.values.get(&e.id) {
+        return if let [(_, f)] = &all[..] { back(*f) } else { ALL };
+    }
     match &e.kind {
         Kind::Int(v) => (*v, *v),
         Kind::Neg(a) => match a.kind {
@@ -228,11 +232,19 @@ fn find<'a>(c: &'a Checker, n: usize, node: Node<'a>, give: &mut dyn FnMut(Key, 
         Node::Stmt(Stmt { kind: Do::Return(Some(e)), .. }) => give((n, None), Gives::Value(e)),
         Node::Stmt(Stmt { kind: Do::For(names, list, _), .. }) => turns(names, list),
         Node::Expr(Expr { kind: Kind::Each(_, names, list, _), .. }) => turns(names, list),
-        Node::Expr(e @ Expr { kind: Kind::Call(name, a) | Kind::Method(_, name, a), .. }) => {
-            let Some(&to) = inst.calls.get(&e.id) else { return };
+        Node::Expr(e @ Expr { kind: Kind::Call(_, a) | Kind::Method(_, _, a) | Kind::CallIt(_, a), .. }) => {
+            let several = inst.values.get(&e.id).map_or(&[][..], |v| &v[..]);
+            let sorts = matches!(&e.kind, Kind::Method(_, n, _) if n == "sort_by"); // its values are not written anywhere
+            if several.len() > 1 || sorts {
+                for (_, to) in several {
+                    c.insts[*to].params.iter().for_each(|p| give((*to, Some(*p)), Gives::Limits(ALL)));
+                }
+                return;
+            }
+            let Some(to) = inst.called(e.id).next() else { return };
             let Code::Func(f) = &c.insts[to].code else { return };
             let names: Vec<(&str, bool)> = f.params.iter().map(|p| (p.name.as_str(), p.default.is_some())).collect();
-            for (i, v) in match_args(name, &names, a, e.at).unwrap().into_iter().enumerate() {
+            for (i, v) in match_args(&f.name, &names, a, e.at).unwrap().into_iter().enumerate() {
                 let g = match (v, f.params[i].default.as_ref().map(|d| &d.kind)) {
                     _ if c.ty(&c.insts[to].args[i]) != Ty::Int => Gives::Limits(ALL),
                     (Some(v), _) => Gives::Value(v),

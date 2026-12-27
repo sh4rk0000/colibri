@@ -1221,7 +1221,7 @@ static int64_t random_int(int64_t a, int64_t b) {
 
 // ---------------------------------------------------------------- type descriptions (print and ==)
 
-enum { K_INT, K_DEC, K_BOOL, K_TEXT, K_LIST, K_MAP, K_THING };
+enum { K_INT, K_DEC, K_BOOL, K_TEXT, K_LIST, K_MAP, K_THING, K_FUNC };
 typedef struct Type {
     int kind;
     const struct Type *a, *b; // list: item. map: key, value
@@ -1232,8 +1232,21 @@ typedef struct Type {
     const uint32_t *offsets;
     void *(*fresh)(void); // makes a new one, for a thing
 } Type;
-static const Type T_INT = {.kind = K_INT}, T_DEC = {.kind = K_DEC}, T_BOOL = {.kind = K_BOOL}, T_TEXT = {.kind = K_TEXT};
+static const Type T_INT = {.kind = K_INT}, T_DEC = {.kind = K_DEC}, T_BOOL = {.kind = K_BOOL}, T_TEXT = {.kind = K_TEXT}, T_FUNC = {.kind = K_FUNC};
 static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth);
+
+// A function that is a value. The program knows which one is number f.
+typedef struct {
+    int64_t f;
+    const char *name;
+    void *self; // the thing it is in
+} Fn;
+static Fn *fn_bind(Fn *f, void *self) {
+    Fn *r = gc_alloc(sizeof *r, 0);
+    *r = (Fn){f->f, f->name, self};
+    return r;
+}
+INLINE uint8_t fn_eq(Fn *a, Fn *b) { return a->f == b->f && a->self == b->self; }
 
 // ---------------------------------------------------------------- lists
 
@@ -1523,6 +1536,35 @@ static void sort_by(ListP *l, size_t off, int kind) {
     }
     sort_items(s, n);
     for (int64_t i = 0; i < n; i++) l->data[i] = s[i].p;
+    free(s);
+}
+
+// sort any list with what a function gave for each item
+static void sort_with(void *list, size_t size, void *all, int kind, int line) {
+    ListP *l = list, *keys = all; // every list has the same shape
+    int64_t n = keys->len;
+    if (l->len != n) fail(line, "this list changed while it was being sorted");
+    char *old = malloc((size_t)n * size + 1), *to = (char *)l->data;
+    NamedItem *s = malloc((size_t)(n + 1) * sizeof *s);
+    SortItem *k = (SortItem *)s;
+    if (!old || !s) out_of_memory();
+    if (n) memcpy(old, to, (size_t)n * size);
+    for (int64_t i = 0; i < n; i++) {
+        char *p = old + (size_t)i * size;
+        int64_t x = 0;
+        if (kind == K_TEXT) {
+            s[i] = (NamedItem){text_item(keys->data[i]), p};
+            continue;
+        }
+        if (kind == K_DEC) x = f_order(((double *)(void *)keys->data)[i] + 0.0); // -0 and 0 are equal
+        else if (kind == K_BOOL) x = ((uint8_t *)(void *)keys->data)[i];
+        else x = ((int64_t *)(void *)keys->data)[i];
+        k[i] = (SortItem){(uint64_t)x ^ (1ull << 63), p};
+    }
+    if (kind == K_TEXT) sort_named(s, n);
+    else sort_items(k, n);
+    for (int64_t i = 0; i < n; i++) memcpy(to + (size_t)i * size, kind == K_TEXT ? s[i].p : k[i].p, size);
+    free(old);
     free(s);
 }
 
@@ -1818,6 +1860,11 @@ static void show(Show *s, const void *slot, const Type *t, int depth) {
         }
         SH(s, ")");
         break;
+    case K_FUNC: {
+        Fn *f = v.p;
+        sh(s, f->name, strlen(f->name));
+        break;
+    }
     }
 }
 static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth) {
@@ -1827,6 +1874,7 @@ static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth) {
     if (x.i == y.i) return 1;
     if (depth > 200) return 0;
     if (t->kind == K_TEXT) return t_eq(x.p, y.p);
+    if (t->kind == K_FUNC) return fn_eq(x.p, y.p);
     if (t->kind == K_LIST) {
         ListP *l = x.p, *r = y.p;
         if (l->len != r->len) return 0;

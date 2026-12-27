@@ -1,0 +1,198 @@
+# match: the first value that fits
+func size(n)
+    match n
+        0
+            return "nothing"
+        1, 2
+            return "few"
+        3 to 9
+            return "some"
+        -5 to -1, 100
+            return "odd"
+        5 to 20
+            return "many"
+        else
+            return "?"
+print([size(n) for n in -6 to 21], size(100))
+for n in [2, 2.0, 2.5, 3.5, 20.5, -0.5]
+    match n
+        2: print("two")
+        2.5: print("two and a half")
+        3 to 4: print("three")
+        -1 to 0
+            print("low")
+func key(k)
+    x = 5
+    match k
+        "left", "a"
+            x -= 5
+        "right", "d": x += 5
+        "é", "🐦"
+            x = 100
+        ""
+            x = -1
+    return x
+print([key(k) for k in ["left", "a", "right", "d", "é", "🐦", "", "b", "lefT", "righ"]])
+
+# letters, loops, break and continue
+found = [0, 0, 0]
+for c in "a+b-c+é+ -+"
+    match c
+        "+"
+            found[0] += 1
+        "-", "é"
+            found[1] += 1
+        " "
+            break
+        else
+            continue
+    found[2] += 1
+print(found)
+for i in 1 to 6
+    match i
+        2: continue
+        5: break
+    write(i, "")
+print()
+word = "a1 b"
+print([kind(word, i) for i in 0 to 3])
+func kind(t, i)
+    match t[i]
+        "0", "1", "2"
+            return "digit"
+        " "
+            return "space"
+    return "letter"
+
+# any value: variables, calls, lists, things, functions
+low = 3
+high = low * 3
+func show(n)
+    match n
+        low
+            print("low")
+        low + 1 to high - 1
+            print("between")
+        high, max(low, 50)
+            print("high")
+        else
+            print("out")
+for n in [3, 4, 8, 9, 50, 10]
+    show(n)
+func loud(n)
+    print("look {n}")
+    return n
+match 2
+    loud(1), loud(2), loud(3)
+        print("found")
+    loud(4)
+        print("never")
+match [1, 2]
+    [1]: print("one")
+    [1, 2]: print("both")
+match {"a": 1}
+    {"a": 2}: print("no")
+    {"a": 1}: print("map")
+thing P
+    x = 0
+    func where()
+        match x
+            0: return "start"
+            self.x: return "always"
+        return "never"
+p = P()
+q = P()
+match q
+    p: print("p")
+    q: print("q")
+print(p.where(), P(4).where())
+f = show
+match f
+    loud: print("loud")
+    show: print("show")
+f(3)
+
+# true and false together are complete
+func yes(b)
+    match b
+        true: return "yes"
+        false: return "no"
+print(yes(true), yes(1 > 2))
+match true
+    low > 5: print("big")
+    low > 2: print("medium")
+    else: print("small")
+
+# a value given in every case exists after
+match low
+    1
+        name = "one"
+    2
+        name = "two"
+    else
+        name = "more"
+print(name)
+func inside(n)
+    match n
+        1
+            match n + 1
+                1: return "no"
+                2
+                    if n == 1
+                        return "inside"
+                    else
+                        return "no"
+                else
+                    return "no"
+        else
+            fail("not {n}")
+print(inside(1))
+try
+    inside(2)
+catch error
+    match error
+        "not 2"
+            print("caught")
+        else
+            print(error)
+try
+    match 1 // (low - 3)
+        1: print("never")
+catch
+    print("divided")
+
+# limits: the biggest numbers still stop the program
+func step(n)
+    match n
+        9223372036854775807
+            return n
+        0 to 9223372036854775806
+            return n + 1
+        else
+            return n - 1
+print(step(9223372036854775807), step(9223372036854775806), step(0), step(-3))
+try
+    print(step(-9223372036854775807 - 1))
+catch error
+    print(error)
+
+# the name of something in the program
+match = 5
+match += 1
+print(match, [match] + [1])
+match match
+    6: print("six")
+match -low
+    -3: print("minus")
+match (low + 1) * 2
+    8: print("eight")
+match [low][0]
+    3: print("three")
+match not true
+    false: print("not")
+total = [0, 0]
+for i in match to 8 step 2
+    match i % 4
+        0: total[0] += i
+        2: total[1] += i
+print(total)

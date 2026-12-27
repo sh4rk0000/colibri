@@ -60,7 +60,7 @@ fn look(c: &Checker, i: usize, mut f: impl FnMut(&Expr)) {
 fn functions(c: &Checker, f: impl Fn(&Expr) -> bool) -> HashSet<usize> {
     let has = |i: &usize| {
         let mut yes = false;
-        look(c, *i, |e| yes |= !c.insts[*i].calls.contains_key(&e.id) && f(e));
+        look(c, *i, |e| yes |= c.insts[*i].called(e.id).next().is_none() && f(e));
         yes
     };
     (0..c.insts.len()).filter(has).collect()
@@ -77,7 +77,8 @@ pub fn waits(c: &Checker, pausing: &HashSet<usize>, inst: usize, s: &Stmt) -> bo
     let mut yes = false;
     walk(std::slice::from_ref(s), &mut |n| {
         if let Node::Expr(e) = n {
-            yes |= c.insts[inst].calls.get(&e.id).map_or_else(|| waits_here(e), |i| pausing.contains(i));
+            let mut called = c.insts[inst].called(e.id).peekable();
+            yes |= if called.peek().is_none() { waits_here(e) } else { called.any(|i| pausing.contains(&i)) };
         }
     });
     yes
@@ -91,10 +92,11 @@ pub fn cannot(c: &Checker) -> Option<Pos> {
     let mut at = None;
     for i in 0..c.insts.len() {
         look(c, i, |e| {
-            let Some(called) = c.insts[i].calls.get(&e.id) else { return };
-            let theirs = matches!(&c.insts[*called].code, Code::Func(f) if !ours(f.at.file));
-            if at.is_none() && ours(e.at.file) && theirs && bad.contains(called) {
-                at = Some(e.at);
+            for called in c.insts[i].called(e.id) {
+                let theirs = matches!(&c.insts[called].code, Code::Func(f) if !ours(f.at.file));
+                if at.is_none() && ours(e.at.file) && theirs && bad.contains(&called) {
+                    at = Some(e.at);
+                }
             }
         });
     }
@@ -119,7 +121,7 @@ fn words(line: &str) -> impl Iterator<Item = (usize, &str)> {
 fn is_quiet(f: &str) -> bool {
     const NAMES: &str = " if for while switch return sizeof offsetof INT64_C KEEP OWN STACK_CHECK pause_frame TRY TRY_SET TRY_BACK \
         fail fail_big fail_own fail_text fabs floor ceil round sqrt sin cos tan asin acos atan atan2 exp pow to_whole now_seconds random_dec random_int \
-        t_len t_eq t_cmp t_cmp_letter t_at_cmp t_is t_in memchr t_has t_starts t_ends t_find t_from_bool slot_eq map_at map_look map_remove map_clear sort_by game_need \
+        t_len t_eq t_cmp t_cmp_letter t_at_cmp t_is t_in memchr t_has t_starts t_ends t_find t_from_bool slot_eq map_at map_look map_remove map_clear sort_by sort_with memcmp fn_eq game_need \
         game_clear game_rect game_circle game_line game_text game_text_width game_pixels game_clip game_key game_mouse game_button game_wheel \
         game_writing game_pad game_stick game_has_pad game_size game_caller game_beep ";
     const STARTS: [&str; 9] = ["i_", "f_", "sum_", "min_", "max_", "sort_", "out_", "range_count_", "__"];

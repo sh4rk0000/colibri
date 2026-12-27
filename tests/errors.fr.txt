@@ -398,3 +398,349 @@ Conseil : il y a : open, news, text, name, host
 line 5: a whole number is needed here, but this is 3.14159265358979 (you can use round)
 ---
 ligne 5 : il faut un nombre entier ici, mais c'est 3.14159265358979 (tu peux utiliser round)
+===
+line 3: `get_score` needs ( ) to be used
+Hint: get_score(...)
+---
+ligne 3 : il faut ( ) après `get_score` pour l'utiliser
+Conseil : get_score(...)
+===
+line 4: `age` is not a function
+Hint: remove the ( )
+---
+ligne 4 : `age` n'est pas une fonction
+Conseil : enlève les ( )
+===
+line 3: a `match` only looks for equal values
+Hint: write `1 to 10`, or use `if` for other tests
+---
+ligne 3 : un `match` cherche seulement des valeurs égales
+Conseil : écris `1 to 10`, ou utilise `if` pour les autres tests
+===
+line 5: this `else` is not inside the `match`
+Hint: move it 4 spaces to the right, with the values
+---
+ligne 5 : ce `else` n'est pas dans le `match`
+Conseil : mets-le 4 espaces plus à droite, avec les valeurs
+===
+line 3: nothing says what to do for this value
+Hint: put the lines below it 4 spaces to the right. Several values go on the same line: 1, 2, 3
+---
+ligne 3 : rien ne dit quoi faire pour cette valeur
+Conseil : décale les lignes du dessous de 4 espaces vers la droite. Plusieurs valeurs se mettent sur la même ligne : 1, 2, 3
+===
+line 3: `case` is not needed here
+Hint: just write the value
+---
+ligne 3 : `case` ne sert à rien ici
+Conseil : écris juste la valeur
+===
+line 5: `_` doesn't exist here
+Hint: use `else` for all the other values
+---
+ligne 5 : `_` n'existe pas ici
+Conseil : utilise `else` pour toutes les autres valeurs
+===
+line 4: `lambda` doesn't exist here
+Hint: make a function above, with a name, then write this name here
+---
+ligne 4 : `lambda` n'existe pas ici
+Conseil : fais une fonction au-dessus, avec un nom, puis écris ce nom ici
+===
+line 3: `or` is not needed here
+Hint: put , between the values: 1, 2, 3
+---
+ligne 3 : `or` ne sert à rien ici
+Conseil : mets , entre les valeurs : 1, 2, 3
+===
+line 4: a list of numbers has no function `map`
+Hint: write [f(x) for x in list]
+---
+ligne 4 : il n'y a pas de fonction `map` ici : c'est une liste de nombres
+Conseil : écris [f(x) for x in list]
+===
+line 2: `=>` doesn't exist here
+Hint: to compare, write >=. To make a function, use `func`
+---
+ligne 2 : `=>` n'existe pas ici
+Conseil : pour comparer, écris >=. Pour faire une fonction, utilise `func`
+===
+line 2: `switch` doesn't exist here
+Hint: use `match`
+---
+ligne 2 : `switch` n'existe pas ici
+Conseil : utilise `match`
+===
+line 5: `break` and `continue` only work inside a loop
+Hint: a `match` stops by itself: remove this line
+---
+ligne 5 : `break` et `continue` ne marchent que dans une boucle
+Conseil : un `match` s'arrête tout seul : enlève cette ligne
+===
+line 6: `bye` takes 0 values, but you gave 2
+---
+ligne 6 : `bye` attend 0 valeur, mais tu en as donné 2
+===
+line 2: `min` is a function, and also the name of a value here
+Hint: give the value another name
+---
+ligne 2 : `min` est une fonction, et aussi le nom d'une valeur ici
+Conseil : donne un autre nom à la valeur
+===
+line 10: `a` gives a number, but `b` gives a text
+Hint: functions that are used at the same place must give the same kind
+---
+ligne 10 : `a` donne un nombre, mais `b` donne un texte
+Conseil : les fonctions utilisées au même endroit doivent donner la même sorte de valeur
+===
+line 2: can't compare a text with a number
+Hint: number(...) turns a text into a number
+---
+ligne 2 : impossible de comparer un texte avec un nombre
+Conseil : number(...) transforme un texte en nombre
+===
+line 4: line 2 already has this value, so it is never used here
+Hint: remove one of them
+---
+ligne 4 : la ligne 2 a déjà cette valeur, donc elle ne sert jamais ici
+Conseil : enlève l'une des deux
+===
+line 2: no number is between these two
+Hint: write the smallest one first, like `1 to 9`
+---
+ligne 2 : il n'y a aucun nombre entre ces deux-là
+Conseil : écris le plus petit d'abord, comme `1 to 9`
+===
+line 1: this `match` compares with nothing
+Hint: put a value above the `else`
+---
+ligne 1 : ce `match` ne compare avec rien
+Conseil : mets une valeur au-dessus du `else`
+===
+line 4: nothing can come after the `else` of a `match`
+Hint: put the `else` at the end
+---
+ligne 4 : rien ne peut venir après le `else` d'un `match`
+Conseil : mets le `else` à la fin
+===
+line 2: a `match` gives no value
+Hint: put `match` alone on its line, and `name = ...` under each value
+---
+ligne 2 : un `match` ne donne pas de valeur
+Conseil : mets `match` seul sur sa ligne, et `nom = ...` sous chaque valeur
+===
+line 3: can't compare a number with true/false
+Hint: a `match` only looks for equal values: use `if` for a test
+---
+ligne 3 : impossible de comparer un nombre avec `true` ou `false`
+Conseil : un `match` cherche seulement des valeurs égales : utilise `if` pour un test
+===
+line 3: can't compare a number with a list of numbers
+Hint: put , between the values, without [ ]
+---
+ligne 3 : impossible de comparer un nombre avec une liste de nombres
+Conseil : mets , entre les valeurs, sans [ ]
+===
+line 5: `default` doesn't exist here
+Hint: use `else` for all the other values
+---
+ligne 5 : `default` n'existe pas ici
+Conseil : utilise `else` pour toutes les autres valeurs
+===
+line 1: `f` doesn't always return a value
+Hint: add a `return` at the end
+---
+ligne 1 : `f` ne rend pas toujours une valeur
+Conseil : ajoute un `return` à la fin
+===
+line 4: `f` is a function, it can't become a number
+Hint: use another name for the new value
+---
+ligne 4 : `f` est une fonction, ça ne peut pas devenir un nombre
+Conseil : prends un autre nom pour la nouvelle valeur
+===
+line 6: `double` needs ( ) to be used
+Hint: double(...)
+---
+ligne 6 : il faut ( ) après `double` pour l'utiliser
+Conseil : double(...)
+===
+line 8: `json.write` can't work with this: there is a function in it, and a function can't be saved
+---
+ligne 8 : `json.write` ne peut rien faire avec ça : il y a une fonction dedans, et une fonction ne peut pas être gardée
+===
+line 3: `P` needs ( ) to be used
+Hint: P(...)
+---
+ligne 3 : il faut ( ) après `P` pour l'utiliser
+Conseil : P(...)
+===
+line 4: a function can't be made here
+Hint: make it above, with a name, then write this name here
+---
+ligne 4 : on ne peut pas faire une fonction ici
+Conseil : fais-la au-dessus, avec un nom, puis écris ce nom ici
+===
+line 1: only a function name can be followed by ( )
+---
+ligne 1 : seul le nom d'une fonction peut être suivi de ( )
+===
+line 10: `z` may not have a value here
+Hint: give it a first value above, before the `if` or the loop: z = ...
+---
+ligne 10 : `z` n'a peut-être pas de valeur ici
+Conseil : donne-lui une première valeur plus haut, avant le `if` ou la boucle : z = ...
+===
+line 6: `hit` is a function, and also the name of a value here
+Hint: give the value another name
+---
+ligne 6 : `hit` est une fonction, et aussi le nom d'une valeur ici
+Conseil : donne un autre nom à la valeur
+===
+line 2: `abs` takes 1 value, but you gave 2
+---
+ligne 2 : `abs` attend 1 valeur, mais tu en as donné 2
+===
+line 2: a number has no length
+---
+ligne 2 : ça n'a pas de longueur : c'est un nombre
+===
+line 2: `a` gives no value back, so it can't be used here
+---
+ligne 2 : `a` ne rend pas de valeur, donc on ne peut pas s'en servir ici
+===
+line 8: `a` can be called here, but it gives no value back
+---
+ligne 8 : `a` peut être appelée ici, mais elle ne rend pas de valeur
+===
+line 6: can't sort with `f`, it gives a P
+---
+ligne 6 : impossible de trier avec `f`, elle donne une thing P
+===
+line 4: `f` gives no value back, so I can't sort with it
+Hint: it needs a `return`
+---
+ligne 4 : `f` ne rend pas de valeur, donc je ne peux pas trier avec
+Conseil : il lui faut un `return`
+===
+line 6: `f` needs ( ) to be used
+Hint: f(...)
+---
+ligne 6 : il faut ( ) après `f` pour l'utiliser
+Conseil : f(...)
+===
+line 5: everything inside must be the same kind: here it's a function, but this is a number
+---
+ligne 5 : tout ce qu'il y a dedans doit être du même genre : ailleurs c'est une fonction, mais ici c'est un nombre
+===
+line 5: `g` needs ( ) to be used
+Hint: g(...)
+---
+ligne 5 : il faut ( ) après `g` pour l'utiliser
+Conseil : g(...)
+===
+line 5: `g` needs ( ) to be used
+Hint: g(...)
+---
+ligne 5 : il faut ( ) après `g` pour l'utiliser
+Conseil : g(...)
+===
+line 4: this is a function, it needs ( ) to be used
+Hint: add ( ) after it
+---
+ligne 4 : c'est une fonction, il faut ( ) après pour l'utiliser
+Conseil : ajoute ( ) après
+===
+line 5: `count` can't run in a `parallel`: it changes `total`, which belongs to the whole program
+Hint: give the result with `return`, and use it after the loop
+---
+ligne 5 : `count` ne peut pas être dans un `parallel` : elle change `total`, qui appartient à tout le programme
+Conseil : donne le résultat avec `return`, et utilise-le après la boucle
+===
+line 5: this list changed while it was being sorted
+---
+ligne 5 : cette liste a changé pendant qu'on la triait
+===
+line 2: `quit` takes 0 values, but you gave 1
+---
+ligne 2 : `quit` attend 0 valeur, mais tu en as donné 1
+===
+line 4: there is no `else if` in a `match`
+Hint: put an `if` inside the `else`
+---
+ligne 4 : il n'y a pas de `else if` dans un `match`
+Conseil : mets un `if` dans le `else`
+===
+line 2: `step` can't be used here
+---
+ligne 2 : `step` ne peut pas s'utiliser ici
+===
+line 1: a number is needed here, but this is a text
+Hint: number(...) turns a text into a number
+---
+ligne 1 : il faut un nombre ici, mais c'est un texte
+Conseil : number(...) transforme un texte en nombre
+===
+line 6: line 2 already has this value, so it is never used here
+Hint: remove one of them
+---
+ligne 6 : la ligne 2 a déjà cette valeur, donc elle ne sert jamais ici
+Conseil : enlève l'une des deux
+===
+line 2: line 2 already has this value, so it is never used here
+Hint: remove one of them
+---
+ligne 2 : la ligne 2 a déjà cette valeur, donc elle ne sert jamais ici
+Conseil : enlève l'une des deux
+===
+line 1: I expected a value here, but found the end of the line
+---
+ligne 1 : il faut une valeur ici, mais j'ai trouvé la fin de la ligne
+===
+line 1: the function `match` doesn't exist
+Hint: make it with `func match(...)`
+---
+ligne 1 : la fonction `match` n'existe pas
+Conseil : crée-la avec `func match(...)`
+===
+line 4: `=` gives a value to a name
+Hint: to compare two values, use ==
+---
+ligne 4 : `=` donne une valeur à un nom
+Conseil : pour comparer deux valeurs, utilise ==
+===
+line 4: this `else` is not inside the `match`
+Hint: move it 4 spaces to the right, with the values
+---
+ligne 4 : ce `else` n'est pas dans le `match`
+Conseil : mets-le 4 espaces plus à droite, avec les valeurs
+===
+line 5: `units` has no `nope`
+Hint: it has: print_all, square, unit
+---
+ligne 5 : il n'y a pas de `nope` dans `units`
+Conseil : il y a : print_all, square, unit
+===
+line 2: `shapes` is a file of functions, not a value
+Hint: use something inside it, like shapes.name(...)
+---
+ligne 2 : `shapes` est un fichier de fonctions, pas une valeur
+Conseil : utilise quelque chose qui est dedans, comme shapes.nom(...)
+===
+line 2: a number is needed here, but this is a text
+Hint: number(...) turns a text into a number
+---
+ligne 2 : il faut un nombre ici, mais c'est un texte
+Conseil : number(...) transforme un texte en nombre
+===
+line 2: sort_by needs the name of a field
+Hint: players.sort_by("life")
+---
+ligne 2 : sort_by veut le nom d'une valeur de la thing
+Conseil : players.sort_by("life")
+===
+line 2: `hello` is not a function
+Hint: remove the ( )
+---
+ligne 2 : `hello` n'est pas une fonction
+Conseil : enlève les ( )

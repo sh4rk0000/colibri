@@ -86,6 +86,8 @@ pub enum Kind {
     Range(Box<Expr>, Box<Expr>, Option<Box<Expr>>),
     Call(String, Args),
     Method(Box<Expr>, String, Args),
+    /// actions["up"](x): the function is a value
+    CallIt(Box<Expr>, Args),
     Field(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
     /// a if test else b: (test, a, b)
@@ -122,6 +124,15 @@ pub enum Do {
     Continue,
     Global(Vec<String>),
     Try(Vec<Stmt>, Option<(String, u32)>, Vec<Stmt>),
+    /// The value, the cases, and the `else`.
+    Match(Expr, Vec<Case>, Option<Vec<Stmt>>),
+}
+
+/// The values of a `match` that have the same lines. A value can be `1 to 9`.
+#[derive(Debug)]
+pub struct Case {
+    pub values: Vec<Expr>,
+    pub body: Vec<Stmt>,
 }
 
 #[derive(Debug)]
@@ -155,6 +166,88 @@ pub struct Program {
     pub included: Vec<bool>,
 }
 
+pub enum Node<'a> {
+    Stmt(&'a Stmt),
+    Expr(&'a Expr),
+}
+/// Visits every line and every value.
+pub fn walk<'a>(b: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
+    for s in b {
+        f(Node::Stmt(s));
+        match &s.kind {
+            Do::Expr(e) | Do::Return(Some(e)) => walk_expr(e, f),
+            Do::Assign(l, r) => l.iter().chain(r).for_each(|e| walk_expr(e, f)),
+            Do::Change(a, _, b) => {
+                walk_expr(a, f);
+                walk_expr(b, f);
+            }
+            Do::If(c, x, y) => {
+                walk_expr(c, f);
+                walk(x, f);
+                walk(y, f);
+            }
+            Do::While(e, x) | Do::Repeat(Some(e), x) | Do::For(_, e, x) => {
+                walk_expr(e, f);
+                walk(x, f);
+            }
+            Do::Repeat(None, x) => walk(x, f),
+            Do::Try(x, _, y) => {
+                walk(x, f);
+                walk(y, f);
+            }
+            Do::Match(e, cases, other) => {
+                walk_expr(e, f);
+                for c in cases {
+                    c.values.iter().for_each(|e| walk_expr(e, f));
+                    walk(&c.body, f);
+                }
+                other.iter().for_each(|b| walk(b, f));
+            }
+            Do::Return(None) | Do::Break | Do::Continue | Do::Global(_) => {}
+        }
+    }
+}
+pub fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
+    f(Node::Expr(e));
+    match &e.kind {
+        Kind::Interp(v) | Kind::List(v) => v.iter().for_each(|e| walk_expr(e, f)),
+        Kind::Map(v) => v.iter().for_each(|(a, b)| {
+            walk_expr(a, f);
+            walk_expr(b, f);
+        }),
+        Kind::Neg(a) | Kind::Not(a) | Kind::Field(a, _) | Kind::Parallel(a) => walk_expr(a, f),
+        Kind::And(a, b) | Kind::Or(a, b) | Kind::In(a, b) | Kind::Bin(_, a, b) | Kind::Index(a, b) => {
+            walk_expr(a, f);
+            walk_expr(b, f);
+        }
+        Kind::Range(a, b, c) => {
+            walk_expr(a, f);
+            walk_expr(b, f);
+            if let Some(c) = c {
+                walk_expr(c, f);
+            }
+        }
+        Kind::Pick(a, b, c) => {
+            walk_expr(a, f);
+            walk_expr(b, f);
+            walk_expr(c, f);
+        }
+        Kind::Each(a, _, b, c) => {
+            walk_expr(a, f);
+            walk_expr(b, f);
+            if let Some(c) = c {
+                walk_expr(c, f);
+            }
+        }
+        Kind::Call(_, a) => a.list.iter().chain(a.named.iter().map(|x| &x.1)).for_each(|e| walk_expr(e, f)),
+        Kind::Method(o, _, a) | Kind::CallIt(o, a) => {
+            walk_expr(o, f);
+            a.list.iter().chain(a.named.iter().map(|x| &x.1)).for_each(|e| walk_expr(e, f));
+        }
+        Kind::Int(_) | Kind::Dec(_) | Kind::Bool(_) | Kind::Text(_) | Kind::Name(_) | Kind::SelfRef => {}
+    }
+}
+
 // ------------------------------------------------------------------ tokens
 
 #[derive(Debug, Clone, PartialEq)]
@@ -176,7 +269,7 @@ pub enum Part {
 }
 
 const SYMBOLS: &[&str] = &[
-    "**=", "//=", "**", "//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")",
+    "**=", "//=", "**", "//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "=>", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")",
     "[", "]", "{", "}", ",", ".", ":",
 ];
 
@@ -310,6 +403,7 @@ impl Lexer {
                         };
                     };
                     match *sym {
+                        "=>" => return err_hint(at, "`=>` doesn't exist here", "to compare, write >=. To make a function, use `func`"),
                         "(" | "[" | "{" => brackets.push((c, at)),
                         ")" | "]" | "}" => match brackets.pop() {
                             None if in_text && c == '}' => {
@@ -465,12 +559,37 @@ struct Parser {
     i: usize,
     ids: u32,
     depth: u32,
+    /// This file has a function called `match`.
+    own_match: bool,
 }
 
 pub const KEYWORDS: &[&str] = &[
     "if", "else", "elif", "while", "repeat", "for", "in", "func", "thing", "return", "break", "continue", "and", "or", "not", "true",
     "false", "global", "self", "try", "catch",
 ];
+
+/// Is this `match` the word of the language? It can also be a name of the program, like in
+/// `match = 3` or `match(x)`. `after` is what follows it, `mine` that there is a `func match`.
+pub fn is_match<'a>(mut after: impl Iterator<Item = &'a Tok>, mine: bool) -> bool {
+    let first = after.next();
+    let mut deeper = || after.find(|t| **t == Tok::Line).is_some() && after.next() == Some(&Tok::Indent);
+    match first {
+        Some(Tok::Name(n)) if KEYWORDS.contains(&n.as_str()) && !["true", "false", "self", "not"].contains(&n.as_str()) => false,
+        Some(Tok::Name(_) | Tok::Str(_) | Tok::Int(_) | Tok::Dec(_)) => !mine || deeper(),
+        Some(Tok::Sym("(" | "[" | "{" | "-")) => !mine && deeper(),
+        Some(Tok::Line) => after.next() == Some(&Tok::Indent),
+        _ => false,
+    }
+}
+/// A word that starts a value, not one that goes on, like in `x to 5`.
+fn starts(t: &Tok) -> bool {
+    matches!(t, Tok::Name(n) if n != "to" && n != "step" && !KEYWORDS.contains(&n.as_str()))
+}
+pub fn has_func_match<'a>(toks: impl Iterator<Item = &'a Tok>) -> bool {
+    let is = |t: &Tok, name: &str| matches!(t, Tok::Name(n) if n == name);
+    let mut func = false;
+    toks.into_iter().any(|t| std::mem::replace(&mut func, is(t, "func")) && is(t, "match"))
+}
 
 /// The files of a program. The first one is the one given to `coli`.
 #[derive(Default)]
@@ -560,7 +679,8 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
     files.module_of.push(module);
     files.included.push(ready.is_some());
     let toks = Lexer { src: src.chars().collect(), i: 0, at: Pos { line: 1, col: 1, file }, depth: 0 }.tokens(false)?;
-    let mut p = Parser { toks, i: 0, ids: *ids, depth: 0 };
+    let own_match = has_func_match(toks.iter().map(|t| &t.0));
+    let mut p = Parser { toks, i: 0, ids: *ids, depth: 0, own_match };
     while *p.peek() != Tok::End {
         if p.is_word("func") {
             let f = p.func()?;
@@ -949,6 +1069,11 @@ impl Parser {
             "def" | "fn" | "function" if matches!(after, Tok::Name(_)) => {
                 return err_hint(at, format!("`{word}` doesn't exist here"), "use `func` to make a function")
             }
+            "match" if is_match(self.after(), self.own_match) => {
+                self.next();
+                self.match_rest()?
+            }
+            "switch" if is_match(self.after(), false) => return err_hint(at, "`switch` doesn't exist here", "use `match`"),
             "class" | "struct" if matches!(after, Tok::Name(_)) => {
                 return err_hint(at, format!("`{word}` doesn't exist here"), "use `thing`")
             }
@@ -1010,7 +1135,7 @@ impl Parser {
                         }
                         self.end_line()?;
                         match &e.kind {
-                            Kind::Call(..) | Kind::Method(..) => Do::Expr(e),
+                            Kind::Call(..) | Kind::Method(..) | Kind::CallIt(..) => Do::Expr(e),
                             Kind::Bin(Op::Eq, ..) => return err_hint(at, "this line does nothing", "to give a value, use a single ="),
                             Kind::Name(n) => return err_hint(at, "this line does nothing", format!("to use a function, add ( ): {n}()")),
                             _ => return err_hint(at, "this line does nothing", "use print(...) to show a value"),
@@ -1021,6 +1146,70 @@ impl Parser {
         };
         out.push(Stmt { at, kind });
         Ok(())
+    }
+
+    fn after(&self) -> impl Iterator<Item = &Tok> {
+        self.toks[self.i + 1..].iter().map(|t| &t.0)
+    }
+    fn match_rest(&mut self) -> Res<Do> {
+        let what = self.expr()?;
+        self.eat(":");
+        let at = self.at();
+        if *self.peek() != Tok::Line {
+            return err(at, format!("I didn't expect {} here", self.found()));
+        }
+        self.next();
+        if *self.peek() != Tok::Indent {
+            return err_hint(at, "`match` needs something inside", "put the lines below it 4 spaces to the right");
+        }
+        self.next();
+        let (mut cases, mut other) = (vec![], None);
+        while !matches!(self.peek(), Tok::Dedent | Tok::End) {
+            if other.is_some() {
+                return err_hint(self.at(), "nothing can come after the `else` of a `match`", "put the `else` at the end");
+            }
+            if self.eat_word("else") {
+                if self.is_word("if") {
+                    return err_hint(self.at(), "there is no `else if` in a `match`", "put an `if` inside the `else`");
+                }
+                other = Some(self.block("`else`")?);
+            } else {
+                cases.push(self.case()?);
+            }
+        }
+        if *self.peek() == Tok::Dedent {
+            self.next();
+        }
+        if cases.is_empty() {
+            return err_hint(at, "this `match` compares with nothing", "put a value above the `else`");
+        }
+        if self.is_word("else") {
+            return err_hint(self.at(), "this `else` is not inside the `match`", "move it 4 spaces to the right, with the values");
+        }
+        Ok(Do::Match(what, cases, other))
+    }
+    fn case(&mut self) -> Res<Case> {
+        let at = self.at();
+        match (self.peek(), self.after().next()) {
+            (Tok::Name(n), Some(t)) if n == "case" && (starts(t) || matches!(t, Tok::Str(_) | Tok::Int(_) | Tok::Dec(_))) => {
+                return err_hint(at, "`case` is not needed here", "just write the value")
+            }
+            (Tok::Name(n), _) if n == "_" => return err_hint(at, "`_` doesn't exist here", "use `else` for all the other values"),
+            (Tok::Sym("<" | "<=" | ">" | ">=" | "==" | "!="), _) => {
+                return err_hint(at, "a `match` only looks for equal values", "write `1 to 10`, or use `if` for other tests")
+            }
+            _ => {}
+        }
+        let mut values = vec![self.expr()?];
+        while self.eat(",") {
+            values.push(self.expr()?);
+        }
+        let line = self.i + self.is(":") as usize;
+        if self.toks[line].0 == Tok::Line && self.toks[line + 1].0 != Tok::Indent {
+            let hint = "put the lines below it 4 spaces to the right. Several values go on the same line: 1, 2, 3";
+            return err_hint(at, "nothing says what to do for this value", hint);
+        }
+        Ok(Case { values, body: self.block("a value")? })
     }
 
     fn check_target(&self, e: &Expr) -> Res<()> {
@@ -1279,7 +1468,11 @@ impl Parser {
                 self.expect("]")?;
                 e = self.mk(at, Kind::Index(Box::new(e), Box::new(i)));
             } else if self.is("(") {
-                return err(at, "only a function name can be followed by ( )");
+                if !matches!(e.kind, Kind::Name(_) | Kind::Field(..) | Kind::Index(..) | Kind::Call(..) | Kind::Method(..) | Kind::CallIt(..) | Kind::Pick(..)) {
+                    return err(at, "only a function name can be followed by ( )");
+                }
+                let a = self.args()?;
+                e = self.mk(at, Kind::CallIt(Box::new(e), a));
             } else {
                 return Ok(e);
             }
@@ -1306,7 +1499,7 @@ impl Parser {
                     match p {
                         Part::Text(s) => out.push(self.mk(at, Kind::Text(s))),
                         Part::Code(toks) => {
-                            let mut sub = Parser { toks, i: 0, ids: self.ids, depth: self.depth };
+                            let mut sub = Parser { toks, i: 0, ids: self.ids, depth: self.depth, own_match: self.own_match };
                             let e = sub.expr()?;
                             if *sub.peek() != Tok::End {
                                 return err_hint(
@@ -1333,6 +1526,13 @@ impl Parser {
                         return err_hint(at, format!("`{n}` doesn't exist here"), "give a real value, like 0, \"\" or []")
                     }
                     "self" => return Ok(self.mk(at, Kind::SelfRef)),
+                    "func" => return err_hint(at, "a function can't be made here", "make it above, with a name, then write this name here"),
+                    "lambda" if starts(self.peek()) => {
+                        return err_hint(at, "`lambda` doesn't exist here", "make a function above, with a name, then write this name here")
+                    }
+                    "match" if !self.own_match && starts(self.peek()) => {
+                        return err_hint(at, "a `match` gives no value", "put `match` alone on its line, and `name = ...` under each value")
+                    }
                     _ if KEYWORDS.contains(&n.as_str()) => return err(at, format!("I didn't expect `{n}` here")),
                     _ => {}
                 }

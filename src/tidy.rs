@@ -105,6 +105,7 @@ fn read(src: &[char], words: &[(Tok, usize, usize)]) -> (Vec<Row>, Vec<Bracket>)
     let mut before: Option<&Tok> = None;
     let mut value = false; // is there a value just before? then `-` is a subtraction, and `(` a call
     let mut glue = false; // after the `-` of -5
+    let own_match = syntax::has_func_match(words.iter().map(|w| &w.0));
     for (i, (tok, from, to)) in words.iter().enumerate() {
         while pos < *from {
             match src[pos] {
@@ -167,7 +168,10 @@ fn read(src: &[char], words: &[(Tok, usize, usize)]) -> (Vec<Row>, Vec<Bracket>)
             Tok::Name(n) => n.as_str(),
             _ => "",
         };
+        // the word of the language, or a name of the program?
+        let is_match = word == "match" && !same_row && syntax::is_match(words[i + 1..].iter().map(|w| &w.0), own_match);
         let next_value = match tok {
+            _ if is_match => false,
             Tok::Name(n) => a == "." || !value && (!KEYWORDS.contains(&word) || matches!(n.as_str(), "true" | "false" | "self")),
             Tok::Sym(_) => closes,
             _ => true,

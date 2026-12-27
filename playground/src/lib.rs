@@ -10,7 +10,12 @@ mod json;
 mod names;
 pub mod run;
 #[path = "../../src/syntax.rs"]
-mod syntax;
+pub mod syntax;
+#[path = "../../src/tidy.rs"]
+mod tidy;
+pub use tidy::text as tidy_text;
+#[path = "../../src/tree.rs"]
+pub mod tree;
 
 use run::{End, Run, World};
 use std::path::{Path, PathBuf};
@@ -21,6 +26,12 @@ const PACKAGES: [(&str, &str); 4] = [
     ("stats", include_str!("../../packages/stats/stats.coli")),
     ("chart", include_str!("../../packages/chart/chart.coli")),
 ];
+
+/// What tidy.rs calls for files, that a page doesn't have.
+fn print_error(_: &syntax::Files, _: &syntax::Error) {}
+fn program(file: Option<&str>, _: &str) -> String {
+    file.unwrap_or_default().into()
+}
 
 /// The text of an error, like the `coli` command shows it.
 fn explain(files: &syntax::Files, e: &syntax::Error) -> String {

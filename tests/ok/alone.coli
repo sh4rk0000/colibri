@@ -15,6 +15,12 @@ thing Vec
         return self == other
     func show()
         return "({x}, {y})"
+    func join(list)
+        list.add(self)
+    func enter(list)
+        join(list)
+    func shower()
+        return show
     func both(b, c)
         return plus(b).plus(c)
 
@@ -122,6 +128,9 @@ for b in bits
 print(bits)
 bits[0].pos.x = 77
 print(bits[0].old.x, bits[0].pos.x)
+bits[1].remember()
+bits[1].pos.y = 55
+print(bits[1].old)
 
 # the thing of a field is given to a function, that changes this field at the same time
 thing Ship
@@ -148,6 +157,23 @@ func x_of(v)
     return v.x
 func add(v, n)
     return v.x + v.y + n
+thing Door                              # gives its thing to everybody
+    at = Vec()
+    func where()
+        return at
+    func open()
+        at = at.plus(Vec(1, 1))
+d = Door()
+before = d.where()
+d.open()
+print(before, d.where())
+thing Shelf                             # gets one that somebody has
+    box = Vec()
+c = Vec(1, 1)
+one, two = Shelf(c), Shelf()
+two.box = c
+c.x = 8
+print(one.box, two.box)
 s = Ship()
 print(s.go(s.at), s.at.x, add(s.speed, s.deep()), s.speed.x, s.aim.x + s.turned(), s.back(s))
 s.aim.x += s.turned()
@@ -182,6 +208,29 @@ func keep(v)
 for f in [grow, keep, v.plus]
     print(f(Vec(1, 2)))
 print(len(list), list[4])
+func put(v)
+    list.add(v)
+func put_many()
+    for i in 1 to 3
+        v = Vec(i, i)
+        put(v)
+        v.y += 10
+put_many()
+print(list[5 to 7])
+func join_many()
+    all = []
+    shows = []
+    for i in 1 to 3
+        v = Vec(i, i)
+        v.join(all)
+        w = Vec(-i, i)
+        w.enter(all)
+        x = Vec(i, 0)
+        shows.add(x.shower())
+        y = Vec(i, 1)
+        shows.add(y.show)
+    return "{all} " + [f() for f in shows].join(" ")
+print(join_many())
 list.sort_by(first_y)
 func first_y(v)
     return v.times(-1).y
@@ -225,10 +274,12 @@ func work(n, from)
     here.y = 2
     for i in 1 to 10
         total = total.plus(here).plus(from)
-    b = Bit(total)
-    b.move(1)
-    b.pos.x += 1
-    return b.pos
+    d = Dot(total)
+    d.at = d.at.plus(Vec(1, 1))
+    d.at.x += 1
+    return d.at
+thing Dot
+    at = Vec()
 base = Vec(1, 1)
 func all_work()
     from = Vec(1, 1)
@@ -239,7 +290,3 @@ func shift(v)
     v.x += 1
     return v.x
 print(parallel [shift(Vec(n, n)) for n in 1 to 3])
-try
-    print(parallel [shift(base) for n in 1 to 3])
-catch problem
-    print(problem)

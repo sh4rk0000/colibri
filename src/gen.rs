@@ -160,7 +160,8 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> (Str
     let shared_work = c.parallel.iter().flat_map(|(f, _)| c.reach(*f).into_iter().chain([*f])).collect();
     let pausing = if web { web::pausing(c) } else { HashSet::new() };
     let mut g = Gen {
-        alone: Alone::new(c, web, &pausing, &shared_work),
+        alone: Alone::new(c, &pausing, &shared_work),
+        movers: movers(c),
         stack: String::new(),
         stack_size: 0,
         c,
@@ -180,7 +181,6 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool) -> (Str
         loops: 0,
         shared_work,
         in_parallel: false,
-        movers: movers(c),
         near: HashMap::new(),
         uses: uses(c),
         letters: HashMap::new(),
@@ -339,7 +339,8 @@ impl Gen<'_> {
         self.line(&format!("pause_top = (char *)F;\nreturn{};\n}}", if self.gives() { " 0" } else { "" }));
     }
     fn gives(&self) -> bool {
-        self.c.insts[self.inst].ret.is_some()
+        let inst = &self.c.insts[self.inst];
+        inst.ret.is_some() || matches!(inst.code, Code::Init) && !self.alone.small[inst.thing.unwrap()]
     }
     /// Goes back to where the function was, when the page starts it again.
     fn go_back(places: &[(usize, String)]) -> String {
@@ -356,6 +357,9 @@ impl Gen<'_> {
     fn signature(&self, i: usize) -> String {
         let inst = &self.c.insts[i];
         let mut params = vec![];
+        if let (Code::Init, Some(t)) = (&inst.code, inst.thing) {
+            return if self.alone.small[t] { format!("static inline void fn{i}(struct Thing{t} *self)") } else { format!("static inline struct Thing{t} *fn{i}(void)") };
+        }
         let gives = self.alone.gives(i);
         if gives {
             params.push(format!("{}out", ctype(&self.c.ty(inst.ret.as_ref().unwrap()))));
@@ -367,8 +371,7 @@ impl Gen<'_> {
             params.push(format!("{}p{k}", ctype(&self.c.ty(a))));
         }
         let ret = inst.ret.as_ref().filter(|_| !gives).map_or("void ".to_string(), |t| ctype(&self.c.ty(t)));
-        let inline = if let Code::Init = inst.code { "inline " } else { "" };
-        format!("static {inline}{ret}fn{i}({})", if params.is_empty() { "void".into() } else { params.join(", ") })
+        format!("static {ret}fn{i}({})", if params.is_empty() { "void".into() } else { params.join(", ") })
     }
 
     /// How many times a small function that calls itself is unrolled: a call costs more than its work.
@@ -438,7 +441,7 @@ impl Gen<'_> {
         self.stack_size = 0;
         if self.web {
             self.line("@function");
-            if inst.thing.is_some() {
+            if inst.thing.is_some_and(|t| matches!(inst.code, Code::Func(_)) || self.alone.small[t]) {
                 self.line("@def self");
             }
             if self.alone.gives(i) {
@@ -458,11 +461,16 @@ impl Gen<'_> {
                 let v = self.coerced(e, &ty);
                 vals.push(v);
             }
+            let small = self.alone.small[t]; // then the caller has made it
+            if !small {
+                let make = self.new_thing(t);
+                self.line(&format!("struct Thing{t} *self = {make};"));
+            }
             for (v, (n, ..)) in vals.iter().zip(&info.ast.fields) {
                 self.line(&format!("self->f_{n} = {v};"));
             }
             self.leave_frame();
-            self.line("}");
+            self.line(if small { "}" } else { "return self;\n}" });
             return self.open_stack(top);
         }
         let prog = c.program();
@@ -583,7 +591,11 @@ impl Gen<'_> {
                 let _ =
                     writeln!(self.desc_defs, "static const Type *const D{n}t[] = {{{}}};", [types, vec!["0".into()]].concat().join(", "));
                 let _ = writeln!(self.desc_defs, "static const uint32_t D{n}o[] = {{{}}};", [offs, vec!["0".into()]].concat().join(", "));
-                let _ = writeln!(self.desc_defs, "static void *D{n}f(void) {{ {} }}", if self.web { web::FRESH } else { "MAKE return p;" }.replace("MAKE", &format!("void *p = {}; fn{}(p);", self.new_thing(*i), info.init.unwrap())));
+                let _ = writeln!(self.desc_defs, "static void *D{n}f(void) {{ {} }}", {
+                    let init = info.init.unwrap();
+                    let make = if self.alone.small[*i] { format!("void *p = {}; fn{init}(p);", self.new_thing(*i)) } else { format!("void *p = fn{init}();") };
+                    if self.web { web::FRESH } else { "MAKE return p;" }.replace("MAKE", &make)
+                });
                 format!(
                     ".kind = K_THING, .name = \"{}\", .fields = {}, .names = D{n}n, .types = D{n}t, .offsets = D{n}o, .fresh = D{n}f",
                     info.ast.name.rsplit('.').next().unwrap(),
@@ -2347,8 +2359,13 @@ impl Gen<'_> {
                     let v = self.coerced(x, &self.c.ty(&info.fields[k].1));
                     sets.push((k, v));
                 }
-                let r = self.room(t, e);
-                self.call_c(self.can_wait(i), &format!("fn{i}({r})"), None);
+                let r = if self.alone.small[t] {
+                    let r = self.room(t, e);
+                    self.call_c(self.can_wait(i), &format!("fn{i}({r})"), None);
+                    r
+                } else {
+                    self.call_c(self.can_wait(i), &format!("fn{i}()"), Some(Ty::Thing(t))).unwrap()
+                };
                 for (k, v) in sets {
                     let over = if self.alone.can_copy(self.inst, t, k) { "*" } else { "" };
                     self.line(&format!("{over}{r}->f_{} = {over}{v};", names[k].0));

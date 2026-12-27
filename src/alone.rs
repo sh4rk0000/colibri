@@ -1,6 +1,7 @@
-//! Small things, like a point or a color, that need no place of their own in the memory. Making one
-//! is then as quick as computing its numbers. The program can't tell the difference: nobody but one
-//! expression, one variable or one field of another thing ever knows such a thing.
+//! Small things made of numbers, like a point or a color, that need no place of their own in the
+//! memory. Making one is then as quick as computing its numbers. The program can't tell the
+//! difference: only one expression, one variable or one field of another thing ever knows it.
+//! (With texts or lists inside, making these costs more than the thing itself: nothing to win.)
 //!
 //! Everything starts as if it were possible. Each round looks at all the functions and crosses out
 //! what was wrong, until nothing changes.
@@ -29,7 +30,8 @@ type Field = (usize, usize);
 
 pub struct Alone<'a> {
     c: &'a Checker,
-    small: Vec<bool>,
+    /// The kinds of things that can be like that.
+    pub small: Vec<bool>,
     /// The functions where a thing can be on the stack.
     able: Vec<bool>,
     /// The functions called from a `parallel`: they look who made what they change.
@@ -56,10 +58,9 @@ pub struct Alone<'a> {
 
 impl<'a> Alone<'a> {
     /// `no_stack`: the functions that can stop in the middle, in a web page.
-    pub fn new(c: &'a Checker, web: bool, no_stack: &HashSet<usize>, shared_work: &HashSet<usize>) -> Alone<'a> {
+    pub fn new(c: &'a Checker, no_stack: &HashSet<usize>, shared_work: &HashSet<usize>) -> Alone<'a> {
         let prog = c.program();
-        // in a page, nobody can see the pointers that are only on the stack
-        let ok = |t: &ThingInfo| t.fields.len() <= SMALL && !(web && t.fields.iter().any(|f| !matches!(c.ty(&f.1), Ty::Int | Ty::Dec | Ty::Bool)));
+        let ok = |t: &ThingInfo| t.fields.len() <= SMALL && t.fields.iter().all(|f| matches!(c.ty(&f.1), Ty::Int | Ty::Dec | Ty::Bool));
         let able = |i: usize| {
             let mut yes = !no_stack.contains(&i) && c.insts[i].locals.len() < 1000;
             let mut look = |n: Node| yes &= !matches!(n, Node::Stmt(Stmt { kind: Do::Try(..), .. }));

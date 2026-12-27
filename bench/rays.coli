@@ -1,0 +1,67 @@
+# rays of light on balls: thousands of small vectors that live an instant
+thing Vec
+    x = 0.0
+    y = 0.0
+    z = 0.0
+    func plus(b)
+        return Vec(x + b.x, y + b.y, z + b.z)
+    func minus(b)
+        return Vec(x - b.x, y - b.y, z - b.z)
+    func times(k)
+        return Vec(x * k, y * k, z * k)
+    func dot(b)
+        return x * b.x + y * b.y + z * b.z
+    func unit()
+        return times(1 / sqrt(dot(self)))
+    func bounce(n)
+        return minus(n.times(2 * dot(n)))
+
+thing Ball
+    at = Vec()
+    radius = 1.0
+    color = Vec()
+    shine = 0.0
+
+func hit(ball, from, way)
+    to = from.minus(ball.at)
+    b = to.dot(way)
+    c = to.dot(to) - ball.radius * ball.radius
+    d = b * b - c
+    if d < 0
+        return -1.0
+    return 0 - b - sqrt(d)
+
+func trace(balls, from, way, depth)
+    near = 1000000.0
+    best = balls[0]
+    for b in balls
+        t = hit(b, from, way)
+        if t > 0.001 and t < near
+            near = t
+            best = b
+    if near == 1000000.0
+        t = 0.5 * (way.y + 1)
+        return Vec(1, 1, 1).times(1 - t).plus(Vec(0.5, 0.7, 1.0).times(t))
+    p = from.plus(way.times(near))
+    n = p.minus(best.at).unit()
+    light = max(n.dot(Vec(0.6, 0.7, -0.4)), 0.1)
+    own = best.color.times(light)
+    if best.shine == 0 or depth == 0
+        return own
+    more = trace(balls, p, way.bounce(n), depth - 1)
+    return own.times(1 - best.shine).plus(more.times(best.shine))
+
+func picture(size)
+    balls = [Ball(Vec(0, -100.5, 5), 100.0, Vec(0.8, 0.8, 0.2), 0.1), Ball(Vec(0, 0, 5), 1.0, Vec(0.9, 0.2, 0.2), 0.3), Ball(Vec(-2, 0, 6), 1.0, Vec(0.2, 0.9, 0.2), 0.6), Ball(Vec(2, 0, 4), 1.0, Vec(0.2, 0.2, 0.9), 0.5), Ball(Vec(0.5, 1.5, 4), 0.4, Vec(1, 1, 1), 0.9)]
+    total = Vec()
+    from = Vec(0, 0.5, -2)
+    for y in 0 to size - 1
+        for x in 0 to size - 1
+            way = Vec(x / size - 0.5, 0.5 - y / size, 1).unit()
+            total = total.plus(trace(balls, from, way, 4))
+    return total
+
+c = Vec()
+for i in 1 to 6
+    c = picture(700)
+print(round(c.x, 3), round(c.y, 3), round(c.z, 3))

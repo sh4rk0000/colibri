@@ -3,7 +3,7 @@
 //! Only this computer can reach it, and only with the secret that is in its address: another web
 //! page can't use it. It stops by itself when its page is closed.
 
-use crate::{check, stop, syntax, tidy, tree};
+use crate::{check, language, stop, syntax, tidy, tree};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -156,6 +156,9 @@ fn good_name(n: &str) -> bool {
     let taken = ["con", "nul", "prn", "aux"].contains(&base.to_lowercase().as_str()); // by Windows
     !base.is_empty() && !taken && n.len() < 120 && !n.starts_with(['.', ' ', '-']) && !base.ends_with(' ') && !n.chars().any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
 }
+fn bad_name(n: &str) -> String {
+    format!("`{n}` can't be the name of a program")
+}
 /// A link could lead out of the folder.
 fn inside(name: &str) -> bool {
     let here = std::env::current_dir().and_then(|d| d.canonicalize());
@@ -181,7 +184,7 @@ fn stamp(text: &str) -> String {
 }
 fn save(name: &str, was: &str, text: &str) -> Result<String, String> {
     if !good_name(name) || !inside(name) {
-        return Err(format!("`{name}` can't be the name of a program: use letters, digits, - and _"));
+        return Err(bad_name(name));
     }
     let there = Path::new(name).exists();
     if there && was != "any" && read(name).map(|t| stamp(&t)) != Ok(was.into()) {
@@ -232,12 +235,12 @@ const RULES: &str = "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n
     Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\nConnection: close\r\n";
 
 fn send(c: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io::Result<()> {
-    c.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{RULES}\r\n", body.len()).as_bytes())?;
+    c.write_all(format!("HTTP/1.1 {status} \r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{RULES}\r\n", body.len()).as_bytes())?;
     c.write_all(body)
 }
 /// An answer that goes on while things happen, one line of JSON for each.
 fn begin(c: &mut TcpStream) -> std::io::Result<()> {
-    c.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n{RULES}\r\n").as_bytes())
+    c.write_all(format!("HTTP/1.1 200 \r\nContent-Type: application/x-ndjson\r\n{RULES}\r\n").as_bytes())
 }
 
 impl Server {
@@ -251,7 +254,7 @@ impl Server {
             let mut line = String::new();
             let n = (&mut r).take(16_000).read_line(&mut line)?;
             if n == 0 || head.len() > 100 {
-                return Ok(Err("400 Bad Request"));
+                return Ok(Err("400"));
             }
             let line = line.trim_end();
             if line.is_empty() {
@@ -270,15 +273,15 @@ impl Server {
         let ours = self.host.contains(&host) && header("Origin").is_none_or(|o| o == format!("http://{host}"));
         let (place, query) = place.split_once('?').unwrap_or((place, ""));
         let path = place.strip_prefix('/').and_then(|p| p.strip_prefix(&self.secret)).and_then(|p| p.strip_prefix('/'));
-        let (Some(path), true) = (path, ours) else { return Ok(Err("403 Forbidden")) };
+        let (Some(path), true) = (path, ours) else { return Ok(Err("403")) };
         // only what changes nothing can be asked with a simple address
         let reads = matches!(path, "api/alive" | "api/files" | "api/file") || !path.starts_with("api/");
         if method != if reads { "GET" } else { "POST" } {
-            return Ok(Err("405 Method Not Allowed"));
+            return Ok(Err("405"));
         }
         let size = header("Content-Length").and_then(|n| n.parse().ok()).unwrap_or(0);
         if size > BIGGEST {
-            return Ok(Err("413 Content Too Large"));
+            return Ok(Err("413"));
         }
         let mut body = vec![0; size];
         r.read_exact(&mut body)?;
@@ -292,9 +295,12 @@ impl Server {
             Err(status) => return send(&mut c, status, "text/plain", status.as_bytes()),
         };
         let name = ask.get("name");
+        // the page has its own language, that can change
+        let chosen = language::named(ask.get("language"));
+        let say = |t: &str| chosen.as_ref().map_or(t.to_string(), |l| l.say(t));
         let result = match ask.path.as_str() {
             "api/alive" => return self.alive(c),
-            "api/run" | "api/build" => return self.run(c, &ask),
+            "api/run" | "api/build" => return self.run(c, &ask, &say),
             "api/stop" => {
                 self.stop_program();
                 Ok("{}".into())
@@ -306,13 +312,13 @@ impl Server {
             "api/files" => Ok(self.files()),
             "api/file" => read(name).map(|t| json(&[("text", &t), ("stamp", &stamp(&t))])),
             "api/save" => save(name, ask.get("was"), &ask.text()),
-            "api/read" => Ok(tree::read_page(&ask.text())),
+            "api/read" => Ok(tree::read_page(&ask.text(), &say)),
             "api/write" => tree::write(&ask.text()),
-            "api/check" => Ok(check_text(name, ask.text())),
+            "api/check" => Ok(check_text(name, ask.text(), &say)),
             path => return page(&mut c, path),
         };
-        let out = result.unwrap_or_else(|e| json(&[("error", &e)]));
-        send(&mut c, "200 OK", "application/json", out.as_bytes())
+        let out = result.unwrap_or_else(|e| json(&[("error", &say(&e))]));
+        send(&mut c, "200", "application/json", out.as_bytes())
     }
 
     fn files(&self) -> String {
@@ -369,11 +375,12 @@ impl Server {
     }
 
     /// Runs or builds, and sends what is shown while it happens.
-    fn run(&self, mut c: TcpStream, ask: &Ask) -> std::io::Result<()> {
+    fn run(&self, mut c: TcpStream, ask: &Ask, say: &dyn Fn(&str) -> String) -> std::io::Result<()> {
         self.stop_program();
         let name = ask.get("name");
+        let no = |c: &mut TcpStream, e: String| send(c, "200", "application/json", json(&[("error", &say(&e))]).as_bytes());
         if !good_name(name) {
-            return send(&mut c, "200 OK", "application/json", json(&[("error", "this name can't be the one of a program")]).as_bytes());
+            return no(&mut c, bad_name(name));
         }
         let temp = std::env::temp_dir().join(format!("blockibri-{}-{}.coli", &self.secret[..8], stamp(&format!("{:?}", Instant::now()))));
         let mut cmd = Command::new(std::env::current_exe()?);
@@ -387,7 +394,7 @@ impl Server {
         let made = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
         let mut child = match made {
             Ok(c) => c,
-            Err(e) => return send(&mut c, "200 OK", "application/json", json(&[("error", &format!("can't start the program ({e})"))]).as_bytes()),
+            Err(e) => return no(&mut c, format!("can't start the program ({e})")),
         };
         let (tell, news) = mpsc::sync_channel::<(&str, Vec<u8>)>(16);
         listen("out", child.stdout.take().unwrap(), tell.clone());
@@ -449,24 +456,24 @@ fn listen(kind: &'static str, mut from: impl Read + Send + 'static, to: mpsc::Sy
     });
 }
 
-fn check_text(name: &str, text: String) -> String {
+fn check_text(name: &str, text: String, say: &dyn Fn(&str) -> String) -> String {
     let name = if good_name(name) { name } else { "program.coli" };
     let path = PathBuf::from(name);
     let mut files = syntax::Files::default();
     files.ready.push((path.canonicalize().unwrap_or(path), text));
     match syntax::parse(&mut files, Path::new(name)).and_then(check::check) {
         Ok(_) => "{}".into(),
-        Err(e) => tree::mistake(&files, &e),
+        Err(e) => tree::mistake(&files, &e, say),
     }
 }
 
 fn page(c: &mut TcpStream, path: &str) -> std::io::Result<()> {
     if path == "icon.svg" {
-        return send(c, "200 OK", "image/svg+xml", BIRD);
+        return send(c, "200", "image/svg+xml", BIRD);
     }
     let name = path.strip_prefix("blocks/").map(|p| if p.is_empty() { "index.html" } else { p });
     let Some((name, bytes)) = PAGE.iter().find(|f| Some(f.0) == name) else {
-        return send(c, "404 Not Found", "text/plain", b"This page doesn't exist");
+        return send(c, "404", "text/plain", b"404");
     };
     let kind = match name.rsplit('.').next().unwrap() {
         "html" => "text/html; charset=utf-8",
@@ -476,7 +483,7 @@ fn page(c: &mut TcpStream, path: &str) -> std::io::Result<()> {
     };
     if *name == "index.html" {
         let text = String::from_utf8_lossy(bytes).replace("data-place=\"web\"", "data-place=\"computer\"");
-        return send(c, "200 OK", kind, text.as_bytes());
+        return send(c, "200", kind, text.as_bytes());
     }
-    send(c, "200 OK", kind, bytes)
+    send(c, "200", kind, bytes)
 }

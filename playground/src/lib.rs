@@ -6,6 +6,8 @@ mod check;
 #[path = "../../src/included.rs"]
 mod included;
 mod json;
+#[path = "../../src/language.rs"]
+pub mod language;
 #[path = "../../src/names.rs"]
 mod names;
 pub mod run;
@@ -36,15 +38,15 @@ fn program(file: Option<&str>, _: &str) -> String {
 /// The text of an error, like the `coli` command shows it.
 fn explain(files: &syntax::Files, e: &syntax::Error) -> String {
     let src = &files.texts[e.file as usize];
-    let file = if e.file == 0 { String::new() } else { format!(" in {}", files.names[e.file as usize]) };
-    let mut s = format!("Error{file} on line {}: {}\n", e.line, e.msg);
+    let place = if e.file == 0 { "on".into() } else { format!("in {},", files.names[e.file as usize]) };
+    let mut s = language::say(&format!("Error {place} line {}: {}", e.line, e.msg)) + "\n";
     if let Some(text) = src.lines().nth(e.line.saturating_sub(1) as usize) {
         let (n, text) = (e.line.to_string(), text.trim_end());
         let col = (e.col.saturating_sub(1) as usize).min(text.chars().count());
         s += &format!("\n  {n} | {}\n  {} | {}^\n", text.replace('\t', " "), " ".repeat(n.len()), " ".repeat(col));
     }
     if let Some(h) = &e.hint {
-        s += &format!("Hint: {h}\n");
+        s += &(language::say(&format!("Hint: {h}")) + "\n");
     }
     s
 }
@@ -55,7 +57,7 @@ pub fn mistakes(text: String) -> String {
     let mut files = memory(name, text);
     match syntax::parse(&mut files, name).and_then(check::check) {
         Ok(_) => "{}".into(),
-        Err(e) => tree::mistake(&files, &e),
+        Err(e) => tree::mistake(&files, &e, &language::say),
     }
 }
 /// A program that is not in a file, with the packages.
@@ -81,7 +83,8 @@ pub fn play<W: World>(name: &Path, source: Option<String>, world: W, seed: u64, 
             let line = r.line(line);
             let (file, line) = ((line >> 20) as usize, line & 0xfffff);
             let place = if line == 0 { String::new() } else if file == 0 { format!(" on line {line}") } else { format!(" in {}, line {line}", files.names[file]) };
-            (1, format!("Error{place}: {msg}\n"))
+            // `msg` is already translated, or is a text of the program that stays as it is
+            (1, language::say(&format!("Error{place}: \0")).replace('\0', &msg) + "\n")
         }
     };
     (code, r.world, text)
@@ -149,7 +152,7 @@ mod page {
     pub extern "C" fn blocks(what: i32) -> usize {
         let text = taken();
         let out = match what {
-            0 => tree::read_page(&text),
+            0 => tree::read_page(&text, &language::say),
             1 => tree::write(&text).unwrap_or_default(),
             _ => mistakes(text),
         };
@@ -161,6 +164,11 @@ mod page {
     #[no_mangle]
     pub extern "C" fn answer() -> *const u8 {
         unsafe { (*(&raw const ROOM)).as_ptr() }
+    }
+    /// `room` holds the name of the language of the messages, like "fr". Before all the others.
+    #[no_mangle]
+    pub extern "C" fn speak() {
+        language::choose(&taken());
     }
     /// `room` holds the program, then the answers given so far, separated by a letter number 0.
     #[no_mangle]

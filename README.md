@@ -12,7 +12,7 @@ A tiny programming language that compiles to small native programs for Windows, 
 ![Windows, Linux, Mac](https://img.shields.io/badge/makes-Windows%20%C2%B7%20Linux%20%C2%B7%20Mac-00a888?style=flat)
 [![MIT license](https://img.shields.io/badge/license-MIT-00a888?style=flat)](LICENSE)
 
-[**Try it in your browser**](https://sh4rk0000.github.io/colibri/) · [**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**Guide en français**](GUIDE.fr.md)
+[**Try it in your browser**](https://sh4rk0000.github.io/colibri/) · [**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**README en français**](README.fr.md) · [**Guide en français**](GUIDE.fr.md)
 
 </div>
 
@@ -96,6 +96,8 @@ coli new hello
 The first `coli run` or `coli build` takes a few seconds, the next ones less than one.
 
 **VS Code:** the extension in [`editors/vscode`](editors/vscode) adds a Run button (F5), underlines mistakes while you type, and suggests functions with examples. Download [colibri-vscode.vsix](../../releases/latest/download/colibri-vscode.vsix), then choose **Install from VSIX** in the `…` menu of the extensions.
+
+Colibri speaks your language: mistakes and their hints come in English or French, and [one text file](languages/fr.txt) is enough to add yours.
 
 <details>
 <summary><b>Without the installer</b></summary>
@@ -311,6 +313,7 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] VS Code: a Run button, mistakes while you type, suggestions
 - [x] One command to install, without Rust or Zig
 - [x] `coli tidy` puts a program in order
+- [x] Mistakes explained in French too
 - [x] Packages: get and `import` what others made
 - [x] Loops that use every core of the processor
 - [x] [A page to try it in the browser](https://sh4rk0000.github.io/colibri/)

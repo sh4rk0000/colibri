@@ -1,6 +1,7 @@
 // Colibri runtime: memory, text, lists, maps, files.
 // It is pasted in front of every compiled program, so everything is `static`
 // and the C compiler drops what the program does not use.
+// Only `languages` comes before it (see src/language.rs).
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -22,6 +23,9 @@
 #include <windows.h>
 #include <shellapi.h> // must come after windows.h
 #else
+#ifdef __APPLE__
+#include <dlfcn.h>
+#endif
 #include <dirent.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -111,13 +115,157 @@ INLINE void out_end(void) {
     if (out_live) out_flush();
 }
 
+// ---------------------------------------------------------------- languages
+// The messages of this file and of the modules are in English. `languages` has their translations,
+// and nothing is looked up before the first error. The same search is explained in src/language.rs.
+
+static void copy_name(char *to, int room, const char *from) {
+    int n = 0;
+    while (n < room - 1 && from[n]) to[n] = from[n], n++;
+    to[n] = 0;
+}
+// The first language of the settings of the computer, like "fr-FR".
+static void system_language(char *name, int room) {
+    name[0] = 0;
+#ifdef _WIN32
+    wchar_t w[85];
+    if (LCIDToLocaleName(GetUserDefaultUILanguage(), w, 85, 0)) WideCharToMultiByte(CP_UTF8, 0, w, -1, name, room, NULL, NULL);
+#else
+    const char *const where[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
+#ifdef __APPLE__ // LANG often says only the country
+    int n = 2;
+#else
+    int n = 3;
+#endif
+    for (int i = 0; i < n; i++) {
+        const char *e = getenv(where[i]);
+        if (!e || !e[0]) continue;
+        copy_name(name, room, e);
+        return;
+    }
+#ifdef __APPLE__
+    void *lib = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY);
+    if (!lib) return;
+    const void *(*all)(void) = (const void *(*)(void))dlsym(lib, "CFLocaleCopyPreferredLanguages");
+    long (*count)(const void *) = (long (*)(const void *))dlsym(lib, "CFArrayGetCount");
+    const void *(*item)(const void *, long) = (const void *(*)(const void *, long))dlsym(lib, "CFArrayGetValueAtIndex");
+    uint8_t (*text)(const void *, char *, long, uint32_t) = (uint8_t (*)(const void *, char *, long, uint32_t))dlsym(lib, "CFStringGetCString");
+    const void *list = all && count && item && text ? all() : NULL;
+    if (!list || count(list) < 1 || !text(item(list, 0), name, room, 0x08000100)) name[0] = 0;
+#endif
+#endif
+}
+static const char *words; // the table of the language of the user, "" for English
+static const char *find_words(void) {
+    const char *w = __atomic_load_n(&words, __ATOMIC_RELAXED);
+    if (w) return w;
+    char name[64];
+    const char *asked = getenv("COLIBRI_LANG");
+    if (asked && asked[0]) copy_name(name, sizeof name, asked);
+    else system_language(name, sizeof name);
+    size_t n = 0;
+    while ((name[n] | 32) >= 'a' && (name[n] | 32) <= 'z') name[n] |= 32, n++;
+    name[n] = 0;
+    w = "";
+    for (size_t i = 0; i < sizeof languages / sizeof *languages; i++)
+        if (!strcmp(name, languages[i][0])) w = languages[i][1];
+    __atomic_store_n(&words, w, __ATOMIC_RELAXED);
+    return w;
+}
+
+#define HOLES 8 // a message has fewer holes than that
+typedef struct {
+    const char *at;
+    size_t n;
+    char list;
+} Hole;
+static const char *words_find(const char *w, char list, const char *t, size_t n, Hole *holes, int *score);
+// How many letters of the text are those of this message, or -1.
+static int words_fit(const char *w, const char *key, const char *t, size_t n, Hole *h) {
+    const char *end = t + n;
+    size_t k = strcspn(key, "\1");
+    if (k > n || memcmp(key, t, k)) return -1;
+    int score = (int)k;
+    t += k;
+    key += k;
+    if (!*key) return t == end ? score : -1;
+    for (; *key; h++) { // a hole, then k letters
+        h->list = key[1];
+        h->at = t;
+        key += 2;
+        k = strcspn(key, "\1");
+        if ((size_t)(end - t) < k) return -1;
+        if (!key[k]) t = end - k; // the last letters are at the end
+        else while ((size_t)(end - t) > k && memcmp(t, key, k)) t++;
+        if (memcmp(t, key, k)) return -1;
+        h->n = (size_t)(t - h->at);
+        Hole inside[HOLES];
+        int more = 0;
+        if (h->list != '-') words_find(w, h->list, h->at, h->n, inside, &more);
+        score += (int)k + more;
+        t += k;
+        key += k;
+    }
+    return score;
+}
+// The best translation in one list, and what goes in its holes.
+static const char *words_find(const char *w, char list, const char *t, size_t n, Hole *holes, int *score) {
+    const char *best = NULL;
+    *score = 0;
+    for (const char *p = w; *p; p += (unsigned char)p[1] + 200 * (unsigned char)p[2]) {
+        const char *key = p + 3;
+        if (*p != list || (*key != 1 && (!n || *key != *t))) continue; // nearly all of them
+        Hole h[HOLES];
+        int s = words_fit(w, key, t, n, h);
+        if (s > *score) {
+            *score = s;
+            best = key + strlen(key) + 1;
+            memcpy(holes, h, sizeof h);
+        }
+    }
+    return best;
+}
+static size_t words_put(const char *w, char list, const char *t, size_t n, char *out, size_t room) {
+    Hole h[HOLES];
+    int score;
+    const char *says = list == '-' ? NULL : words_find(w, list, t, n, h, &score);
+    size_t len = 0;
+    if (!says) {
+        len = n < room ? n : room;
+        memcpy(out, t, len);
+        return len;
+    }
+    for (; *says && len < room; says++) {
+        if (*says != 1) {
+            out[len++] = *says;
+            continue;
+        }
+        Hole *x = &h[*++says - '0'];
+        len += words_put(w, x->list, x->at, x->n, out + len, room - len);
+    }
+    return len;
+}
+// '.' is a message, '!' what goes around it.
+static void translate(char list, char *text, size_t size) {
+    const char *w = find_words();
+    if (!*w) return;
+    char out[2100];
+    size_t n = words_put(w, list, text, strlen(text), out, size - 1 < sizeof out ? size - 1 : sizeof out);
+    if (n == size - 1) while (n && out[n - 1] & 0x80) n--; // not half a letter
+    memcpy(text, out, n);
+    text[n] = 0;
+}
+
 // A program started with a double click on Windows owns its window: keep it open to read it.
 static void before_exit(void) {
     out_flush();
 #ifdef _WIN32
     DWORD list[2];
     if (out_tty && GetConsoleProcessList(list, 2) == 1) {
-        raw_write(1, "\nPress Enter to close.", 22);
+        char say[100] = "Press Enter to close.";
+        translate('!', say, sizeof say);
+        raw_write(1, "\n", 1);
+        raw_write(1, say, strlen(say));
         int c;
         while ((c = getchar()) != EOF && c != '\n') {}
     }
@@ -142,15 +290,11 @@ static const char *const *file_names;
 static void (*show_error)(const char *); // for a program with a window and no terminal
 static TLS int at_line; // the last call from the program to a file that comes with Colibri (those have no name here)
 
-COLD _Noreturn void fail(int line, const char *fmt, ...) {
-    char msg[1024];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(msg, sizeof msg, fmt, ap);
-    va_end(ap);
+// `msg` is already in the language of the user, or is a text of the program: it stays like it is.
+COLD _Noreturn void fail_with(int line, const char msg[1024]) {
     if (file_names && !file_names[line >> 20]) line = at_line;
     if (try_top) {
-        memcpy(try_text, msg, sizeof msg);
+        snprintf(try_text, sizeof try_text, "%s", msg);
         try_line = line;
         longjmp(try_top->jump, 1);
     }
@@ -158,13 +302,25 @@ COLD _Noreturn void fail(int line, const char *fmt, ...) {
     char all[2100];
     int file = line >> 20, n;
     line &= (1 << 20) - 1;
-    if (!line) n = snprintf(all, sizeof all, "Error: %s\n", msg);
-    else if (!file) n = snprintf(all, sizeof all, "Error on line %d: %s\n", line, msg);
-    else n = snprintf(all, sizeof all, "Error in %.900s, line %d: %s\n", file_names[file], line, msg);
+    if (!line) snprintf(all, sizeof all, "Error: %s", msg);
+    else if (!file) snprintf(all, sizeof all, "Error on line %d: %s", line, msg);
+    else snprintf(all, sizeof all, "Error in %.900s, line %d: %s", file_names[file], line, msg);
+    translate('!', all, sizeof all - 1);
+    n = (int)strlen(all);
+    memcpy(all + n++, "\n", 2);
     if (show_error) show_error(all);
-    else raw_write(2, all, (size_t)n < sizeof all ? (size_t)n : sizeof all - 1);
+    else raw_write(2, all, (size_t)n);
     before_exit();
     exit(1);
+}
+COLD _Noreturn void fail(int line, const char *fmt, ...) {
+    char msg[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    translate('.', msg, sizeof msg);
+    fail_with(line, msg);
 }
 
 // ---------------------------------------------------------------- memory
@@ -1807,7 +1963,12 @@ static ListP *list_files(Text *path, int line) { // names of the files and folde
     sort_P(l->data, l->len);
     return l;
 }
-COLD _Noreturn void fail_text(Text *t, int line) { fail(line, "%.*s", (int)(t->len > 1000 ? 1000 : t->len), t->data); }
+COLD _Noreturn void fail_text(Text *t, int line) {
+    char msg[1024];
+    snprintf(msg, sizeof msg, "%.*s", (int)(t->len > 1000 ? 1000 : t->len), t->data);
+    if (!file_names[line >> 20]) translate('.', msg, sizeof msg); // from a module: it is one of ours
+    fail_with(line, msg);
+}
 
 // Colors only when a person is looking: a file or another program gets the plain text.
 static Text *color_text(Text *t, Text *name, int line) {

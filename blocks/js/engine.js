@@ -15,23 +15,23 @@ async function web() {
   const nothing = () => 0;
   const module = await WebAssembly.compileStreaming(fetch("../colibri.wasm"));
   const start = async () => (await WebAssembly.instantiate(module, { page: { out: nothing, now: nothing, wait: nothing, date: nothing, web: nothing } })).exports;
-  let wasm = await start(), language = "en";
+  let wasm = null, language = "en";
   const memory = () => new Uint8Array(wasm.memory.buffer);
   const give = s => { const b = bytes.encode(s), p = wasm.room(b.length); memory().set(b, p); };
   async function ask(what, s) {
+    if (!wasm) { wasm = await start(); give(language); wasm.speak(); }
     try {
-      if (wasm.speak) { give(language); wasm.speak(); }
       give(s);
       const n = wasm.blocks(what), p = wasm.answer();
       return JSON.parse(text.decode(memory().subarray(p, p + n)));
     } catch (e) {
-      wasm = await start(); // after a crash its memory can't be trusted
+      wasm = null; // after a crash its memory can't be trusted
       return { mistake: { line: 0, message: String(e), hint: "", file: "" } };
     }
   }
   return {
     read: s => ask(0, s), write: tree => ask(1, letters(tree)), check: s => ask(2, s),
-    speak(l) { language = l; },
+    speak(l) { language = l; wasm = null; }, // the module keeps its first language
     run: (code, on) => play(code, language, on),
   };
 }
@@ -66,7 +66,7 @@ function computer() {
   async function call(what, body, values = {}) {
     const get = body === undefined;
     try {
-      const r = await fetch(`../api/${what}?${new URLSearchParams(values)}`, get ? {} : { method: "POST", body });
+      const r = await fetch(`../api/${what}?${new URLSearchParams({ ...values, language })}`, get ? {} : { method: "POST", body });
       return await r.json();
     } catch { return { lost: true, error: "" }; }
   }

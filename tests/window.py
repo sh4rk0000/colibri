@@ -3,9 +3,11 @@
 On Linux it also looks at the screen (needs xvfb, xdotool and imagemagick):
 xvfb-run -s "-screen 0 800x600x24" python3 tests/window.py"""
 import ctypes, os, platform, re, subprocess, sys, tempfile, time
+sys.stdout.reconfigure(encoding="utf-8")  # Windows would show the accents as question marks
 here = os.path.dirname(os.path.abspath(__file__))
 coli = os.path.join(here, "..", "target", "release", "coli")
 exe = os.path.join(tempfile.mkdtemp(), "window")
+os.environ["COLIBRI_LANG"] = "en"
 os.environ.setdefault("COLIBRI_CACHE", os.path.abspath(os.path.join(here, "..", "target", "tmp", "cache")))
 system = {"Windows": "--windows", "Linux": "--linux", "Darwin": "--mac"}[platform.system()]
 arm = platform.machine().lower() in ("arm64", "aarch64")
@@ -15,7 +17,7 @@ out = open(exe + ".txt", "w+b")
 start = time.time()
 p = subprocess.Popen([exe], stdout=out, stderr=subprocess.STDOUT)
 keys = ["open", "down a", "down 7", "down left", "down space", "down shift", r"typed a+7 "]
-mouse = ["click left 150 110", "click right 10 12", "typed [Zz]oé", "wheel 2", "pads false"]
+mouse = ["click left 150 110", "click right 10 12", "typed Zoé", "wheel 2", "pads false"]
 want = keys + mouse + ["end false"]
 
 
@@ -33,7 +35,7 @@ def linux():
     for k in ("7", "Left", "space", "Shift_L", "Return"): x("xdotool", "key", k); time.sleep(.1)
     x("xdotool", "mousemove", "--window", w, "150", "110", "click", "1"); time.sleep(.1)
     x("xdotool", "mousemove", "--window", w, "10", "12", "click", "3"); time.sleep(.1)
-    x("xdotool", "type", "--delay", "200", "zoé"); x("xdotool", "key", "Return"); time.sleep(.1)  # a Z would also be a "down shift"
+    x("xdotool", "type", "--delay", "200", "Zoé"); x("xdotool", "key", "Return"); time.sleep(.1)
     x("xdotool", "click", "5"); time.sleep(.1); x("xdotool", "click", "5"); time.sleep(.2)
     look = x("import", "-window", w, "-format", "%w %h %[pixel:p{5,5}] %[pixel:p{110,110}] %[pixel:p{218,138}] %[pixel:p{222,142}]", "info:")
     print(look)
@@ -41,6 +43,7 @@ def linux():
     assert look.startswith("320 240 ") and colors == [(18, 52, 86), (255, 77, 77), (255, 77, 77), (18, 52, 86)], colors
     x("xdotool", "key", "Escape")
     want[-1:] = ["down escape", "end true"]
+    want.insert(want.index("typed Zoé"), "down shift")  # for the Z
 
 
 def windows():
@@ -56,15 +59,19 @@ def windows():
     user.GetClientRect(ctypes.c_void_p(w), size)
     at = lambda x, y: int((x + .5) * size[2] / 320) | int((y + .5) * size[3] / 240) << 16
     def send(kind, a, b=0): user.PostMessageW(w, kind, a, b); time.sleep(.06)
-    down, up, char, wheel = 0x100, 0x101, 0x102, 0x20A
+    char, wheel = 0x102, 0x20A
+    def key(k, times=1):  # like a real keyboard: the place of the key, and two bits that say that it goes up, else that also makes a letter
+        place = user.MapVirtualKeyW(k, 0) << 16 | 1
+        for _ in range(times): send(0x100, k, place)
+        send(0x101, k, place | 0xC0000000)
     time.sleep(.5)
-    for _ in range(3): send(down, 0x41)
-    send(up, 0x41)
-    for k in (0x37, 0x25, 0x20, 0x10, 0x0D): send(down, k); send(up, k)
+    key(0x41, 3)
+    for k in (0x37, 0x25, 0x20, 0x10, 0x0D): key(k)
+    want[len(keys) - 1] = "typed aaa7 "  # a went down 3 times
     send(0x201, 1, at(150, 110)); send(0x202, 0, at(150, 110))
     send(0x204, 2, at(10, 12)); send(0x205, 0, at(10, 12))
     for c in "Zoé": send(char, ord(c))
-    send(down, 0x0D); send(up, 0x0D)
+    key(0x0D)
     for _ in range(2): send(wheel, (-120 & 0xFFFF) << 16)
 
 

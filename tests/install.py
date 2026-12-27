@@ -67,7 +67,7 @@ def tree(d):
 # ---- Mac and Linux
 def unix():
     tools = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    def env(home, shell="/bin/sh", **more): return {"HOME": home, "PATH": tools, "SHELL": shell, "COLIBRI_DOWNLOAD": address, **more}
+    def env(home, shell="/bin/sh", **more): return {"HOME": home, "PATH": tools, "SHELL": shell, "COLIBRI_DOWNLOAD": address, "COLIBRI_LANG": "en", **more}
     def call(args, e, **k): return subprocess.run(args, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **k)
     def script(e, *args, sh="sh"): return call([sh, "-s", *args], e, stdin=open(os.path.join(root, "install.sh")))
     def new_home(n):
@@ -192,7 +192,7 @@ def win(shell):
     import winreg
     home = os.path.join(top, "home of " + shell); os.makedirs(home)
     base = os.path.join(home, ".colibri"); app = os.path.join(base, "app")
-    def env(**more): return {**os.environ, "USERPROFILE": home, "LOCALAPPDATA": os.path.join(home, "Local"), "COLIBRI_DOWNLOAD": address, **more}
+    def env(**more): return {**os.environ, "USERPROFILE": home, "LOCALAPPDATA": os.path.join(home, "Local"), "COLIBRI_DOWNLOAD": address, "COLIBRI_LANG": "en", **more}
     def call(line, **more): return subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", line], env=env(**more), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     def script(**more): return call(f"irm {address}/install.ps1 | iex", **more)
     def user_path():

@@ -2,6 +2,7 @@
 // (`cargo test` starts it when there is a node, or the VS Code of this computer, which has one)
 "use strict";
 
+process.env.COLIBRI_LANG = "en";
 const assert = require("assert");
 const fs = require("fs");
 const Module = require("module");
@@ -314,6 +315,21 @@ tests["Format Document"] = async () => {
   assert.deepStrictEqual(await format("x=1\r\ny=2\r\n"), ["x = 1\r\ny = 2\r\n"]);
   assert.deepStrictEqual(await format("x = 1\n"), []);
   assert.deepStrictEqual(await format("x=(1\n"), []); // a mistake: nothing changes
+};
+
+tests["the language of VS Code"] = async () => {
+  const file = path.join(os.tmpdir(), "colibri-language.coli");
+  const said = async () => (await coli.check(COLI, file, file, "prin(1)").done).mistakes[0].text;
+  delete process.env.COLIBRI_LANG;
+  coli.speak("fr");
+  assert.match(await said(), /n'existe pas\nConseil : /);
+  coli.speak("de");
+  assert.match(await said(), /doesn't exist\nHint: /);
+  coli.speak("en-US");
+  assert.deepStrictEqual(coli.language(), {}); // coli chooses
+  process.env.COLIBRI_LANG = "en";
+  coli.speak("fr");
+  assert.match(await said(), /doesn't exist/);
 };
 
 tests["one message when coli is not there"] = async () => {

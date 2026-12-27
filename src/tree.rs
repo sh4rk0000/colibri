@@ -733,18 +733,18 @@ fn moved(src: &str, from: usize, to: usize) -> String {
 // ------------------------------------------------------------------ JSON
 
 /// {"tree": [...]}, or {"mistake": {...}}: for the page.
-pub fn read_page(text: &str) -> String {
+pub fn read_page(text: &str, say: &dyn Fn(&str) -> String) -> String {
     match read(text) {
         Ok(t) => format!("{{\"tree\":{t}}}"),
-        Err(e) => mistake(&syntax::Files::default(), &e),
+        Err(e) => mistake(&syntax::Files::default(), &e, say),
     }
 }
-/// {"mistake": {"line": 3, "message": "...", "hint": "...", "file": "..."}}
-pub fn mistake(files: &syntax::Files, e: &syntax::Error) -> String {
+/// {"mistake": {"line": 3, "message": "...", "hint": "...", "file": "..."}}. `say` translates.
+pub fn mistake(files: &syntax::Files, e: &syntax::Error, say: &dyn Fn(&str) -> String) -> String {
     let mut out = format!("{{\"mistake\":{{\"line\":{},\"column\":{},\"message\":", e.line, e.col);
-    quote(&e.msg, &mut out);
+    quote(&say(&e.msg), &mut out);
     out += ",\"hint\":";
-    quote(e.hint.as_deref().unwrap_or(""), &mut out);
+    quote(&say(e.hint.as_deref().unwrap_or("")), &mut out);
     out += ",\"file\":";
     quote(if e.file > 0 { &files.names[e.file as usize] } else { "" }, &mut out);
     out + "}}"

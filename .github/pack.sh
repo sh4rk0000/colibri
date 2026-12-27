@@ -7,7 +7,7 @@ cp "target/$2/release/coli"* colibri/ && rm -f colibri/*.d colibri/*.pdb
 cp -r examples GUIDE.md GUIDE.fr.md LICENSE toolchain/zig colibri/
 
 # as somebody who just installed it: nothing of this computer, and no other compiler
-alone() { env -u COLIBRI_CACHE COLIBRI_ZIG="$zig" HOME="$temp/home" XDG_CACHE_HOME="$temp/home" LOCALAPPDATA="$temp/home" "$@"; }
+alone() { env -u COLIBRI_CACHE COLIBRI_LANG=en COLIBRI_ZIG="$zig" HOME="$temp/home" XDG_CACHE_HOME="$temp/home" LOCALAPPDATA="$temp/home" "$@"; }
 
 # Zig prepares its C libraries for every system, which takes minutes: here, once for all
 zig=$PWD/colibri/zig/zig; [ "$RUNNER_OS" = Windows ] && zig=$zig.exe
@@ -19,12 +19,26 @@ mkdir "$temp/home"
 # the packed copy works far from the sources (Apple chips can start the Intel one), and at once
 cp -r colibri "$temp/try" && cd "$temp/try"
 zig=$PWD/zig/zig; [ "$RUNNER_OS" = Windows ] && zig=$zig.exe
+cp -r zig/ready/h "$temp/lists" && touch "$temp/mark" && sleep 2
 start=$SECONDS
 alone ./coli run examples/game.coli
+echo "the first run took $((SECONDS - start)) seconds"
+start=$SECONDS
 alone ./coli build examples/hello.coli -o "$temp/again"
-took=$((SECONDS - start))
-echo "the first run and the first build took $took seconds"
-if [ "$took" -gt 45 ]; then echo "the prepared libraries are not used"; exit 1; fi
+echo "the first build took $((SECONDS - start)) seconds"
+again=$(find zig/ready/o -type f -newer "$temp/mark" | wc -l)
+if [ "$again" -gt 0 ]; then
+    echo "Zig prepared $again files again. Some of them:"
+    find zig/ready/o -type f -newer "$temp/mark" | sed 's/.*\///' | sort | uniq -c | sort -rn | head -8
+    # new lists: the way of calling Zig changed. The same lists: see the size, inode and date in them (src/ready.rs)
+    ls zig/ready/h > "$temp/after"
+    echo "$(ls "$temp/lists" | comm -13 - "$temp/after" | wc -l) new lists, for example:"
+    for l in $(ls "$temp/lists" | comm -13 - "$temp/after" | head -2); do tr -c '[:print:]' ' ' < "zig/ready/h/$l" | tr -s ' ' | cut -c1-250; done
+    l=$(grep -l "musl.src.string.memcpy.c" "$temp/lists"/* | head -1)
+    for f in "$l" "zig/ready/h/$(basename "$l")"; do od -A n -t x1 "$f" | head -6; done
+    stat -c '%n: size %s, inode %i, date %.9Y' zig/lib/libc/musl/src/string/memcpy.c || true # not on a Mac
+    exit 1
+fi
 # Alpine has no glibc: only a static program starts there
 if [ "$RUNNER_OS" = Linux ]; then
     docker run --rm -v "$temp/try:/colibri" alpine sh -ec "/colibri/coli version; /colibri/coli run /colibri/examples/game.coli"

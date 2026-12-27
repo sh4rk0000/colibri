@@ -68,7 +68,7 @@ export class Result {
       lost: () => { this.end(); this.say("bad", t(onComputer ? "lost" : "noBrowser") + "\n"); this.state(""); },
       end: code => {
         this.end();
-        if (code && bad) { const line = +(bad.match(/(?:line|ligne) (\d+)/)?.[1] ?? 0), file = / (?:in|dans) /.test(bad.split(":")[0]); if (line && !(file && !bad.includes(name))) this.point(line, bad.split("\n")[0].replace(/^[^:]*: /, "")); }
+        if (code && bad) { const line = +(bad.match(/(?:line|ligne|línea) (\d+)/)?.[1] ?? 0), file = / (?:in|dans|en) /.test(bad.split(":")[0]); if (line && !(file && !bad.includes(name))) this.point(line, bad.split("\n")[0].replace(/^[^:]*: /, "")); }
         if (this.fresh && !code) this.say("note", t(window ? "done" : "nothingShown"));
         this.state(t(code ? "failed" : "done"), code ? "bad" : "good");
       },

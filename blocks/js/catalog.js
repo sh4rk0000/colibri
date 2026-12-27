@@ -8,7 +8,7 @@ export const FAMILIES = [
   ["variables", ["score = 0", "score += 1"], ["score -= 1", "score *= 2", "a, b = b, a", "global score"]],
   ["loops", ["repeat 10", "for i in 1 to 10", "repeat"], ["while score < 10", "for fruit in fruits", "= 1 to 10", "= 0 to 100 step 10", "break", "continue"]],
   ["choices", ["if true", "if true\nelse", "= score == 10", "= true"],
-    ["= score > 10", "= true and true", "= true or true", "= not true", "= \"kiwi\" in fruits", "= \"big\" if score > 10 else \"small\"", "try\ncatch error", "fail(\"It didn't work\")"]],
+    ["match score\n    1, 2\n        pass\n    else\n        pass", "= score > 10", "= true and true", "= true or true", "= not true", "= \"kiwi\" in fruits", "= \"big\" if score > 10 else \"small\"", "try\ncatch error", "fail(\"It didn't work\")", "pass"]],
   ["maths", ["= 1 + 2", "= 5 - 2", "= 3 * 4", "= 10 / 2", "= random(1, 6)"],
     ["= 7 // 2", "= 7 % 2", "= 2 ** 3", "= round(3.14159, 2)", "= floor(2.7)", "= ceil(2.1)", "= abs(-5)", "= min(3, 8)", "= max(3, 8)", "= sqrt(9)", "= sin(1)", "= cos(1)", "= pi"]],
   ["game", ["game.open(\"My game\", 800, 600)\nwhile game.running()\n    game.clear(\"black\")", "game.circle(400, 300, 40, \"red\")", "game.rect(300, 200, 120, 80, \"orange\")", "game.text(\"Bravo!\", 20, 20, \"white\")", "= game.key(\"right\")"],
@@ -115,9 +115,9 @@ export const isLine = n => (n.kind === "call" || n.kind === "method") && CALLS.h
 
 /** The family of a block: its color. */
 const HOME = {
-  show: "print write ask color clear number text is_number join", variables: "set change swap name global", loops: "repeat for while break continue to", choices: "if elif else op_yes not bool pick try catch fail chain",
+  show: "print write ask color clear number text is_number join", variables: "set change swap name global", loops: "repeat for while break continue to", choices: "if elif else match case pass op_yes not bool pick try catch fail chain",
   maths: "minus op round floor ceil abs min max sum sqrt sin cos tan asin acos atan atan2 exp log log10 parallel", lists: "list map at each .add .insert .remove .remove_at .pop .clear .sort .sort_by .reverse .shuffle .find .join .copy .get .keys .values",
-  texts: "len .upper .lower .trim .replace .split .lines .starts_with .ends_with", functions: "func return", things: "thing has dot self", time: "random pick_item wait time date quit",
+  texts: "len .upper .lower .trim .replace .split .lines .starts_with .ends_with", functions: "func return invoke", things: "thing has dot self", time: "random pick_item wait time date quit",
   sounds: "game.beep game.sound game.music game.stop_music", files: "import use read_file write_file append_file file_exists delete_file list_files make_folder folder_exists args note code",
 };
 const FAMILY = new Map(Object.entries(HOME).flatMap(([f, keys]) => keys.split(" ").map(k => [k, f])));
@@ -139,4 +139,4 @@ export const SIGN_GROUPS = [["+", "-", "*", "/", "//", "%", "**"], ["==", "!=", 
 export const COLORS = ["white", "black", "gray", "red", "orange", "yellow", "green", "blue", "pink", "purple", "brown", "cyan"];
 export const SHADES = ["red", "green", "yellow", "blue", "pink", "cyan", "white", "gray", "bold"]; // color(...), in a terminal
 export const KEYS = ["left", "right", "up", "down", "space", "enter", ..."abcdefghijklmnopqrstuvwxyz0123456789", "escape", "tab", "shift", "backspace"];
-export const WORDS = "if else elif while repeat for in func thing return break continue and or not true false global self try catch".split(" ");
+export const WORDS = "if else elif while repeat for in func thing return break continue and or not true false global self try catch match pass".split(" ");

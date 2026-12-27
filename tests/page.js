@@ -14,6 +14,7 @@ if (!globalThis.TextDecoder) {
     globalThis.TextDecoder = class { decode(b) { return decodeURIComponent(escape(join(b))); } };
     globalThis.TextEncoder = class { encode(t) { return Uint8Array.from(unescape(encodeURIComponent(t)), c => c.charCodeAt(0)); } };
 }
+if (!node) args = args.map(a => decodeURIComponent(escape(a)));
 const bytesOf = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
 
 async function run() {
@@ -40,6 +41,6 @@ async function run() {
     while (program.turn()) turns++;
     const text = t => new TextDecoder().decode(Uint8Array.from(t, c => c.charCodeAt(0)));
     if (said[2]) say("ERROR " + text(said[2]) + "\n");
-    say(text(said[1]));
+    say(text(said[1].replaceAll("\x1b[2J\x1b[H", "")));
 }
 run().catch(e => say("BROKEN " + e + "\n" + e.stack));

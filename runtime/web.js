@@ -179,11 +179,13 @@ async function machine(code, files, host) {
             view().setUint32(used, n, true);
             return 0;
         },
-        path_open(_, __, at, n, how, ___, ____, flags, result) {
+        path_open(_, __, at, n, how, rights, ___, flags, result) {
             const name = path(at, n);
             let thing = things.get(name);
+            if (!n || (n === 1 && text(at, n) === ".")) console.log("OPEN", JSON.stringify(text(at,n)), how);
             if (thing && how & 4) return EXISTS;
             if (thing && how & 2 && !thing.folder) return NOT_A_FOLDER;
+            if (thing && thing.folder && rights & 64n) return IS_FOLDER; // to write in it
             if (!thing) {
                 if (!(how & 1)) return NOT_THERE;
                 const up = things.get(parent(name));

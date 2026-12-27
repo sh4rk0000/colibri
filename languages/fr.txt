@@ -1395,3 +1395,79 @@ city = ask("Which city? ")
     city = ask("Quelle ville ? ")
 print("I don't know {city}.")
     print("Je ne connais pas {city}.")
+
+// the page of the packages (playground/site/packages)
+Packages
+    Paquets
+Colibri packages
+    Paquets Colibri
+All the packages
+    Tous les paquets
+Games
+    Jeux
+Something ready-made to import in your programs. Copy the command into your terminal, in the folder of your program.
+    Des choses déjà faites à importer dans tes programmes. Copie la commande dans ton terminal, dans le dossier de ton programme.
+Search: games, dates, tables...
+    Chercher : jeux, dates, tableaux...
+Search a package
+    Chercher un paquet
+Official
+    Officiels
+Made by everybody
+    Faits par tout le monde
+Anybody can publish a package, and nobody checks them. A package can do all that your programs can, like read and delete your files: look at it first.
+    Tout le monde peut publier un paquet, et personne ne les vérifie. Un paquet peut faire tout ce que tes programmes peuvent faire, comme lire et effacer tes fichiers : regarde-le d'abord.
+Yours here
+    Le tien ici
+Put hello.coli in a public GitHub project named hello, and give the project this topic (the wheel next to About):
+    Mets hello.coli dans un projet GitHub public nommé hello, et donne ce sujet (topic) au projet (la roue à côté de About) :
+It appears here by itself a little later. There is no account to make, and nobody to ask.
+    Il apparaît ici tout seul un peu plus tard. Pas de compte à créer, rien à demander à personne.
+I can't reach GitHub. Is this computer online?
+    Impossible de joindre GitHub. Est-ce que cet ordinateur a Internet ?
+GitHub only answers a few questions per minute. It will answer again at {time}.
+    GitHub ne répond qu'à quelques questions par minute. Il répondra de nouveau à {time}.
+GitHub has a problem ({number}). Try again later.
+    GitHub a un problème ({number}). Réessaie plus tard.
+Try again
+    Réessayer
+Copy
+    Copier
+Asking GitHub...
+    Je demande à GitHub...
+No package of this kind yet.
+    Pas encore de paquet comme ça.
+Nobody has published one yet. Yours could be the first!
+    Personne n'en a encore publié. Le tien pourrait être le premier !
+These are the 100 with the most stars. Search to find the others.
+    Voici les 100 qui ont le plus d'étoiles. Cherche pour trouver les autres.
+This browser is too old for this page.
+    Ce navigateur est trop vieux pour cette page.
+This is not the official package {name}.
+    Ce n'est pas le paquet officiel {name}.
+The others, without explanation
+    Les autres, sans explication
+(this file is not there)
+    (ce fichier n'est pas là)
+Careful: this file has hidden letters, shown as �. They can make a program look like another one.
+    Attention : ce fichier a des lettres cachées, montrées par �. Elles peuvent faire passer un programme pour un autre.
+{place} is not a Colibri package, or it is private: there is no file {name}.coli in it.
+    {place} n'est pas un paquet Colibri, ou il est privé : il n'y a pas de fichier {name}.coli dedans.
+See it on GitHub
+    Le voir sur GitHub
+Official package
+    Paquet officiel
+made by {user}
+    fait par {user}
+Its author has stopped working on it.
+    Son auteur ne s'en occupe plus.
+Anybody can publish a package, and nobody checked this one. It can do all that your programs can, like read and delete your files: read it before you use it.
+    Tout le monde peut publier un paquet, et personne n'a vérifié celui-ci. Il peut faire tout ce que tes programmes peuvent faire, comme lire et effacer tes fichiers : lis-le avant de t'en servir.
+How to use it
+    Comment s'en servir
+What is inside
+    Ce qu'il y a dedans
+The program
+    Le programme
+All its files on GitHub
+    Tous ses fichiers sur GitHub

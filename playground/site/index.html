@@ -45,7 +45,7 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
   body{height:auto;min-height:100%}
   header{padding:10px 14px}main{grid-template-columns:minmax(0,1fr);padding:0 14px 14px}
   .edit{height:52vh;flex:none}#out{min-height:32vh}
-  nav a:first-child{display:none}
+  nav a:nth-child(2){display:none}
   #name{position:absolute;opacity:0;pointer-events:none}
   .bar{padding-left:10px}select{flex:1;min-width:0;max-width:none}
 }
@@ -55,7 +55,7 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
 <header>
   <img src="logo.svg" alt="">
   <h1 data-t="text">Try Colibri</h1>
-  <nav><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
+  <nav><a data-t="text" href="packages/">Packages</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
   <select id="language" data-t="aria-label" aria-label="Language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
 </header>
 <main>

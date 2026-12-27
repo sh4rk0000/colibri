@@ -53,7 +53,7 @@ impl Source {
         [&[self.user.clone(), self.repo.clone()], self.folder.as_slice()].concat().join("/")
     }
     /// The name to import: `coli-table`, `colibri-table` and `table.coli` are all `table`.
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         let last = self.folder.last().unwrap_or(&self.repo).to_lowercase();
         let short = last.trim_end_matches(".coli").trim_end_matches("-coli").trim_start_matches("coli-").trim_start_matches("colibri-");
         short.replace(['-', '.'], "_")

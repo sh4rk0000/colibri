@@ -86,7 +86,7 @@ fn read(text: &str, depth: usize) -> Option<Vec<Project>> {
         }
     }
     // only those that `coli add` understands
-    out.retain(|p| p.place.matches('/').count() == 1 && Source::read(&p.place).is_ok());
+    out.retain(|p| p.place.matches('/').count() == 1 && Source::read(&p.place).is_ok_and(|s| crate::included::find(s.name().as_ref()).is_none()));
     Some(out)
 }
 

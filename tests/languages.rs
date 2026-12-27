@@ -8,6 +8,8 @@ use std::process::{Command, Output, Stdio};
 #[allow(dead_code)]
 mod language;
 use language::{parts, read, Part, ALL};
+#[path = "../src/official.rs"]
+mod official;
 
 /// Where a message has something else each time.
 const HOLE: char = '\u{1}';
@@ -22,7 +24,7 @@ const NOT_MESSAGES: &[&str] = &[
     "coli version    coli update    coli uninstall", "for color_name in [\"red\", \"yellow\", \"green\"]", "print(color(\"Colibri\", color_name))",
     "irm \u{1}/install.ps1 | iex", "curl -fsSL \u{1}/install.sh | sh", "& ([scriptblock]::Create((irm \u{1}/install.ps1))) uninstall", "colibri \u{1}",
     // for people who work on Colibri
-    "nobody else has it yet", "a value", "builtin \u{1}",
+    "nobody else has it yet", "a value", "builtin \u{1}", "func ", ", coli add ",
     // names inside the compiler
     "thing \u{1}.\u{1}", "init \u{1}", "after \u{1}", "after =",
     // in packages.txt, that is given to others
@@ -120,6 +122,16 @@ fn holes(t: &str, c: bool) -> String {
     out
 }
 
+/// What has data-t in a page: its text, or the attributes that it names.
+fn tagged(html: &str) -> Vec<String> {
+    let tags = html.split('<').filter_map(|t| t.split_once('>')).filter(|t| t.0.contains("data-t="));
+    tags.flat_map(|(tag, inside)| {
+        let value = |name: &str| tag.split_once(&format!(" {name}=\"")).map_or("", |x| x.1.split('"').next().unwrap());
+        value("data-t").split(' ').map(|n| if n == "text" { inside } else { value(n) }.to_string()).collect::<Vec<_>>()
+    })
+    .collect()
+}
+
 /// Every text of the sources that can be a message or a piece of one, one line each.
 /// True: it has several words, so it must be translated.
 fn sources() -> Vec<(String, bool)> {
@@ -164,18 +176,14 @@ fn sources() -> Vec<(String, bool)> {
     let page = text(&root().join("playground/site/index.html"));
     add(after(&page, "t("), false, &|_| true);
     let (html, script) = page.split_once("<script>").unwrap();
-    for tag in html.split('<').filter_map(|t| t.split_once('>')).filter(|t| t.0.contains("data-t=")) {
-        let value = |name: &str| tag.0.split_once(&format!(" {name}=\"")).map_or("", |x| x.1.split('"').next().unwrap());
-        let all = value("data-t").split(' ').map(|n| if n == "text" { tag.1 } else { value(n) }.to_string()).collect();
-        add(all, false, &|_| true);
-    }
+    add(tagged(html), false, &|_| true);
     let examples = script.split_once("};").unwrap().0;
     add(examples.lines().filter_map(|l| l.strip_prefix("  \"")?.split_once("\": `")).map(|x| x.0.to_string()).collect(), false, &|_| true);
     add(examples.lines().map(|l| l.replace('{', "{{").replace('}', "}}")).collect(), false, &|_| false);
     // the page of the packages, and what each official one is for
     let packages = root().join("playground/site/packages");
     add(after(&text(&packages.join("packages.js")), "t("), false, &|_| true);
-    shown(&text(&packages.join("index.html")), &mut add);
+    add(tagged(&text(&packages.join("index.html"))), false, &|_| true);
     for (_, t) in official::ALL {
         add(vec![official::about(t).to_string()], false, &|_| true);
     }

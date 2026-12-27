@@ -10,6 +10,11 @@ true true 0 72
 #000000 #2800c8 #a096c8 #c8c8c8
 #000000 #90c400 #9a5f2e 120 90
 #ff0000 #00ff00 #000000 #ffff00
+#ff0000 #ff0000 #0000ff #0000ff #00ff00 #ff0000
+#000001 #0000c9 #c80001 #2a018f
+a picture of 2 x 3 needs 6 colors, but this list has 4
+a picture can't have the size 0 x 0
+a picture can't have the size 9000 x 1
 no picture true
 no picture false
 "rouge" is not a color (try red, or "#ff8800")

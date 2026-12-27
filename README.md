@@ -149,7 +149,7 @@ game.open("My game", 800, 600)                              # a window, to draw 
 pages = parallel [web.get(a) for a in addresses]            # on every core of the computer
 ```
 
-[A whole game](examples/flappy.coli), [a chat](examples/chat.coli) and [the weather](examples/weather.coli) are in the [examples](examples), and each one becomes a small program for Windows, Linux and Mac.
+[A whole game](examples/flappy.coli), [a 3D game](examples/nectar/nectar.coli) with its own [3D engine](examples/nectar/engine.coli), [a chat](examples/chat.coli) and [the weather](examples/weather.coli) are in the [examples](examples), and each one becomes a small program for Windows, Linux and Mac.
 
 **The same thing, with less around it**
 

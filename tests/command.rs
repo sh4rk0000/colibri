@@ -54,7 +54,7 @@ fn commands() {
     bad("rum zoo.coli", "I don't know the command rum\nHint: did you mean coli run?");
     bad("dance", "I don't know the command dance\nHint: coli help shows them all");
     bad("build --windows", "which file?\nHint: coli build zoo.coli");
-    bad("build zoo.coli --mak", "I don't know the option --mak\nHint: coli build game.coli --windows --linux --mac -o name");
+    bad("build zoo.coli --mak", "I don't know the option --mak\nHint: coli build game.coli --windows --linux --mac --web -o name");
     bad("tidy --chek zoo.coli", "I don't know the option --chek\nHint: coli tidy --check game.coli");
 
     // a file with the name of a module: the closest name comes first

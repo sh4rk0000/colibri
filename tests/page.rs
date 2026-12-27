@@ -1,6 +1,6 @@
 //! `coli build --web`: the programs of tests/ok must print the same thing in a web page. They run
 //! in the engine of a browser without a window: node, or the one that every Mac has. Without an
-//! engine or without Zig, these tests do nothing.
+//! engine or without Zig, these tests do nothing, except on GitHub, that has both.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,6 +10,10 @@ const JSC: &str = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
+fn may_skip(there: bool) -> bool {
+    assert!(there || std::env::var_os("GITHUB_ACTIONS").is_none(), "GitHub has node and Zig");
+    there
+}
 fn engine() -> Option<Command> {
     let node = Command::new("node").arg("--version").output().is_ok_and(|o| o.status.success());
     let mut c = Command::new(if node { "node" } else { JSC });
@@ -17,7 +21,7 @@ fn engine() -> Option<Command> {
     if !node {
         c.arg("--");
     }
-    (node || Path::new(JSC).exists()).then_some(c)
+    may_skip(node || Path::new(JSC).exists()).then_some(c)
 }
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("colibri-page-{name}-{}", std::process::id()));
@@ -28,7 +32,7 @@ fn folder(name: &str) -> PathBuf {
 fn build(args: &[&str], cflags: &str) -> Option<(bool, String)> {
     let o = Command::new(env!("CARGO_BIN_EXE_coli")).args(["build", "--web"]).args(args).env("COLIBRI_CFLAGS", cflags).current_dir(root()).output().unwrap();
     let text = String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap();
-    (!text.contains("zig is missing")).then_some((o.status.success(), text))
+    may_skip(!text.contains("zig is missing")).then_some((o.status.success(), text))
 }
 fn play(mut engine: Command, page: &Path, images: &str, more: &[String]) -> String {
     let o = engine.arg(page).arg(images).args(more).output().unwrap();

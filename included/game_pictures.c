@@ -121,13 +121,14 @@ static int inflate(Bits *b, uint8_t *out, size_t size) { // exactly `size` bytes
     return n == size;
 }
 
-typedef struct Picture {
+struct Picture {
     char *name;
     int w, h;
     uint32_t *px; // with the opacity in the high bits, and the colors already multiplied by it
-    struct Picture *half; // two times smaller, to shrink it well. Made when it is needed
-    struct Picture *next;
-} Picture;
+    Picture *half; // two times smaller, to shrink it well. Made when it is needed
+    Picture *next;
+    void *card[2]; // the same in the graphics card: alone, and with all its smaller copies
+};
 static Picture *pictures;
 #define POINTS_MAX (1 << 26) // 8192 x 8192: more would take a lot of memory
 
@@ -615,7 +616,6 @@ INLINE void color_over(uint32_t *p, uint32_t c) { // c is already multiplied by 
     uint32_t a = c >> 24, n = 256 - (a + (a >> 7)), o = *p;
     *p = (c & 0xffffff) + ((((o & 0xff00ff) * n >> 8) & 0xff00ff) | (((o & 0xff00) * n >> 8) & 0xff00));
 }
-INLINE int in_range(int v, int n) { return v < 0 ? 0 : v >= n ? n - 1 : v; }
 
 // (x, y) is the top left corner before the picture is turned around its middle.
 static void game_image(Text *file, double x, double y, double scale, double turn, uint8_t flip, uint8_t smooth, int64_t columns, int64_t rows, double part, int line) {
@@ -635,21 +635,27 @@ static void game_image(Text *file, double x, double y, double scale, double turn
             p = picture_half(p);
             from_x /= 2, from_y /= 2, w = columns * rows == 1 ? p->w : w / 2, h = columns * rows == 1 ? p->h : h / 2;
         }
-    const uint32_t *px = p->px + (size_t)from_y * (size_t)p->w + (size_t)from_x;
-    size_t next = (size_t)p->w;
     if (wide < 1 || high < 1) return;
     turn = fmod(game_limit(turn), 360);
-    if (turn == 0) {
-        int x0 = cut_x(left), x1 = cut_x(left + wide), y0 = cut_y(top), y1 = cut_y(top + high), n = x1 - x0;
-        if (n <= 0) return;
+    double angle = turn * 3.141592653589793 / 180, co = cos(angle), si = sin(angle), mx = left + wide / 2, my = top + high / 2;
+    double reach_x = (fabs(co) * wide + fabs(si) * high) / 2 + 1, reach_y = (fabs(si) * wide + fabs(co) * high) / 2 + 1;
+    Op *o = turn == 0 ? op_new(IMAGE, cut_x(left), cut_y(top), cut_x(left + wide), cut_y(top + high), (Paint){0, 255})
+                      : op_new(IMAGE, cut_x(floor(mx - reach_x)), cut_y(floor(my - reach_y)), cut_x(ceil(mx + reach_x)), cut_y(ceil(my + reach_y)), (Paint){0, 255});
+    if (!o) return;
+    o->image.p = p, o->image.from_x = from_x, o->image.from_y = from_y, o->image.w = w, o->image.h = h;
+    o->image.left = left, o->image.top = top, o->image.wide = wide, o->image.high = high, o->image.co = co, o->image.si = si;
+    o->image.turned = turn != 0, o->image.flip = flip, o->image.smooth = smooth;
+}
+// `room`: 4 numbers for each point of a row.
+static void image_paint(const Op *o, int y0, int y1, uint32_t *room) {
+    const Picture *p = o->image.p;
+    const uint32_t *px = p->px + (size_t)o->image.from_y * (size_t)p->w + (size_t)o->image.from_x;
+    size_t next = (size_t)p->w;
+    int w = o->image.w, h = o->image.h, flip = o->image.flip, smooth = o->image.smooth, x0 = o->x0, x1 = o->x1;
+    double left = o->image.left, top = o->image.top, wide = o->image.wide, high = o->image.high, co = o->image.co, si = o->image.si;
+    if (!o->image.turned) {
         // each row is made of two rows of the picture, stretched one time only
-        static uint32_t *room;
-        static int room_n;
-        if (n > room_n) {
-            free(room);
-            if (!(room = malloc((size_t)n * 16))) out_of_memory();
-            room_n = n;
-        }
+        int n = x1 - x0;
         uint32_t *row[2] = {room, room + n}, *at = room + 2 * n, *more = room + 3 * n;
         int has[2] = {-1, -1}, same = 1;
         for (int i = 0; i < n; i++) {
@@ -658,14 +664,14 @@ static void game_image(Text *file, double x, double y, double scale, double turn
             if (smooth) u -= .5;
             int f = smooth ? (int)((u - floor(u)) * 256) : 0, u0 = (int)floor(u);
             if (u0 < 0 || u0 >= w - 1) f = 0;
-            at[i] = (uint32_t)in_range(u0, w);
+            at[i] = (uint32_t)in_range(u0, 0, w - 1);
             more[i] = (uint32_t)f;
             same &= !f;
         }
         for (int j = y0; j < y1; j++) {
             double v = (j + .5 - top) * h / high - (smooth ? .5 : 0);
             uint32_t f = smooth ? (uint32_t)((v - floor(v)) * 256) : 0;
-            int need[2] = {in_range((int)floor(v), h), in_range((int)floor(v) + 1, h)};
+            int need[2] = {in_range((int)floor(v), 0, h - 1), in_range((int)floor(v) + 1, 0, h - 1)};
             if (has[0] != need[0] && has[1] == need[0]) {
                 uint32_t *swap = row[0];
                 row[0] = row[1], row[1] = swap, has[1] = has[0], has[0] = need[0];
@@ -684,13 +690,19 @@ static void game_image(Text *file, double x, double y, double scale, double turn
         }
         return;
     }
-    double angle = turn * 3.141592653589793 / 180, co = cos(angle), si = sin(angle), mx = left + wide / 2, my = top + high / 2;
-    double reach_x = (fabs(co) * wide + fabs(si) * high) / 2 + 1, reach_y = (fabs(si) * wide + fabs(co) * high) / 2 + 1;
-    int x0 = cut_x(floor(mx - reach_x)), x1 = cut_x(ceil(mx + reach_x)), y0 = cut_y(floor(my - reach_y)), y1 = cut_y(ceil(my + reach_y));
-    for (int j = y0; j < y1; j++)
-        for (int i = x0; i < x1; i++) {
+    double mx = left + wide / 2, my = top + high / 2;
+    for (int j = y0; j < y1; j++) {
+        // the part of this row that is in the picture
+        double dy = j + .5 - my, lo = x0, hi = x1;
+        for (int k = 0; k < 2; k++) {
+            double by = k ? -si : co, a = (k ? dy * co + high / 2 : dy * si + wide / 2) + .5, most = (k ? high : wide) + 1; // 0 < a + dx * by < most
+            if (fabs(by) < 1e-6) continue;
+            double e = -a / by, f = (most - a) / by;
+            lo = fmin(fmax(lo, mx + fmin(e, f) - 2), x1), hi = fmax(fmin(hi, mx + fmax(e, f) + 2), x0);
+        }
+        for (int i = (int)lo, end = (int)hi; i < end; i++) {
             // the same point before the turn, from the top left corner
-            double dx = i + .5 - mx, dy = j + .5 - my, a = dx * co + dy * si + wide / 2, b = dy * co - dx * si + high / 2;
+            double dx = i + .5 - mx, a = dx * co + dy * si + wide / 2, b = dy * co - dx * si + high / 2;
             double cover = fmin(fmin(a, wide - a), fmin(b, high - b)) + .5; // soft edges
             if (cover <= 0) continue;
             double u = a * w / wide, v = b * h / high;
@@ -700,10 +712,11 @@ static void game_image(Text *file, double x, double y, double scale, double turn
                 u -= .5, v -= .5;
                 int u0 = (int)floor(u), v0 = (int)floor(v);
                 uint32_t f = (uint32_t)((u - u0) * 256), g = (uint32_t)((v - v0) * 256);
-                const uint32_t *r0 = px + (size_t)in_range(v0, h) * next, *r1 = px + (size_t)in_range(v0 + 1, h) * next;
-                int c0 = in_range(u0, w), c1 = in_range(u0 + 1, w);
+                const uint32_t *r0 = px + (size_t)in_range(v0, 0, h - 1) * next, *r1 = px + (size_t)in_range(v0 + 1, 0, h - 1) * next;
+                int c0 = in_range(u0, 0, w - 1), c1 = in_range(u0 + 1, 0, w - 1);
                 c = color_mix(color_mix(r0[c0], r0[c1], f), color_mix(r1[c0], r1[c1], f), g);
-            } else c = px[(size_t)in_range((int)floor(v), h) * next + (size_t)in_range((int)floor(u), w)];
+            } else c = px[(size_t)in_range((int)floor(v), 0, h - 1) * next + (size_t)in_range((int)floor(u), 0, w - 1)];
             color_over(game_at(i, j), cover < 1 ? color_mix(0, c, (uint32_t)(cover * 256)) : c);
         }
+    }
 }

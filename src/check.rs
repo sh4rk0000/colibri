@@ -1484,6 +1484,11 @@ impl Checker {
                             return err_hint(x.at, "this must be a list of whole numbers", "floor(...) turns a decimal number into a whole one");
                         }
                     }
+                    'D' => {
+                        if !self.give(&Ty::List(Box::new(Ty::Dec)), &t, x.at) {
+                            return err_hint(x.at, "this must be a list of decimal numbers", "write 1.0 instead of 1 for the first one");
+                        }
+                    }
                     _ => {
                         self.need(&t, x.at);
                     }

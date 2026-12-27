@@ -44,6 +44,9 @@ func circle(x, y, radius, paint = "white")
 func line(x1, y1, x2, y2, paint = "white", thick = 2)
     _game_line(x1, y1, x2, y2, paint, thick)
 
+func triangles(corners, picture = "", light = false)
+    _game_triangles(corners, picture, light)
+
 func text(t, x, y, paint = "white", size = 24)
     _game_text("{t}", x, y, paint, size)
 

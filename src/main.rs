@@ -5,6 +5,7 @@ mod gen;
 mod included;
 mod names;
 mod packages;
+mod ranges;
 mod syntax;
 
 use std::collections::hash_map::DefaultHasher;

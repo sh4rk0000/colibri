@@ -56,116 +56,305 @@ def mutate(i):
         return "ok"
     os.remove(f)
 
+EDGE = ["9223372036854775807", "(-9223372036854775807)", "4611686018427387904", "(-4611686018427387904)", "3037000500", "1000000000000000000"]
 class Gen:
-    """The same random program in both languages (whole numbers, decimals, texts, lists)."""
-    def __init__(self, r): self.r = r; self.vars = {"int": ["i0"], "dec": ["d0"], "text": ["t0"], "list": ["l0"]}; self.n = 0
+    """The same random program in both languages (numbers, decimals, texts, lists, lists of lists, things, functions)."""
+    def __init__(self, r):
+        self.r = r; self.n = 0; self.loops = 0; self.calls = True
+        self.vars = {"int": ["i0", "gi"], "dec": ["d0", "gd"], "text": ["t0"], "list": ["l0", "l1", "gl"], "grid": ["g0", "gg"], "thing": ["p0", "p1", "gp"]}
+    def list(self):
+        r = self.r
+        if r.random() < .15: return f"{r.choice(self.vars['thing'])}.items"
+        if r.random() < .1: return self.row()
+        return r.choice(self.vars["list"])
+    def row(self):
+        g = self.r.choice(self.vars["grid"])
+        return f"{g}[{self.int(0)} % len({g})]"
     def int(self, d):
         r = self.r
         if d == 0 or r.random() < .2: return r.choice(self.vars["int"] + [str(r.randrange(-20, 100))])
-        c = r.randrange(10)
+        c = r.randrange(13)
         a, b = self.int(d - 1), self.int(d - 1)
         if c == 9: return f"({a} if {self.bool(0)} else {b})"
+        if c == 10: return f"{r.choice(self.vars['thing'])}.a"
+        if c == 11 and self.calls: return r.choice([f"rec({a} % 9)", f"bump({a})", f"grow({self.list()}, {a} % 50)", f"peek({self.list()}, {a})", f"{r.choice(self.vars['thing'])}.hit({a} % 90)", f"{r.choice(self.vars['thing'])}.count({a} % 5)"])
+        if c == 12: return r.choice(EDGE) if r.random() < .15 else f"({a} // {b})" if r.random() < .1 else f"max({a}, {b})"
         if c < 3: return f"({a} {r.choice('+-*')} {b})"
-        if c == 3: return f"({a} // {r.choice([-7, -2, 3, 5])})"
-        if c == 4: return f"({a} % {r.choice([-7, 3, 10])})"
-        if c == 5: return f"len({r.choice(self.vars['text'] + self.vars['list'])})"
+        if c == 3: return f"({a} // {r.choice([-7, -2, -1, 3, 5])})"
+        if c == 4: return f"({a} % {r.choice([-7, 3, 10, 256])})"
+        if c == 5: return f"len({r.choice(self.vars['text'] + [self.list()])})"
         if c == 6: return f"min({a}, {b})"
         if c == 7: return f"abs({a})"
-        l = r.choice(self.vars["list"])
-        return f"{l}[{a} % len({l})]"
+        l = self.list()
+        return f"{l}[{a} % len({l})]" if "(" not in l else a
     def dec(self, d):
         r = self.r
         if d == 0 or r.random() < .2: return r.choice(self.vars["dec"] + [str(r.randrange(-50, 50) / 4)])
         if r.random() < .3: return f"({self.int(d - 1)} / {r.choice([2, 4, -8])})"
+        if r.random() < .1: return f"({self.dec(d - 1)} % {r.choice([7.0, -3.0, 2.5])})"
+        if r.random() < .1: return f"{r.choice(self.vars['thing'])}.c"
         return f"({self.dec(d - 1)} {r.choice('+-*')} {self.dec(d - 1) if r.random() < .5 else self.int(d - 1)})"
     def bool(self, d):
         r = self.r
-        c = r.randrange(5)
+        c = r.randrange(7)
         op = r.choice(["<", "<=", "==", "!=", ">", ">="])
         if c == 0 and d: return f"({self.bool(d - 1)} {r.choice(['and', 'or'])} not {self.bool(d - 1)})"
         if c == 1: return f"({self.text(d)} {op} {self.text(d)})"
-        if c == 2: return f"({self.int(d)} in {r.choice(self.vars['list'])})"
+        if c == 2: return f"({self.int(d)} in {self.list()})"
         if c == 3: return f"({self.dec(d)} {op} {self.int(d)})"
+        if c == 4: return r.choice([f"({self.text(0)} {op} {r.choice(LETTERS)})", f"({r.choice(LETTERS)} {op} {self.text(0)})", f"({self.text(0)} in \"0123héabc\")"])
+        if c == 5: return f"({r.choice(self.vars['int'])} {op} {r.choice(EDGE)})"
         return f"({self.int(d)} {op} {self.int(d)})"
     def text(self, d):
         r = self.r
-        if d == 0 or r.random() < .3: return r.choice(self.vars["text"] + ['"é"', '"abc"', '"x🐦y"', '""'])
+        if d == 0 or r.random() < .3: return r.choice(self.vars["text"] + ['"é"', '"abc"', '"x🐦y"', '""', '"b"'])
         if r.random() < .2: return f"{self.text(d - 1)}.replace(\"a\", {self.text(0)})"
         return f"({self.text(d - 1)} + {self.text(d - 1)})"
+    def still(self, f, *a):
+        """An expression that changes nothing: `x += f()` doesn't read x at the same moment in both languages."""
+        self.calls = False; s = f(*a); self.calls = True
+        return s
+    def loop(self, d, ind, a, b, names, first=()):
+        """The inside of a loop, with the names that only live there."""
+        pad = "    " * (ind + 1)
+        out = [(a, b)] + [(pad + x,) * 2 for x in first]
+        for k, v in names: self.vars[k].append(v)
+        self.loops += 1
+        out += self.block(d - 1, ind + 1)
+        if self.r.random() < .15:
+            t = self.bool(0); w = self.r.choice(["break", "continue"])
+            out.insert(self.r.choice([len(out)] + [1 + len(first)]), (pad + f"if {t}\n{pad}    {w}", pad + f"if {t}:\n{pad}    {w}"))
+        self.loops -= 1
+        for k, v in names: self.vars[k].remove(v)
+        return out
+    def place(self, v):
+        """list[v], list[v + 1]... in the ways that the compiler knows, sometimes outside of the list"""
+        r = self.r
+        k = r.choice([0, 0, 0, 1, -1, 2])
+        at = f"{v} + {k}" if k > 0 else f"{v} - {-k}" if k < 0 else v
+        return at, k
+    def counted(self, d, ind):
+        """for ... to ... (step ...), over the places of a list or of a list of lists"""
+        r = self.r; pad = "    " * ind
+        self.n += 1; v = f"it{self.n}"
+        c = r.randrange(6)
+        if c == 0:
+            g = r.choice(self.vars["grid"]); w = v + "x"; k = r.choice([0, 0, 1, -1])
+            y = f"{v} + {k}" if k > 0 else f"{v} - {-k}" if k < 0 else v
+            n = r.choice([f"len({g}[{v}]) - 1", "2", f"min(len({g}[{v}]), len({g}[({y}) % len({g})])) - 1"])
+            x = r.choice(self.vars["int"])
+            out = [(pad + f"for {v} in {max(0, -k)} to len({g}) - 1 - {max(0, k)}", pad + f"for {v} in range({max(0, -k)}, len({g}) - {max(0, k)}):")]
+            out += [("    " + a, "    " + b) for a, b in self.loop(min(d, 1), ind, pad + f"for {w} in 0 to {n}", pad + f"for {w} in range(0, {n} + 1):", [("int", v), ("int", w)],
+                [r.choice([f"{g}[{v}][{w}] = ({g}[{v}][{w}] + {g}[{y}][{w}] * 3) % 1009", f"{x} += {g}[{y}][{w}]", f"{x} += 1", f"if {g}[{v}][{w}] > 50: {x} -= 1" if False else f"{x} -= {g}[{v}][{w}] % 7"])])]
+            return out
+        l = self.list() if r.random() < .3 else r.choice(self.vars["list"])
+        if "(" in l: l = "l0"
+        at, k = self.place(v)
+        s = r.choice([1, 1, 1, 2, 3, 7])
+        n = f"len({l}) - 1 - {max(0, k)}" if r.random() < .9 else f"len({l})"
+        if c == 1: a, z, s = n, max(0, -k), -s
+        elif c == 2: a, z = r.choice(["i0", "gi", "9223372036854775800", "(-9223372036854775800)"]), self.still(self.int, 1); at = None
+        elif c == 3: a, z, at = r.randrange(-3, 5), r.randrange(-3, 9), None
+        else: a, z = max(0, -k), n
+        if c == 2: z = f"{a} + {r.randrange(8)}"; s = r.choice([1, 2])
+        first = []
+        x = r.choice(self.vars["int"])
+        if at:
+            first = [r.choice([f"{l}[{at}] = ({l}[{at}] * 3 + {x}) % 1009", f"{x} += {l}[{at}]", f"if {l}[{at}] > 20: {x} += 1"])]
+            if first[0].startswith("if"): first = [f"{x} += (1 if {l}[{at}] > 20 else 0)"]
+        elif r.random() < .5: first = [f"{x} {r.choice(['+=', '-='])} {r.choice([1, 3, v])}"]
+        step = "" if s == 1 and r.random() < .8 else f" step {s}"
+        return self.loop(d, ind, pad + f"for {v} in {a} to {z}{step}", pad + f"for {v} in range({a}, {z} + {1 if s > 0 else -1}, {s}):", [("int", v)], first)
     def block(self, d, ind):
         r, out = self.r, []
         pad = "    " * ind
+        both = lambda s: out.append((pad + s,) * 2)
         saved = {k: list(v) for k, v in self.vars.items()}
         for _ in range(r.randrange(2, 6)):
-            c = r.randrange(14)
+            c = r.randrange(24)
             if c < 4:
                 k = r.choice(["int", "dec", "text"])
                 e = {"int": self.int, "dec": self.dec, "text": self.text}[k](2)
-                if k == "int": e = f"(({e}) % 100003)"
+                if k == "int" and r.random() < .95: e = f"(({e}) % 100003)"
                 if k == "dec": e = f"(({e}) % 1000.0)"
                 if k == "text": e = f"cut({e})"
                 if r.random() < .5: v = r.choice(self.vars[k])
                 else: self.n += 1; v = f"{k[0]}{self.n}"
-                if v[0] == "i" and v.startswith("it"): continue
-                out.append((pad + f"{v} = {e}",) * 2)
+                if v.startswith("it"): continue
+                both(f"{v} = {e}")
                 if v not in self.vars[k]: self.vars[k].append(v)
             elif c == 4:
-                l = r.choice(self.vars["list"]); e = self.int(2)
+                l = self.list(); e = self.int(2)
                 out.append((pad + f"{l}.add({e} % 1000)", pad + f"{l}.append({e} % 1000)"))
             elif c == 5:
                 l = r.choice(self.vars["list"]); a = self.int(1); e = self.int(1)
-                out.append((pad + f"{l}[{a} % len({l})] = {e} % 1000",) * 2)
+                both(f"{l}[{a} % len({l})] = {e} % 1000")
             elif c == 6:
-                l = r.choice(self.vars["list"])
-                out.append((pad + f"{l}.sort()",) * 2)
+                l = self.list(); w = r.choice(["sort()", "reverse()", "pop()", "insert(0, 7)"])
+                if w == "pop()": out.append((pad + f"if len({l}) > 1\n{pad}    {l}.pop()", pad + f"if len({l}) > 1:\n{pad}    {l}.pop()"))
+                else: both(f"{l}.{w}")
             elif c == 12:
                 l = r.choice(self.vars["list"]); self.n += 1; v = f"it{self.n}"
                 self.vars["int"].append(v)
-                out.append((pad + f"{l} = [{self.int(1)} % 1000 for {v} in {l} if {self.bool(0)}] + [{r.randrange(9)}]",) * 2)
+                both(f"{l} = [{self.int(1)} % 1000 for {v} in {l} if {self.bool(0)}] + [{r.randrange(9)}]")
                 self.vars["int"].remove(v)
             elif c == 13 and d:
                 out.append((pad + "try", pad + "try:")); out += self.block(d - 1, ind + 1)
                 x, y = r.choice(self.vars["int"]), self.int(1)
-                out.append((pad + "    " + f"{x} = 1000 // ({y} % 3)",) * 2); out += self.block(d - 1, ind + 1)
+                if not x.startswith("it"): out.append((pad + "    " + f"{x} = 1000 // ({y} % 3)",) * 2)
+                out += self.block(d - 1, ind + 1)
                 out.append((pad + "catch", pad + "except Exception:")); out += self.block(d - 1, ind + 1)
             elif c in (7, 8) and d:
                 b = self.bool(1)
                 out.append((pad + f"if {b}", pad + f"if {b}:")); out += self.block(d - 1, ind + 1)
                 out.append((pad + "else", pad + "else:")); out += self.block(d - 1, ind + 1)
-            elif c in (9, 10) and d:
-                self.n += 1; v = f"it{self.n}"
-                if r.random() < .5:
-                    l = r.choice(self.vars["list"])
-                    k = r.choice([0, 0, 1, -1])
-                    out.append((pad + f"for {v} in {max(0, -k)} to len({l}) - 1 - {max(0, k)}", pad + f"for {v} in range({max(0, -k)}, len({l}) - {max(0, k)}):"))
-                    s = f"{l}[{v}" + (f" + {k}]" if k > 0 else f" - {-k}]" if k < 0 else "]")
-                    x = r.choice(self.vars["int"])
-                    out.append((pad + "    " + f"{s} = ({s} * 3 + {x}) % 1009",) * 2)
+            elif c in (9, 10, 14, 15) and d and self.loops < 3: out += self.counted(d, ind)
+            elif c == 16 and d and self.loops < 3:
+                self.n += 1; w = f"it{self.n}"; l = r.choice(self.vars["list"]); x = r.choice(self.vars["int"])
+                both(f"{w} = 0")
+                both(f"{w} = 0") if False else None
+                t = f"{w} < len({l}) and {w} < 25"
+                self.vars["int"].append(w)
+                out += self.loop(d, ind, pad + f"while {t}", pad + f"while {t}:", [], [f"{w} += {r.choice([1, 1, 2])}", f"{x} = ({x} + {l}[{w} - 1]) % 5003" if not x.startswith("it") else "gi = 1"])
+                self.vars["int"].remove(w)
+            elif c == 17 and d and self.loops < 3:
+                self.n += 1; v = f"it{self.n}"; x = r.choice([x for x in self.vars["int"] if not x.startswith("it")])
+                k = r.randrange(4)
+                if k == 0:
+                    n = r.randrange(6)
+                    out += self.loop(d, ind, pad + f"repeat {n}", pad + f"for {v} in range({n}):", [], [f"{x} += {r.choice([1, 2, 5])}"])
+                elif k == 1:
+                    t = r.choice(self.vars["text"])
+                    out += self.loop(d, ind, pad + f"for {v} in {t}", pad + f"for {v} in {t}:", [("text", v)], [f"{x} += (1 if {v} in \"aé0\" else 0)"])
+                elif k == 2:
+                    l = self.list()
+                    out += self.loop(d, ind, pad + f"for {v}, {v}b in {l}[0 to 9]", pad + f"for {v}, {v}b in enumerate({l}[0:10]):", [("int", v), ("int", v + "b")], [f"{x} += {r.choice(['1', v, v + 'b'])}"])
                 else:
-                    a, b = r.randrange(-3, 5), r.randrange(-3, 9)
-                    out.append((pad + f"for {v} in {a} to {b}", pad + f"for {v} in range({a}, {b} + 1):"))
-                self.vars["int"].append(v); out += self.block(d - 1, ind + 1); self.vars["int"].remove(v)
+                    l = r.choice(self.vars["list"])
+                    # `for` over the list itself, that only its own lines can change
+                    out.append((pad + f"for {v} in {l}", pad + f"for {v} in {l}:"))
+                    both(f"    if {v} % 2 == 0" + "") if False else None
+                    both(f"    {x} += {r.choice(['1', '3', v])}"); both(f"    gd = (gd + {v}) % 100.0")
+            elif c == 18:
+                k = r.choice(["list", "grid", "thing"]); a, b = r.choice(self.vars[k]), r.choice(self.vars[k])
+                both(f"{a} = {b}")  # two names for the same one
+            elif c == 19:
+                g = r.choice(self.vars["grid"]); both(f"{g}[{self.still(self.int, 1)} % len({g})] = {r.choice(self.vars['list'])}")
+            elif c == 20:
+                p = r.choice(self.vars["thing"])
+                both(r.choice([f"{p}.a = {self.int(1)} % 1000", f"{p}.a += {self.still(self.int, 0)}", f"{p}.c = {self.dec(1)} % 100.0", f"{p}.items = {r.choice(self.vars['list'])}", f"{r.choice(self.vars['list'])} = {p}.items"]))
+            elif c == 21:
+                x = r.choice(self.vars["int"])
+                if not x.startswith("it"): both(f"{x} {r.choice(['+=', '-=', '*='])} {self.still(self.int, 1)}")
             else:
                 k = r.choice(["int", "text", "dec"])
                 e = {"int": self.int, "dec": self.dec, "text": self.text}[k](2)
                 p = {"int": "{}", "text": "{}", "dec": "dec({})"}[k].format(e)
                 out.append((pad + f"print({e})", pad + f"print({p})"))
-        out.append((pad + "print(i0)",) * 2)
+        both("print(i0, gi)")
         for k in saved: self.vars[k] = saved[k] if ind else self.vars[k]
         return out
 
-HEAD = ("func cut(t)\n    return t[0 to 40]\n", """import sys
+LETTERS = ['"a"', '"b"', '"é"', '"abc"', '""', '"x"', '"héllo"']
+def functions(r):
+    """Functions that read and change the main variables, lists and things, or call themselves."""
+    k, a, b, m = r.randrange(1, 4), r.randrange(1, 3), r.randrange(1, 3), r.choice([97, 1009, 9223372036854775807])
+    op, start = r.choice("+-*"), r.choice(["n", "n + 1", "2", "n * n - 1"])
+    text = f"""func cut(t)
+    return t[0 to 40]
+func rec(n)
+    if n < {k}
+        return {start}
+    return (rec(n - {a}) {op} rec(n - {b})) % {m}
+func bump(n)
+    global gi
+    gi = (gi + n) % {r.choice([100, 65536, 9223372036854775807])}
+    return {r.choice(["gi", "n % 7", "len(gl)"])}
+func grow(l, n)
+    if len(l) > {r.randrange(1, 6)}
+        l.{r.choice(["pop()", "reverse()", "remove(l[0])"])}
+    else
+        l.add(n)
+    return len(l)
+func peek(l, n)
+    total = 0
+    for x in l
+        total += {r.choice(["1", "x", "x % 10"])}
+    return total + l[n % len(l)]
+thing P
+    a = {r.randrange(9)}
+    c = 1.5
+    items = [1, 2, 3]
+    func hit(n)
+        a = (a + n) % 1000
+        {r.choice(["items.add(n)", "c = c / 2", "items = [n, a]"])}
+        return a
+    func count(n)
+        total = 0
+        for i in 0 to len(items) - 1
+            if items[i] > n
+                total += 1
+            a = (a + items[i]) % 5000
+        return total + a
+"""
+    python = []
+    for line in text.split("\n"):  # the same in Python
+        if line.startswith("thing"): line = "class P:\n    def __init__(self): self.a, self.c, self.items = %s, 1.5, [1, 2, 3]" % re.search(r"    a = (\d)", text)[1]
+        elif re.match(r"    (a|c|items) = (\d|\[1)", line): continue
+        elif line.startswith("    func"): line = re.sub(r"func (\w+)\(", r"def \1(self, ", line) + ":"
+        elif line.startswith("        ") and python and "self" in "".join(python): line = re.sub(r"\b(?<!\.)(a|c|items)\b", r"self.\1", line)
+        line = re.sub(r"^func", "def", line).replace(" to 40", ":41").replace(".add(", ".append(")
+        line = re.sub(r"for i in 0 to (.*) - 1$", r"for i in range(0, \1)", line)
+        if re.match(r" *(def cut|def rec|def bump|def grow|def peek|if|else|for)", line) and not line.endswith(":"): line += ":"
+        python.append(line)
+    return text, "\n".join(python)
+
+PYTHON = """import sys, ast, operator
 sys.stdout.reconfigure(encoding="utf-8")
-def cut(t): return t[0:41]
 def dec(d): return str(int(d)) if d == int(d) and abs(d) < 1e15 else "%.15g" % d
-""")
-START = "i0 = 3\nd0 = 1.5\nt0 = \"héllo\"\nl0 = [4, 8, 15, 16]\n"
+def fits(v): # whole numbers have 64 bits
+    if type(v) is int and not -2**63 <= v < 2**63: raise OverflowError
+    return v
+def sum(l):
+    n = 0
+    for x in l: n = fits(n + x)
+    return n
+def same(a, b): return (float(a), float(b)) if float in (type(a), type(b)) else (a, b)
+class Like(ast.NodeTransformer):
+    def call(self, f, *a): return ast.Call(ast.Name(f, ast.Load()), list(a), [])
+    def visit_BinOp(self, e):
+        self.generic_visit(e)
+        if isinstance(e.op, ast.Div): return ast.BinOp(self.call("float", e.left), e.op, self.call("float", e.right))
+        return self.call("fits", e)
+    def visit_UnaryOp(self, e):
+        self.generic_visit(e)
+        return self.call("fits", e) if isinstance(e.op, ast.USub) else e
+    def visit_Call(self, e):
+        self.generic_visit(e)
+        return self.call("fits", e) if isinstance(e.func, ast.Name) and e.func.id == "abs" else e
+    def visit_Compare(self, e):
+        self.generic_visit(e)
+        if isinstance(e.ops[0], (ast.In, ast.NotIn)): return e
+        names = {ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge", ast.Eq: "eq", ast.NotEq: "ne"}
+        f = ast.Attribute(ast.Name("operator", ast.Load()), names[type(e.ops[0])], ast.Load())
+        return ast.Call(f, [ast.Starred(self.call("same", e.left, e.comparators[0]), ast.Load())], [])
+    def visit_AugAssign(self, s):
+        old = ast.parse(ast.unparse(s.target), mode="eval").body
+        return self.visit(ast.Assign([s.target], ast.BinOp(old, s.op, s.value)))
+exec(compile(ast.fix_missing_locations(Like().visit(ast.parse(PROGRAM))), "program", "exec"))
+"""
+START = "i0 = 3\nd0 = 1.5\nt0 = \"héllo\"\nl0 = [4, 8, 15, 16]\nl1 = [23, 42]\ng0 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]\np0 = P()\np1 = P()\n"
+MAIN = "gi = 5\ngd = 0.5\ngl = [3, 1, 2]\ngg = [[60, 70, 80, 90], [1, 2, 3, 4]]\ngp = P()\n"
 def compare(i):
     r = random.Random(seed * 7919 + i)
-    body = Gen(r).block(3, 0)
-    end = ("print(i0, t0, l0, len(l0))", "print(i0, t0, l0, len(l0))")
-    a = HEAD[0] + START + "\n".join(x[0] for x in body + [end]) + "\n"
-    b = HEAD[1] + START + "\n".join(x[1] for x in body + [end]) + "\n"
+    body = Gen(r).block(3, 0) + [("print(i0, gi, t0, l0, l1, gl, len(l0), g0, gg, p0.a, gp.a, p1.items)",) * 2]
+    head = functions(r)
+    a, b = (START + "\n".join(x[k] for x in body) + "\n" for k in (0, 1))
+    if r.random() < .5:  # the variables of a function are not kept like those of the main program
+        inside = lambda s: "    global gi, gd, gl, gg, gp\n" + "".join(f"    {l}\n" for l in s.split("\n"))
+        a, b = f"func main()\n{inside(a)}main()\n", f"def main():\n{inside(b)}main()\n"
+    a = head[0] + MAIN + a
+    b = "PROGRAM = " + repr(head[1] + "\n" + MAIN + b) + "\n" + PYTHON
     f = os.path.join(tmp, f"g{i}")
     open(f + ".coli", "w").write(a); open(f + ".py", "w").write(b)
     env = dict(os.environ, COLIBRI_CFLAGS=r.choice(["", "-DGC_TORTURE=7 -fsanitize=undefined -fno-sanitize-recover=all"]))
@@ -174,13 +363,13 @@ def compare(i):
         p = subprocess.run([coli, "run", f + ".coli"], capture_output=True, timeout=60, env=env)
     except subprocess.TimeoutExpired as e:
         return ("too slow", a, "") if coli in e.cmd else None
-    if q.returncode and b"IndexError" not in q.stderr: return ("python refuses", b, q.stderr.decode())
+    if q.returncode and not re.search(rb"\n(IndexError|OverflowError|ZeroDivisionError)", q.stderr): return ("python refuses", b, q.stderr.decode()[-600:])
     # when Python stops on a mistake, Colibri must stop at the same place
     if p.stdout != q.stdout or p.returncode != q.returncode:
         x, y = p.stdout.decode().split("\n"), q.stdout.decode().split("\n")
         diff = next((f"line {n}: {u!r} instead of {v!r}" for n, (u, v) in enumerate(zip(x, y)) if u != v), "")
-        return ("different from python", a, p.stderr.decode() + diff)
-    return "ok"
+        return ("different from python", a, p.stderr.decode() + diff + q.stderr.decode()[-200:])
+    return "ok" if not q.returncode else "stopped"
 
 with ThreadPoolExecutor(os.cpu_count()) as ex:
     for name, f, n in (("broken programs", mutate, rounds * 10), ("programs compared with python", compare, rounds)):

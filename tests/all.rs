@@ -67,6 +67,41 @@ fn parallel_works_with_any_number_of_cores() {
     }
 }
 
+/// A game makes a few of them in every picture: the memory of one must serve for the next.
+#[cfg(unix)]
+#[test]
+fn parallel_does_not_eat_the_memory() {
+    extern "C" {
+        fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut [i64; 32]) -> i32;
+    }
+    let f = std::env::temp_dir().join(format!("colibri-memory-{}.coli", std::process::id()));
+    let program = "\
+func band(n)
+    l = [n] * 3000
+    words = [\"{n + k}\" for k in 1 to 20]
+    return l + [len(words)]
+func big(n)
+    return len([n * k for k in 1 to 20000])
+for i in 1 to 3000
+    a = parallel [\"{i} {n}\" for n in 1 to 10]
+    b = parallel [band(n) for n in 1 to 8]
+    c = parallel [big(n) for n in 1 to 8]
+";
+    std::fs::write(&f, program).unwrap();
+    assert_eq!(coli(&["run", f.to_str().unwrap()], None), (String::new(), String::new(), Some(0)));
+    for cores in ["1", "8", "32"] {
+        // it is compiled already, so this process becomes the program itself
+        let p = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(&f).env("COLIBRI_CORES", cores).spawn().unwrap();
+        let (mut status, mut usage) = (0, [0; 32]);
+        assert_eq!(unsafe { wait4(p.id() as i32, &mut status, 0, &mut usage) }, p.id() as i32);
+        // after two times: the most memory that it had, in bytes on a Mac, in KB elsewhere
+        let mb = usage[4] / if cfg!(target_os = "macos") { 1 << 20 } else { 1 << 10 };
+        println!("{cores} cores: {mb} MB");
+        assert!(status == 0 && mb > 0 && mb < 300, "{cores} cores: {mb} MB, status {status}");
+    }
+    std::fs::remove_file(&f).unwrap();
+}
+
 /// Not on Windows, where zig would prepare its C libraries again for this empty cache.
 #[cfg(not(windows))]
 #[test]

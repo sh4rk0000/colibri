@@ -322,6 +322,7 @@ INLINE void mark_word(uintptr_t a) {
     __builtin_prefetch(p);
     mark_stack[mark_len++] = (Todo){p, b->size / sizeof(Word)};
 }
+__attribute__((no_sanitize("address"))) // it reads the whole stack, also between the variables
 static void mark_range(void *from, size_t words) {
     Word *p = from;
     for (size_t i = 0; i < words; i++) mark_word(p[i]);
@@ -1961,8 +1962,8 @@ static void *worker_main(void *seed) {
         if (!--team.busy) bell_ring(&team.done);
     }
 }
-// Each worker calls the next one, so a short loop is over before many wake up. If there can't be
-// more threads, those that exist do the work.
+// The main thread calls one worker, and each one calls two more: a short loop is over before many
+// wake up. If the computer has no room for more threads, those that exist do the work.
 static void call_worker(Job *j) {
     if (!turns_left(j)) return;
     if (team.asleep) {

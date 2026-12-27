@@ -1,0 +1,26 @@
+# The page to try Colibri in the browser: https://sh4rk0000.github.io/colibri
+# It is what the branch gh-pages holds.
+name: page
+on:
+  push:
+    branches: [main]
+    paths: [playground/**, src/**, included/**, packages/**, assets/**, .github/workflows/page.yml]
+permissions:
+  contents: write
+concurrency: page
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add wasm32-unknown-unknown
+      - run: sh playground/build.sh
+      - name: Publish
+        working-directory: playground/dist
+        run: |
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "The page made from $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" gh-pages

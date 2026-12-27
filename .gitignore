@@ -2,3 +2,5 @@
 /toolchain
 /dist
 .DS_Store
+/playground/target
+/playground/dist

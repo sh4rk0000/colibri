@@ -54,6 +54,8 @@ jobs:
         with:
           version: 0.17.1
       - run: cargo build --release
+      - run: cargo test --release # the web page gives the same results
+        working-directory: playground
       - run: python3 tests/cross.py build
       - run: python3 tests/fuzz.py 200
       - uses: actions/upload-artifact@v7

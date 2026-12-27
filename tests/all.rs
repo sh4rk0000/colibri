@@ -3,7 +3,8 @@
 //! To accept new results: BLESS=1 cargo test
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 fn coli(args: &[&str], cflags: Option<&str>) -> (String, String, Option<i32>) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
@@ -11,7 +12,10 @@ fn coli(args: &[&str], cflags: Option<&str>) -> (String, String, Option<i32>) {
     if let Some(f) = cflags {
         c.env("COLIBRI_CFLAGS", f);
     }
-    let o = c.output().unwrap();
+    // an answer for each `ask`
+    let mut p = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let _ = p.stdin.take().unwrap().write_all(&b"20\n".repeat(50));
+    let o = p.wait_with_output().unwrap();
     let text = |b: Vec<u8>| String::from_utf8(b).expect("the output is correct UTF-8");
     (text(o.stdout), text(o.stderr), o.status.code())
 }
@@ -89,8 +93,7 @@ fn examples_of_the_docs_work() {
             n += 1;
             let f = std::env::temp_dir().join(format!("colibri-doc-{}-{n}.coli", std::process::id()));
             let code = part.split("```").next().unwrap();
-            // nobody is here to answer the questions
-            std::fs::write(&f, code.replace("ask(\"Your age? \")", "\"20\"")).unwrap();
+            std::fs::write(&f, code).unwrap();
             let (_, err, exit) = coli(&["run", f.to_str().unwrap()], None);
             std::fs::remove_file(&f).unwrap();
             assert!(exit == Some(0), "{doc}:\n{code}\n{err}");

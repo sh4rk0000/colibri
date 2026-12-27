@@ -451,6 +451,8 @@ pub struct Files {
     pub module_of: Vec<usize>,
     pub modules: Vec<Module>,
     pub included: Vec<bool>,
+    /// Files that are in memory and not on the disk, for the web page.
+    pub ready: Vec<(PathBuf, String)>,
 }
 
 pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
@@ -467,7 +469,7 @@ pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
 }
 
 /// The file of `import name`: next to this file, or in the folder `packages` here or higher.
-fn find_import(from: &Path, name: &str) -> Option<PathBuf> {
+fn find_import(files: &Files, from: &Path, name: &str) -> Option<PathBuf> {
     let here = from.parent().unwrap_or(Path::new("")).join(format!("{name}.coli"));
     let itself = here.canonicalize().is_ok_and(|h| from.canonicalize().is_ok_and(|f| f == h)); // json.coli can import json
     if let Some(m) = crate::included::find(Path::new(name)) {
@@ -475,6 +477,10 @@ fn find_import(from: &Path, name: &str) -> Option<PathBuf> {
     }
     if here.is_file() && !itself {
         return Some(here);
+    }
+    let package = Path::new("packages").join(name).join(name).with_extension("coli");
+    if files.ready.iter().any(|f| f.0 == package) {
+        return Some(package);
     }
     find_package(from, name).or(itself.then_some(here))
 }
@@ -497,7 +503,9 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
         return Ok(()); // already there
     }
     let name = path.display().to_string();
-    let bytes = match ready.map_or_else(|| std::fs::read(path), |m| Ok(m.text.into())) {
+    let memory = files.ready.iter().find(|f| f.0 == path).map(|f| f.1.clone());
+    let text = ready.map(|m| m.text.to_string()).or(memory);
+    let bytes = match text.map_or_else(|| std::fs::read(path), |t| Ok(t.into())) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return err(from, format!("the file {name} doesn't exist")),
         Err(e) => return err(from, format!("can't read {name} ({e})")),
@@ -563,7 +571,7 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
             if alias.is_empty() || !fine || KEYWORDS.contains(&alias.as_str()) {
                 return err_hint(at, format!("`{alias}` can't be a name in a program"), format!("give it one: import \"{name}\" as tools"));
             }
-            let Some(other) = find_import(path, &name) else {
+            let Some(other) = find_import(files, path, &name) else {
                 if crate::names::INCLUDED.contains(&name.as_str()) {
                     return err_hint(at, format!("no need to import `{name}`"), "files, random, time and maths are already included: remove this line");
                 }

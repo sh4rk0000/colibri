@@ -45,16 +45,26 @@ jobs:
       - name: The installer (Linux)
         if: runner.os == 'Linux'
         run: bash .github/show.sh python3 tests/install.py
-      - name: The Linux download, where there is no glibc # made like in release.yml
-        if: runner.os == 'Linux'
-        run: |
-          bash .github/show.sh bash -ec '
-            target=$(uname -m)-unknown-linux-musl
-            rustup target add $target
-            cargo build --release --target $target
-            zig=$(dirname "$(readlink -f "$(command -v zig)")")
-            docker run --rm -v "$PWD:/colibri" -v "$zig:/zig" -e COLIBRI_ZIG=/zig/zig -w /colibri alpine \
-              sh -ec "target/$target/release/coli version; target/$target/release/coli run examples/game.coli"'
+
+  # the downloads, made exactly like in release.yml
+  pack:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, zig: x86_64-windows, target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-latest, name: linux, zig: x86_64-linux, target: x86_64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash .github/show.sh bash .github/zig.sh ${{ matrix.zig }}
+      - run: bash .github/show.sh rustup target add ${{ matrix.target }}
+      - run: bash .github/show.sh cargo build --release --target ${{ matrix.target }}
+      - run: bash .github/show.sh bash .github/pack.sh ${{ matrix.name }} ${{ matrix.target }}
 
   # programs made on Linux for every system...
   build:

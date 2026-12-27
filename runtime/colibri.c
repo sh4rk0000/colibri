@@ -39,20 +39,33 @@
 #ifdef THREADS
 #define TLS _Thread_local
 #ifdef _WIN32
-static SRWLOCK out_door = SRWLOCK_INIT;
-static void out_lock(void) { AcquireSRWLockExclusive(&out_door); }
-static void out_unlock(void) { ReleaseSRWLockExclusive(&out_door); }
+typedef SRWLOCK Door;
+typedef CONDITION_VARIABLE Bell;
+#define DOOR SRWLOCK_INIT
+#define BELL CONDITION_VARIABLE_INIT
+static void lock(Door *d) { AcquireSRWLockExclusive(d); }
+static void unlock(Door *d) { ReleaseSRWLockExclusive(d); }
+static void bell_wait(Bell *b, Door *d) { SleepConditionVariableSRW(b, d, INFINITE, 0); }
+static void bell_ring(Bell *b) { WakeConditionVariable(b); }
 #else
 #include <pthread.h>
-static pthread_mutex_t out_door = PTHREAD_MUTEX_INITIALIZER;
-static void out_lock(void) { pthread_mutex_lock(&out_door); }
-static void out_unlock(void) { pthread_mutex_unlock(&out_door); }
+typedef pthread_mutex_t Door;
+typedef pthread_cond_t Bell;
+#define DOOR PTHREAD_MUTEX_INITIALIZER
+#define BELL PTHREAD_COND_INITIALIZER
+static void lock(Door *d) { pthread_mutex_lock(d); }
+static void unlock(Door *d) { pthread_mutex_unlock(d); }
+static void bell_wait(Bell *b, Door *d) { pthread_cond_wait(b, d); }
+static void bell_ring(Bell *b) { pthread_cond_signal(b); }
 #endif
+static Door out_door = DOOR, blocks_door = DOOR;
 #else
 #define TLS
-#define out_lock() ((void)0)
-#define out_unlock() ((void)0)
+#define lock(door) ((void)0)
+#define unlock(door) ((void)0)
 #endif
+#define out_lock() lock(&out_door)
+#define out_unlock() unlock(&out_door)
 
 // ---------------------------------------------------------------- output
 
@@ -186,16 +199,14 @@ typedef struct {
 } Bin;
 
 static TLS Bin bins[2][CLASSES];
-static TLS Block *larges, *free_blocks;
+static TLS Block *larges;
+static Block *free_blocks; // for every core, behind blocks_door
 #ifdef THREADS
-static TLS uint8_t in_parallel;
-static Block *pool;        // the free blocks of the main memory: the workers help themselves
-static char pool_door;
 static TLS Block ***pages; // each core only knows its own blocks
 #else
 static Block **pages[65536]; // address >> 32, then address >> 16
 #endif
-static TLS size_t gc_since, gc_limit = (size_t)32 << 20;
+static TLS size_t gc_since, gc_limit;
 static TLS char *stack_base, *stack_limit;
 static TLS void *root_start;
 static TLS size_t root_words;
@@ -248,18 +259,7 @@ INLINE Block *page_get(uintptr_t a) {
 }
 
 static Block *block_new(void) {
-#ifdef THREADS
-    if (!free_blocks && in_parallel) {
-        while (__atomic_test_and_set(&pool_door, __ATOMIC_ACQUIRE)) {}
-        for (int i = 0; i < 16 && pool; i++) {
-            Block *b = pool;
-            pool = b->next;
-            b->next = free_blocks;
-            free_blocks = b;
-        }
-        __atomic_clear(&pool_door, __ATOMIC_RELEASE);
-    }
-#endif
+    lock(&blocks_door);
     if (!free_blocks) {
         char *p = os_alloc(CHUNK_BLOCKS * BLOCK);
         for (int i = CHUNK_BLOCKS - 1; i >= 0; i--) {
@@ -270,13 +270,16 @@ static Block *block_new(void) {
     }
     Block *b = free_blocks;
     free_blocks = b->next;
+    unlock(&blocks_door);
     memset(b, 0, sizeof *b);
     return b;
 }
 static void block_release(Block *b) {
     page_set(b, BLOCK, NULL);
+    lock(&blocks_door);
     b->next = free_blocks;
     free_blocks = b;
+    unlock(&blocks_door);
 }
 
 INLINE int size_class(size_t n) {
@@ -319,6 +322,7 @@ INLINE void mark_word(uintptr_t a) {
     __builtin_prefetch(p);
     mark_stack[mark_len++] = (Todo){p, b->size / sizeof(Word)};
 }
+__attribute__((no_sanitize("address"))) // it reads the whole stack, also between the variables
 static void mark_range(void *from, size_t words) {
     Word *p = from;
     for (size_t i = 0; i < words; i++) mark_word(p[i]);
@@ -476,15 +480,22 @@ INLINE void *gc_alloc(size_t n, int atomic) {
     }
     return gc_large(n, atomic);
 }
-static void gc_init(void) {
-#ifdef THREADS
-    if (!(pages = calloc(65536, sizeof *pages))) out_of_memory();
-#endif
+static void memory_empty(void) {
+    memset(bins, 0, sizeof bins);
     for (int a = 0; a < 2; a++)
         for (int c = 0; c < CLASSES; c++) {
             bins[a][c].size = class_size(c);
             bins[a][c].group = -1;
         }
+    larges = NULL;
+    gc_since = 0;
+    gc_limit = (size_t)32 << 20;
+}
+static void gc_init(void) {
+#ifdef THREADS
+    if (!(pages = calloc(65536, sizeof *pages))) out_of_memory();
+#endif
+    memory_empty();
 }
 
 #define STACK_CHECK(line)                                                         \
@@ -493,6 +504,7 @@ static void gc_init(void) {
 
 // A loop on several cores can read everything, but only change what it made itself.
 #ifdef THREADS
+static TLS uint8_t in_parallel;
 COLD _Noreturn void fail_own(int line) { fail(line, "a `parallel` can't change something that was made outside of it"); }
 #define OWN(p, line) if (unlikely(in_parallel && !page_get((uintptr_t)(p)))) fail_own(line)
 #define MINE(p) (!in_parallel || page_get((uintptr_t)(p)))
@@ -1908,48 +1920,58 @@ static void rt_init(int argc, char **argv, void *base) {
 
 #ifdef THREADS
 // ---------------------------------------------------------------- parallel
-// The main thread waits while the workers run, so what it made can't move or change. A worker
-// has a memory of its own; when everybody is done, the blocks of all the workers become blocks
-// of the main memory, without copying anything.
+// The variables of the program can't change during the loop, because everybody who takes turns,
+// the main thread too, works with a memory of its own. At the end, the blocks of these memories
+// become blocks of the main memory, without copying anything. Between two loops the workers sleep.
 
 typedef struct Job Job;
 typedef void Turns(Job *j, int64_t from, int64_t to, void *mine, int64_t *at);
 struct Job {
     Turns *run;
-    void *seen;   // the variables that the loop reads
-    void *source; // the list
-    char *out;    // the results
+    void *seen;    // the variables that the loop reads
+    char *out;     // the results
     uint8_t *keep; // with a test: which ones count
-    int64_t count, chunk, next;
-    int64_t bad;  // the first turn that failed; later ones are not needed
+    int64_t count, next;
+    int pointers;  // the results are objects
+    int cores, at_line;
+    size_t stack;  // what a turn can use
+    int64_t bad;   // the first turn that failed; later ones are not needed
     int bad_line;
     char bad_text[1024];
 };
-typedef struct {
-    Job *job;
-    uint64_t seed;
+typedef struct Memory {
+    struct Memory *next;
     Bin bins[2][CLASSES];
-    Block *larges, *free_blocks;
-    size_t since;
-#ifdef _WIN32
-    HANDLE thread;
-#else
-    pthread_t thread;
-#endif
-} Worker;
+    Block *larges;
+} Memory;
 #define WORKER_STACK ((size_t)16 << 20)
+#define STACK_RESERVE ((size_t)512 << 10)
 
-static __attribute__((noinline)) void worker_turns(Job *j) {
-    ListP *volatile mine = lP_new(16); // keeps the results alive while this worker cleans its memory
+static struct {
+    Door door;
+    Bell work, done;
+    Job *job;       // the loop that wants workers
+    Memory *filled; // by the workers that finished it
+    int workers, asleep, busy;
+} team = {.door = DOOR, .work = BELL, .done = BELL};
+
+static int turns_left(Job *j) {
+    int64_t next = __atomic_load_n(&j->next, __ATOMIC_RELAXED);
+    return next < j->count && next <= __atomic_load_n(&j->bad, __ATOMIC_RELAXED);
+}
+static __attribute__((noinline)) void take_turns(Job *j) {
+    ListP *volatile mine = j->pointers ? lP_new(16) : NULL; // keeps the results alive while this core cleans its memory
     volatile int64_t at = 0;
     Try y = {.prev = NULL};
     try_top = &y;
     if (!TRY(y.jump)) {
-        for (;;) {
-            int64_t from = __atomic_fetch_add(&j->next, j->chunk, __ATOMIC_RELAXED);
-            if (from >= j->count || from > __atomic_load_n(&j->bad, __ATOMIC_RELAXED)) break;
-            int64_t to = from + j->chunk < j->count ? from + j->chunk : j->count;
+        int64_t from = __atomic_load_n(&j->next, __ATOMIC_RELAXED);
+        while (turns_left(j)) {
+            // less and less at a time, so that everybody finishes together
+            int64_t to = from + (j->count - from) / (j->cores * 16) + 1;
+            if (!__atomic_compare_exchange_n(&j->next, &from, to, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) continue;
             j->run(j, from, to, mine, (int64_t *)&at);
+            from = __atomic_load_n(&j->next, __ATOMIC_RELAXED);
         }
     } else {
         out_lock();
@@ -1963,57 +1985,104 @@ static __attribute__((noinline)) void worker_turns(Job *j) {
     try_top = NULL;
     KEEP(mine);
 }
-#ifdef _WIN32
-static DWORD WINAPI worker_main(void *p) {
-#else
-static void *worker_main(void *p) {
-#endif
-    Worker *w = p;
-    stack_base = (char *)((uintptr_t)__builtin_frame_address(0) & ~(uintptr_t)7);
-    stack_limit = stack_base - (WORKER_STACK - (512u << 10));
-    gc_limit = (size_t)32 << 20;
-    in_parallel = 1;
-    gc_init();
-    rng_start(w->seed);
-    worker_turns(w->job);
-    memcpy(w->bins, bins, sizeof bins);
-    w->larges = larges;
-    w->free_blocks = free_blocks;
-    w->since = gc_since;
-    for (int i = 0; i < 65536; i++) free(pages[i]);
-    free(pages);
-    free(mark_stack);
-    return 0;
-}
-static void worker_join(Worker *w) { // its memory becomes ours
+static void memory_give(Memory *m) { // this core forgets its blocks, and is ready for the next loop
     for (int a = 0; a < 2; a++)
         for (int c = 0; c < CLASSES; c++) {
-            Bin *b = &w->bins[a][c], *to = &bins[a][c];
+            Bin *b = &bins[a][c];
             if (b->mask) b->cur->alloc[b->group] &= ~b->mask;
-            for (Block *k = b->head, *next; k; k = next) {
+            for (Block *k = b->head; k; k = k->next) page_set(k, BLOCK, NULL);
+        }
+    for (Block *k = larges; k; k = k->next) page_set(k, k->total, NULL);
+    memcpy(m->bins, bins, sizeof bins);
+    m->larges = larges;
+    memory_empty();
+}
+static void memory_take(Memory *m) { // they become ours
+    for (int a = 0; a < 2; a++)
+        for (int c = 0; c < CLASSES; c++) {
+            Bin *to = &bins[a][c];
+            for (Block *k = m->bins[a][c].head, *next; k; k = next) {
                 next = k->next;
                 page_set(k, BLOCK, k);
                 k->next = to->head; // in front of the one in use: looked at after the next cleaning
                 to->head = k;
                 if (!to->tail) to->tail = k;
+                gc_since += BLOCK;
             }
         }
-    for (Block *k = w->larges, *next; k; k = next) {
+    for (Block *k = m->larges, *next; k; k = next) {
         next = k->next;
         page_set(k, k->total, k);
         k->next = larges;
         larges = k;
+        gc_since += k->total;
     }
-    for (Block *k = w->free_blocks, *next; k; k = next) {
-        next = k->next;
-        k->next = free_blocks;
-        free_blocks = k;
+}
+
+static void call_worker(Job *j);
+#ifdef _WIN32
+static DWORD WINAPI worker_main(void *seed) {
+#else
+static void *worker_main(void *seed) {
+#endif
+    Memory m;
+    stack_base = (char *)((uintptr_t)__builtin_frame_address(0) & ~(uintptr_t)7);
+    in_parallel = 1;
+    gc_init();
+    rng_start((uint64_t)(uintptr_t)seed);
+    lock(&team.door);
+    for (;;) {
+        Job *j;
+        while (!(j = team.job) || !turns_left(j)) {
+            team.asleep++;
+            bell_wait(&team.work, &team.door);
+            team.asleep--;
+        }
+        team.busy++;
+        call_worker(j);
+        call_worker(j);
+        unlock(&team.door);
+        stack_limit = stack_base - j->stack;
+        at_line = j->at_line;
+        take_turns(j);
+        memory_give(&m);
+        lock(&team.door);
+        m.next = team.filled;
+        team.filled = &m;
+        if (!--team.busy) bell_ring(&team.done);
     }
-    gc_since += w->since;
+}
+// The main thread calls one worker, and each one calls two more: a short loop is over before many
+// wake up. If the computer has no room for more threads, those that exist do the work.
+static void call_worker(Job *j) {
+    if (!turns_left(j)) return;
+    if (team.asleep) {
+        bell_ring(&team.work);
+        return;
+    }
+    if (team.workers >= j->cores - 1) return;
+    void *seed = (void *)(uintptr_t)rng_next();
+#ifdef _WIN32
+    HANDLE t = CreateThread(NULL, WORKER_STACK, worker_main, seed, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (!t) return;
+    CloseHandle(t);
+#else
+    pthread_t t;
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, WORKER_STACK);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    int bad = pthread_create(&t, &a, worker_main, seed);
+    pthread_attr_destroy(&a);
+    if (bad) return;
+#endif
+    team.workers++;
 }
 static int core_count(void) {
+    static int n;
+    if (n) return n;
     const char *e = getenv("COLIBRI_CORES");
-    int n = e ? atoi(e) : 0;
+    n = e ? atoi(e) : 0;
     if (n < 1) {
 #ifdef _WIN32
         n = (int)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
@@ -2021,7 +2090,37 @@ static int core_count(void) {
         n = (int)sysconf(_SC_NPROCESSORS_ONLN);
 #endif
     }
-    return n < 1 ? 1 : n > 256 ? 256 : n;
+    return n = n < 1 ? 1 : n > 256 ? 256 : n;
+}
+// The main thread takes turns too, with a second memory.
+static __attribute__((noinline)) void main_turns(Job *j, Memory *m) {
+    static Bin main_bins[2][CLASSES];
+    static Block ***second_pages;
+    Block *main_larges = larges, ***main_pages = pages;
+    size_t since = gc_since, limit = gc_limit, words = root_words;
+    char *base = stack_base, *low = stack_limit;
+    Try *top = try_top;
+    memcpy(main_bins, bins, sizeof bins);
+    pages = second_pages;
+    if (pages) memory_empty();
+    else gc_init();
+    second_pages = pages;
+    stack_base = (char *)((uintptr_t)__builtin_frame_address(0) & ~(uintptr_t)7);
+    stack_limit = stack_base - j->stack;
+    root_words = 0;
+    in_parallel = 1;
+    take_turns(j);
+    memory_give(m);
+    in_parallel = 0;
+    root_words = words;
+    stack_limit = low;
+    stack_base = base;
+    memcpy(bins, main_bins, sizeof bins);
+    pages = main_pages;
+    larges = main_larges;
+    gc_since = since;
+    gc_limit = limit;
+    try_top = top;
 }
 // Runs every turn. The results are in j->out, and only the kept ones count.
 static void parallel(Job *j, void *mine) {
@@ -2032,44 +2131,31 @@ static void parallel(Job *j, void *mine) {
         j->run(j, 0, j->count, mine, &at);
         return;
     }
-    pool = free_blocks;
-    free_blocks = NULL;
-    int n = core_count(), started = 0;
-    if (n > j->count) n = (int)j->count;
-    j->chunk = j->count / (n * 16) + 1;
-    Worker *w = calloc((size_t)n, sizeof *w);
-    if (!w) out_of_memory();
-    for (int i = 0; i < n; i++) {
-        w[i].job = j;
-        w[i].seed = rng_next();
-#ifdef _WIN32
-        w[i].thread = CreateThread(NULL, WORKER_STACK, worker_main, &w[i], STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
-        if (!w[i].thread) break;
-#else
-        pthread_attr_t a;
-        pthread_attr_init(&a);
-        pthread_attr_setstacksize(&a, WORKER_STACK);
-        int bad = pthread_create(&w[i].thread, &a, worker_main, &w[i]);
-        pthread_attr_destroy(&a);
-        if (bad) break;
-#endif
-        started++;
+    char *here = __builtin_frame_address(0);
+    j->stack = here > stack_limit ? (size_t)(here - stack_limit) : 0;
+    if (j->stack > WORKER_STACK - STACK_RESERVE) j->stack = WORKER_STACK - STACK_RESERVE;
+    j->at_line = at_line;
+    j->cores = core_count();
+    int alone = j->cores == 1 || j->count == 1;
+    if (!alone) {
+        lock(&team.door);
+        team.job = j;
+        call_worker(j);
+        unlock(&team.door);
     }
-    if (!started) {
-        free_blocks = pool;
-        fail(0, "the computer has no room for a `parallel`");
+    Memory m;
+    main_turns(j, &m);
+    memory_take(&m);
+    if (!alone) {
+        lock(&team.door);
+        team.job = NULL;
+        while (team.busy) bell_wait(&team.done, &team.door);
+        Memory *filled = team.filled;
+        team.filled = NULL;
+        unlock(&team.door);
+        for (; filled; filled = filled->next) memory_take(filled);
     }
-    for (int i = 0; i < started; i++) {
-#ifdef _WIN32
-        WaitForSingleObject(w[i].thread, INFINITE);
-        CloseHandle(w[i].thread);
-#else
-        pthread_join(w[i].thread, NULL);
-#endif
-    }
-    free_blocks = pool; // what they left
-    for (int i = 0; i < started; i++) worker_join(&w[i]);
-    free(w);
+    if (gc_since > gc_limit) gc_collect(); // a program that only does loops must clean too
 }
 #endif
 // ---------------------------------------------------------------- the program

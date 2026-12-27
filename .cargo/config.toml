@@ -1,0 +1,3 @@
+# what the tests compile stays out of the cache of the user (tests/all.rs empties it for a new version)
+[env]
+COLIBRI_CACHE = { value = "target/tmp/cache", relative = true }

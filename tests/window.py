@@ -6,6 +6,7 @@ import ctypes, os, platform, re, subprocess, sys, tempfile, time
 here = os.path.dirname(os.path.abspath(__file__))
 coli = os.path.join(here, "..", "target", "release", "coli")
 exe = os.path.join(tempfile.mkdtemp(), "window")
+os.environ.setdefault("COLIBRI_CACHE", os.path.abspath(os.path.join(here, "..", "target", "tmp", "cache")))
 system = {"Windows": "--windows", "Linux": "--linux", "Darwin": "--mac"}[platform.system()]
 arm = platform.machine().lower() in ("arm64", "aarch64")
 subprocess.run([coli, "build", os.path.join(here, "window.coli"), "-o", exe, system], check=True)

@@ -7,6 +7,7 @@ coli = os.path.join(here, "..", "target", "release", "coli")
 args = [a for a in sys.argv[1:] if not a.startswith("-")]
 names = args or sorted(f[:-5] for f in os.listdir(here) if f.endswith(".coli"))
 tmp = tempfile.mkdtemp()
+os.environ.setdefault("COLIBRI_CACHE", os.path.join(here, "..", "target", "tmp", "cache"))
 mac = sys.platform == "darwin"
 arm = os.uname().machine in ("arm64", "aarch64")
 system = ["--mac" if mac else "--linux"]

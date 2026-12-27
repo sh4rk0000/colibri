@@ -764,12 +764,12 @@ pub fn quote(t: &str, out: &mut String) {
     out.push('"');
 }
 
-/// Only what is not empty.
+/// Only what is not empty, except for the letters of a text.
 fn show(n: &Node, out: &mut String) {
     *out += "{\"kind\":";
     quote(&n.kind, out);
     for (name, t) in [("text", &n.text), ("note", &n.note), ("src", &n.src)] {
-        if !t.is_empty() {
+        if !t.is_empty() || name == "text" && matches!(n.kind.as_str(), "text" | "part" | "note" | "catch") {
             *out += &format!(",\"{name}\":");
             quote(t, out);
         }

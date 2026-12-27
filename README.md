@@ -85,7 +85,7 @@ Then play your first game:
 cd colibri && ./coli run examples/guess.coli
 ```
 
-Everything is inside. To type `coli` from any folder, add the `colibri` folder to your `PATH`.
+Everything is inside. The very first `coli build` takes about half a minute, the next ones a few seconds. To type `coli` from any folder, add the `colibri` folder to your `PATH`.
 
 | Command | What it does |
 |:--|:--|

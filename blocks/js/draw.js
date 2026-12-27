@@ -9,7 +9,8 @@ export const holds = n => CAN_HOLD.has(n.kind);
 /** The colors of `game`, as it paints them. */
 export const PAINT = { black: "#000000", white: "#ffffff", red: "#ff4d4d", green: "#2ecc71", blue: "#3b82f6", yellow: "#ffd93d", orange: "#ff9f43", pink: "#ff6bb5", purple: "#9b5de5", cyan: "#22d3ee", gray: "#8b949e", brown: "#8d5a34" };
 
-let words, version = 0, defined, made = new WeakMap();
+let words, version = 0, defined;
+const made = new WeakMap(), owners = new WeakMap(); // block -> element, element -> block
 export function speak(w) { words = w; version++; }
 
 /** Draws the lines of `root` inside `box`. */
@@ -34,9 +35,14 @@ function fill(box, list) {
 
 function keep(n, type, draw) {
   const old = made.get(n);
-  if (old?.version === version && old.type === type) return old.e;
+  if (old?.version === version && old.type === type) {
+    // it goes in a new element: those where it was are not whole any more, if they ever come back
+    for (let p = old.e.parentElement; p; p = p.parentElement) if (made.get(owners.get(p))?.e === p) made.delete(owners.get(p));
+    return old.e;
+  }
   const e = draw();
   made.set(n, { e, type, version });
+  owners.set(e, n);
   return e;
 }
 
@@ -132,7 +138,7 @@ function call(n) {
   args.forEach((_, i) => {
     if (i < from) return;
     const name = n.names?.[i] || its?.[i - from];
-    if (name || i > from) out.push(el("span.word.soft", {}, name ?? ","));
+    if (name || i > from) out.push(el("span.word.quiet-word", {}, name ?? ","));
     out.push(place(n, i));
   });
   if ((its?.length ?? 0) > args.length - from) out.push(plus(n, "arg"));

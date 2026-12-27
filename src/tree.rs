@@ -178,14 +178,20 @@ impl Reader {
         line > 0 && self.src[self.lines[line - 1]..self.lines[line]].iter().all(|c| c.is_whitespace())
     }
 
-    /// The comments before the next line, those that start at this column or after.
+    /// The comments before the next line, those that start at this column or after. Lines of comments
+    /// that follow each other are one block.
     fn notes_before(&mut self, out: &mut Vec<Node>, col: u32) {
         let stop = self.rows.get(self.row).map_or(usize::MAX, |r| r.from);
+        let mut above = None;
         while let Some(c) = self.notes.get(self.note).filter(|c| c.from < stop && c.col >= col) {
-            let mut n = node("note", c.text.clone(), vec![]);
-            n.gap = self.gap(c.line);
-            n.at = if c.col > col { c.col } else { 0 };
-            out.push(n);
+            match out.last_mut().filter(|_| above == Some((c.line.max(1) - 1, c.col))) {
+                Some(n) => n.text += &format!("\n{}", c.text),
+                None => {
+                    let at = if c.col > col { c.col } else { 0 };
+                    out.push(Node { gap: self.gap(c.line), at, ..node("note", c.text.clone(), vec![]) });
+                }
+            }
+            above = Some((c.line, c.col));
             self.note += 1;
         }
     }
@@ -300,7 +306,7 @@ impl Reader {
         self.notes_before(&mut over, 0);
         self.head(&mut part, from, Some(body[0].at));
         part.gap |= over.iter().any(|n| n.gap);
-        part.over = over.into_iter().map(|n| n.text).collect();
+        part.over = over.iter().flat_map(|n| n.text.split('\n')).map(|t| t.to_string()).collect();
         part.body = self.body(body);
         n.next.push(part);
     }

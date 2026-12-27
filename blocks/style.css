@@ -102,7 +102,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:348px minmax(0,1fr) 
 .foot .plus{background:none;opacity:.8;margin:.22em 0 .36em -.3em;font-size:.86em}
 .list>.hint{display:grid;place-items:center;align-self:stretch;min-height:2.3em;padding:0 1em;margin:.1em .4em .1em .1em;border:1.5px dashed var(--line);border-radius:.6em;color:var(--soft);font-size:.86em;font-weight:500}
 .landing~.hint{display:none}
-.word{padding:0 .04em}.word.tight{margin-left:-.3em}.word.soft{font-weight:500;opacity:.86}.word.strong{font-weight:750}
+.word{padding:0 .04em}.word.tight{margin-left:-.3em}.quiet-word{font-weight:500;opacity:.86}.word.strong{font-weight:750}
 .value{position:relative;display:inline-flex;align-items:center;gap:.38em;min-height:1.86em;padding:.1em .62em;background:var(--c);color:#fff;font-weight:600;line-height:1.25;border-radius:1em;box-shadow:0 0 0 .1em #ffffff6b,inset 0 -.12em 0 #00000026;margin:.06em .1em;cursor:grab}
 .value>.slot:first-child,.value>.value:first-child{margin-left:-.34em}.value>.slot:last-child,.value>.value:last-child{margin-right:-.34em}
 .leaf{border-radius:1em .22em 1em .22em}

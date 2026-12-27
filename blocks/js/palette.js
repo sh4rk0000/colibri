@@ -23,7 +23,7 @@ function whole(text) {
 /** Reads all the examples with the real parser, once, in the words of this language. */
 export async function makeKit(engine, words) {
   const texts = [...new Set([...FAMILIES.flatMap(f => [...f[1], ...f[2]]), ...LOOPS.game, ...LOOPS.ui, ...Object.values(STARTS)])];
-  const { tree, mistake } = await engine.read(texts.map((x, i) => `#@${i}\n${whole(x)}\n`).join(""));
+  const { tree, mistake } = await engine.read(texts.map((x, i) => `\n#@${i}\n\n${whole(x)}\n`).join(""));
   if (!tree) throw new Error(mistake?.message);
   const say = w => words.samples[w] ?? w, made = new Map(), names = Object.keys(STARTS);
   const translate = n => {

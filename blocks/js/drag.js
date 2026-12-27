@@ -106,6 +106,11 @@ function nearestPlace(x, y, gx, gy) {
     if (d < cost) { cost = d; best = p; }
   }
   if (!best) return null;
+  // a text that already holds values takes one more; a simple text only at its end
+  if (best.e.matches(".join")) {
+    const piece = document.elementFromPoint(drag.x, drag.y)?.closest(".letters"), { index, gap } = piece?.closest(".join") === best.e ? piece.dataset : {};
+    return { place: best, append: true, at: index !== undefined ? +index + 1 : gap !== undefined ? +gap : undefined };
+  }
   return { place: best, append: best.text && best.e.textContent !== "" && x > best.right - Math.min(26, (best.right - best.left) * .35) };
 }
 function nearestLine(x, y) {
@@ -162,7 +167,7 @@ function drop() {
   const before = +(over.line?.before?.dataset.id ?? 0), of = over.line?.of;
   const target = over.place?.id;
   if (moved) for (const n of nodes) root = M.remove(root, n.id);
-  if (over.place) root = addValue(root, first, target, { append: over.append, wrap: !moved }, app.kit);
+  if (over.place) root = addValue(root, first, target, { append: over.append, at: over.at, wrap: !moved }, app.kit);
   else root = addLines(root, value ? [asLine(first)] : nodes, { of, before }, app.kit);
   const from = drag.ghost.getBoundingClientRect();
   end(false);

@@ -53,12 +53,12 @@ export function addLines(root, nodes, { of = 0, before = 0 }, kit) {
   return root;
 }
 /** Puts a value in a place. What was there goes inside the new one if it can. */
-export function addValue(root, node, id, { append = false, wrap = false } = {}, kit) {
+export function addValue(root, node, id, { append = false, at = Infinity, wrap = false } = {}, kit) {
   const p = M.place(root, id), old = p.node;
   const need = M.prepare(root, [node], kit);
   if (append) {
     const parts = old.kind === "join" ? old.args : old.text ? [M.make("part", old.text)] : [];
-    root = M.change(root, id, () => ({ ...M.make("join", undefined, [...parts, node]), id: old.id, ...old.long && { long: true } }));
+    root = M.change(root, id, () => ({ ...M.make("join", undefined, [...parts.slice(0, at), node, ...parts.slice(at)]), id: old.id, ...old.long && { long: true } }));
   } else {
     const plain = ["number", "text", "bool"].includes(old.kind);
     if (wrap && node.args && !plain) {

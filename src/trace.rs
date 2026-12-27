@@ -164,11 +164,12 @@ fn variables<W: World>(run: &Run<W>, call: usize, s: &mut String) {
 }
 
 /// {"steps": [...], "end": "more", "done", "ask", "far" or "fail", "out": the text after the last step}
-pub fn trace(c: &Checker, wanted: Wanted, disk: fn(char, &str) -> Option<Vec<String>>) -> String {
+pub fn trace(c: &Checker, wanted: Wanted, disk: fn(char, &str) -> Option<Vec<String>>, deepest: Option<(u32, usize)>) -> String {
     let (out, steps, full) = (Rc::new(RefCell::new(String::new())), Rc::new(RefCell::new(vec![])), Rc::new(Cell::new(false)));
     let (seed, last, wanted) = (wanted.seed.to_bits(), wanted.from + wanted.count, Rc::new(wanted));
     let world = Page { wanted: wanted.clone(), used: 0, clock: 0.0, out: out.clone(), window: NoWindow::default(), disk };
     let mut run = Run::new(c, world, seed, vec![]);
+    run.deepest = deepest.unwrap_or(run.deepest);
     run.steps = Some(Box::new(Look { wanted, out: out.clone(), steps: steps.clone(), seen: 0, full: full.clone() }));
     let end = run.run();
     let mut s = format!("{{\"steps\":[{}],\"out\":", steps.borrow().join(","));

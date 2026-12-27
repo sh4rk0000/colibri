@@ -111,6 +111,90 @@ print(list)
         assert!(all.contains(want), "{want}\n{all}");
     }
 }
+/// All the moves of an editor, that looks at everything each time. What the program shows, and its mistake.
+fn look_everywhere(file: &Path, args: &str, moves: &[&str]) -> (String, String) {
+    let place = file.to_str().unwrap().replace('\\', "\\\\");
+    let mut e = Editor::new(file.parent().unwrap());
+    let (mut shown, mut problem, mut i) = (String::new(), String::new(), 0);
+    e.send("launch", &format!("\"program\":\"{place}\",\"args\":[{args}]"));
+    loop {
+        let m = e.read();
+        if m.contains("\"event\":\"initialized\"") {
+            e.send("configurationDone", "");
+        } else if m.contains("\"category\":\"stdout\"") {
+            shown += &unquote(m.split("\"output\":\"").nth(1).unwrap());
+        } else if m.contains("The program asks something") {
+            e.send("evaluate", "\"expression\":\"20\",\"context\":\"repl\"");
+            e.until("\"output\":\"20\\n\""); // the answer, that a terminal would show
+        } else if m.contains("\"event\":\"stopped\"") {
+            problem = m.split("\"text\":\"").nth(1).map_or(String::new(), unquote);
+            let calls = e.ask("stackTrace", "");
+            for frame in calls.split("{\"id\":").skip(1).take(3).map(|f| f.split(',').next().unwrap()) {
+                let scopes = e.ask("scopes", &format!("\"frameId\":{frame}"));
+                for n in scopes.split("\"variablesReference\":").skip(1).map(|n| n.split(',').next().unwrap()) {
+                    e.ask("variables", &format!("\"variablesReference\":{n}"));
+                }
+            }
+            e.send(moves.get(i).unwrap_or(&"continue"), "");
+            i += 1;
+        } else if m.contains("\"event\":\"terminated\"") {
+            return (shown, problem);
+        }
+    }
+}
+/// The text up to its last quote.
+fn unquote(t: &str) -> String {
+    let (mut out, mut letters) = (String::new(), t.chars());
+    while let Some(c) = letters.next().filter(|c| *c != '"') {
+        out.push(match (c, if c == '\\' { letters.next() } else { None }) {
+            (_, Some('n')) => '\n',
+            (_, Some('u')) => char::from_u32(u32::from_str_radix(&letters.by_ref().take(4).collect::<String>(), 16).unwrap()).unwrap(),
+            (_, Some(c)) | (c, None) => c,
+        });
+    }
+    out
+}
+
+/// Looking at a program changes nothing, wherever we go in it: into, out, back, far.
+#[test]
+fn every_program_shows_the_same() {
+    let mut n = 0;
+    for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok")).unwrap().map(|f| f.unwrap().path()) {
+        let name = f.file_stem().unwrap().to_str().unwrap().to_string();
+        // the others have a window, visitors, or a `parallel` that must refuse something: here it is one core
+        if f.extension().is_none_or(|e| e != "coli") || (name.starts_with("module_") && name != "module_json") || name.starts_with("parallel") || name == "packages_tiles" {
+            continue;
+        }
+        n += 1;
+        let dir = folder("all", "");
+        let args = format!("\"{}\",\"é b\"", dir.0.to_str().unwrap().replace('\\', "\\\\"));
+        let want = std::fs::read_to_string(f.with_extension("out")).unwrap();
+        let mixed: Vec<&str> = (0..60).map(|i| ["stepIn", "next", "stepIn", "stepBack", "stepIn", "stepIn", "stepOut", "next", "stepIn", "stepIn", "stepBack"][(i * 7 + n) % 11]).collect();
+        for moves in [&[][..], &mixed] {
+            let (shown, problem) = look_everywhere(&f, &args, moves);
+            assert!(problem.is_empty() && shown == want, "{name}: {problem}\n{shown}");
+        }
+        for keys in ["gbbbiiiq", "iiiiiiobbiii\n\n\nob9\nbiio\ngbq"] {
+            let mut p = coli(f.parent().unwrap(), &["step", f.file_name().unwrap().to_str().unwrap(), dir.0.to_str().unwrap(), "é b"], "en");
+            let _ = p.stdin.take().unwrap().write_all(keys.as_bytes());
+            let o = p.wait_with_output().unwrap();
+            assert!(o.status.success() && o.stderr.is_empty(), "{name}, {keys:?}: {}", String::from_utf8_lossy(&o.stderr));
+        }
+    }
+    assert!(n > 20, "{n}");
+}
+#[test]
+fn the_end_after_a_function() {
+    let program = "func f(n)\n    v = n\n    return v\nprint(f(0), f(5))\n";
+    let all = step("last", program, "gbi\nogq", "en");
+    assert_eq!(places(&all), "4 4 2 3", "{all}");
+    assert!(all.matches("The program is finished.").count() == 2 && !all.contains("mistake"), "{all}");
+    // a function too deep, and then the others are still in their place
+    let deep = "func down(n)\n    if n == 0\n        return 0\n    return down(n - 1) + 1\nfunc endless(n)\n    if n < 0\n        return 0\n    return endless(n + 1) + 1\nfunc safe()\n    x = 1\n    try\n        x = endless(1)\n    catch e\n        print(e)\n    return x\nprint(down(50000))\nprint(safe())\n";
+    let all = step("deep", deep, "15\n\ngq", "en");
+    assert!(all.contains("in safe, called on line 17\n") && all.contains("  50000\n  a function calls itself too many times without stopping\n  1\n"), "{all}");
+    assert_eq!(places(&all), "16 15", "{all}");
+}
 #[test]
 fn what_cant_be_done_is_said() {
     let t = step("serve", "import web\nsite = web.serve(0)\nsite.next()\n", "q", "en");

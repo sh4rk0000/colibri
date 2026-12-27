@@ -64,7 +64,7 @@ pub fn steps(all: &str) -> String {
     let name = Path::new("program.coli");
     let mut files = memory(name, text);
     match syntax::parse(&mut files, name).and_then(check::check) {
-        Ok(c) => trace::trace(&c, wanted, |_, _| None),
+        Ok(c) => trace::trace(&c, wanted, |_, _| None, None),
         Err(e) => tree::mistake(&files, &e, &language::say),
     }
 }

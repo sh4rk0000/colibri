@@ -30,7 +30,7 @@ async function web() {
       return JSON.parse(text.decode(memory().subarray(p, p + n)));
     } catch (e) {
       wasm = null; // after a crash its memory can't be trusted
-      return { mistake: { line: 0, message: String(e), hint: "", file: "" } };
+      return { crashed: true, mistake: { line: 0, message: String(e), hint: "", file: "" } };
     }
   }
   return {

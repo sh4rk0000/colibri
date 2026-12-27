@@ -271,6 +271,9 @@ impl Screen for Editor {
             }
         }
     }
+    fn too_far(&mut self, problem: &str) {
+        self.say("stderr", &format!("{problem}\n"));
+    }
     fn ended(&mut self, _: &Run<Real>) -> Go {
         Go::Quit
     }
@@ -317,6 +320,12 @@ impl Screen for Editor {
 }
 
 pub fn start() {
+    step::our_mistake(|t| {
+        for m in [format!("\"event\":\"output\",\"body\":{{\"category\":\"stderr\",\"output\":{}}}", text(&format!("{t}\n"))), "\"event\":\"terminated\"".into()] {
+            let m = format!("{{\"seq\":0,\"type\":\"event\",{m}}}");
+            print!("Content-Length: {}\r\n\r\n{m}", m.len());
+        }
+    });
     let mut e = Editor { news: listen(), count: 0, files: Files::default(), lines: HashSet::new(), marks: HashSet::new(), shown: 0, sent: 0, why: "entry", known: vec![], over: false };
     let mut program = None;
     let mut entry = 1;

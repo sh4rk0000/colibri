@@ -351,7 +351,7 @@ export default {
     badName: "Only letters, digits and _, starting with a letter", takenName: "This name is already taken", wordName: "Colibri already uses this word",
     otherColor: "Another color", value: "Value", places: "Put here:", typed: "Something else",
     textHelp: "The same program, in Colibri. You can change it here too.", textBad: "The blocks are waiting for you to fix this.",
-    steps: "Step by step", step: "Step {0}", back: "Back", nextStep: "Next step", pause: "Pause", goOn: "Go on", speed: "Speed", inFunction: "In {0}", mainProgram: "In the program", emptyList: "empty", far: "That is a lot of steps! Press Run to see the end", stepWindow: "Step by step, the program's window is not shown and no keys are pressed.",
+    steps: "Step by step", step: "Step {0}", back: "Back", nextStep: "Next step", pause: "Pause", goOn: "Go on", speed: "Speed", inFunction: "In {0}", mainProgram: "In the program", emptyList: "empty", far: "That is a lot of steps! Press Run to see the end", stepWindow: "Step by step, the program's window is not shown and no keys are pressed.", noSteps: "Blockibri can't show this program step by step. It is our fault, not yours: press Run to see what it does.",
     line: "Line {0}: ", makeIt: "Make the variable {0}", onBlock: "Here", hint: "Hint: ",
     ready: "Press Run to see what your program does.", running: "Running…", waiting: "Your turn: answer below", done: "Finished", stopped: "Stopped", failed: "Stopped by a mistake", nothingShown: "Your program finished, but it showed nothing. Try the “show” block.",
     answer: "Your answer", send: "Answer", window: "Your program opened its own window.",

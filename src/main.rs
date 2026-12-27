@@ -650,9 +650,17 @@ fn start() {
     }
 }
 
+/// Where our stack is nearly full: 1/8 of it is left.
+static STACK_END: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn main() {
     // deep programs need a deep stack; a small computer can refuse the biggest one
-    let t = [30, 28, 26].iter().find_map(|n| std::thread::Builder::new().stack_size(1 << n).spawn(start).ok());
+    let run = |size: usize| {
+        let top = 0u8;
+        STACK_END.store((&raw const top as usize).saturating_sub(size / 8 * 7), std::sync::atomic::Ordering::Relaxed);
+        start()
+    };
+    let t = [30, 28, 26].iter().find_map(|n| std::thread::Builder::new().stack_size(1 << n).spawn(move || run(1 << n)).ok());
     if t.expect("start").join().is_err() {
         exit(101);
     }

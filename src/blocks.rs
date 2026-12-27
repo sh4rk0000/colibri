@@ -378,7 +378,7 @@ impl Server {
         drop(input);
         let out = child.wait_with_output().map_err(start)?;
         if out.stdout.is_empty() {
-            return Err("this program can't be shown step by step".into()); // it needs too much memory, for example
+            return Ok("{\"crashed\":true}".into()); // it needs too much memory, or it is a mistake of ours
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
@@ -564,7 +564,7 @@ fn steps(name: &str) {
     let mut files = syntax::Files::default();
     files.ready.push((path.canonicalize().unwrap_or(path), text));
     let out = match syntax::parse(&mut files, Path::new(name)).and_then(check::check) {
-        Ok(c) => trace::trace(&c, wanted, crate::step::disk),
+        Ok(c) => trace::trace(&c, wanted, crate::step::disk, Some(crate::step::deepest())),
         Err(e) => tree::mistake(&files, &e, &language::say),
     };
     print!("{out}");

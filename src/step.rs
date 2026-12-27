@@ -32,6 +32,10 @@ pub enum Go {
 pub trait Screen {
     /// Before the line `at`. `problem`: what goes wrong at this line.
     fn stopped(&mut self, run: &Run<Real>, at: Pos, problem: Option<&str>) -> Go;
+    /// The program stopped there, but it is too far to look at it.
+    fn too_far(&mut self, problem: &str) {
+        std::eprintln!("{problem}");
+    }
     /// The program is over.
     fn ended(&mut self, run: &Run<Real>) -> Go;
     /// `question`: what the program has just written.
@@ -161,6 +165,19 @@ fn web(address: &str, method: &str, headers: &str, data: &str) -> Result<String,
     }
 }
 
+/// The interpreter can have mistakes of its own. Nobody who learns should read what Rust says about them.
+pub fn our_mistake(say: impl Fn(&str) + Send + Sync + 'static) {
+    std::panic::set_hook(Box::new(move |_| {
+        say(&language::say("Sorry, this is a mistake of `coli step`, not of your program: to run it without the steps, use `coli run`"));
+        std::process::exit(101);
+    }));
+}
+
+/// About as deep as a real program can go. See `Run::deepest`.
+pub fn deepest() -> (u32, usize) {
+    (100_000, crate::STACK_END.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// How many steps we remember to go back.
 const MOST: usize = 30_000_000;
 
@@ -173,7 +190,7 @@ struct Walk<'s> {
     /// How many functions were running where the user said `go`.
     deep: usize,
     /// The same for each step.
-    depths: Rc<RefCell<Vec<u16>>>,
+    depths: Rc<RefCell<Vec<u32>>>,
     /// The steps at a marked place.
     marked: Rc<RefCell<Vec<usize>>>,
     back: Rc<Cell<Option<usize>>>,
@@ -187,7 +204,7 @@ impl<'s> Steps<Real<'s>> for Walk<'s> {
         }
         let deep = run.depth();
         if self.depths.borrow().len() < self.count.min(MOST) {
-            self.depths.borrow_mut().push(deep as u16);
+            self.depths.borrow_mut().push(deep as u32);
         }
         let mut stops = self.count == self.target
             || match self.go {
@@ -226,7 +243,7 @@ impl<'s> Steps<Real<'s>> for Walk<'s> {
     }
 }
 /// The line before this one, without the inside of the functions that it called.
-fn before(depths: &[u16], count: usize, deep: usize) -> usize {
+fn before(depths: &[u32], count: usize, deep: usize) -> usize {
     let near = count.min(depths.len() + 1);
     (1..near).rev().find(|n| depths[n - 1] as usize <= deep).unwrap_or(1)
 }
@@ -244,6 +261,7 @@ pub fn walk(c: &Checker, names: &[String], screen: &mut dyn Screen, args: &[Stri
         let world = Real { screen: screen.clone(), kept: kept.clone(), used: 0, jumped: 0.0, window: NoWindow::default(), out: Default::default() };
         let back = Rc::new(Cell::new(None));
         let mut run = Run::new(c, world, seed, args.to_vec());
+        run.deepest = deepest();
         let go = Go::On(None);
         run.steps = Some(Box::new(Walk { screen: screen.clone(), count: 0, target, go, deep: 0, depths: depths.clone(), marked: marked.clone(), back: back.clone(), problem: problem.take() }));
         let end = run.run();
@@ -260,13 +278,13 @@ pub fn walk(c: &Checker, names: &[String], screen: &mut dyn Screen, args: &[Stri
                 target = seen;
                 let text = language::say(&text).replace('\0', &msg); // already translated, or from the program
                 if seen == 0 || seen >= MOST {
-                    std::eprintln!("{text}");
+                    screen.borrow_mut().too_far(&text);
                     return;
                 }
                 problem = Some(text);
             }
             End::Done | End::NoAnswer => match screen.borrow_mut().ended(&run) {
-                Go::Back => target = seen,
+                Go::Back => target = before(&depths.borrow(), seen + 1, 0),
                 _ => return,
             },
             End::Quit => return,
@@ -392,7 +410,10 @@ impl Screen for Terminal<'_> {
     fn stopped(&mut self, run: &Run<Real>, at: Pos, problem: Option<&str>) -> Go {
         self.steps += 1;
         self.draw(run, Some(at), problem);
-        self.choose()
+        match self.choose() {
+            Go::Out if run.depth() == 0 => Go::Next, // out of nothing: a game would go on for ever
+            go => go,
+        }
     }
     fn ended(&mut self, run: &Run<Real>) -> Go {
         self.draw(run, None, None);
@@ -629,7 +650,15 @@ pub fn start(args: &[String]) {
         eprintln!("{WINDOW}");
     }
     let color = std::io::stdout().is_terminal() && std::io::stdin().is_terminal();
-    let mut t = Terminal { files: &files, keyboard: Keyboard::new(), old: HashMap::new(), color, steps: 0 };
+    let keyboard = Keyboard::new();
+    let (raw, before) = (keyboard.raw, keyboard.before);
+    our_mistake(move |t| {
+        if raw {
+            system::put_back(&before);
+        }
+        std::eprintln!("\n{t}");
+    });
+    let mut t = Terminal { files: &files, keyboard, old: HashMap::new(), color, steps: 0 };
     walk(&c, &files.names, &mut t, &args[1..], 1);
 }
 pub const WINDOW: &str = "Step by step, the window is not shown: no key is down, and the mouse is at 0, 0.";

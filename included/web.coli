@@ -45,6 +45,24 @@ func escape(t)
 
 # ---------------------------------------------------------------- your own site
 
+# A file that a visitor sent with a form.
+thing File
+    site = -1
+    id = 0
+    name = ""                # the one that it had there: it can be anything
+    safe_name = ""           # the same, but it can't do harm in a path or in a page
+    size = 0                 # in bytes
+    type = ""                # "image/png": what the visitor says, it is perhaps not true
+
+    # Keeps it, and gives the path where it is: when there is already a file with this name, it
+    # becomes cat-2.jpg. With `replace`, it takes the place of the old one.
+    func save(path, replace = false)
+        return _site_save(site, id, path, replace)
+
+    # What is inside, for a file with text.
+    func read()
+        return _site_file_text(site, id)
+
 # What somebody asks for.
 thing Page
     site = -1
@@ -65,9 +83,22 @@ thing Page
     # The same when a name comes several times.
     func all(name)
         found = _web_fields(query, name)
-        if header("Content-Type").lower().starts_with("application/x-www-form-urlencoded")
+        kind = header("Content-Type").lower()
+        if kind.starts_with("application/x-www-form-urlencoded") or kind.starts_with("multipart/form-data")
             found = _web_fields(body, name) + found
         return found
+
+    # A file of a form. Its size is 0 when there is none.
+    func file(name)
+        found = files(name)
+        return found[0] if len(found) > 0 else File()
+
+    # All of them, for <input type="file" multiple>.
+    func files(name)
+        waiting()
+        t = _site_uploads(site)
+        all = [File(site, number(t[i * 6 + 1]), t[i * 6 + 2], t[i * 6 + 3], number(t[i * 6 + 4]), t[i * 6 + 5]) for i in 0 to len(t) / 6 - 1 if t[i * 6] == name]
+        return [f for f in all if f.name != "" or f.size > 0]
 
     func header(name, start = "")
         found = _web_headers(head, name)
@@ -88,6 +119,9 @@ thing Page
         life = "; Max-Age={round(days * 86400)}" if days > 0 else ""
         if t == ""
             life = "; Max-Age=0"
+        waiting()
+        if _site_part(site, 6) == "https"
+            life += "; Secure"
         set_header("Set-Cookie", "{_web_encode(name)}={_web_encode(t)}; Path=/; HttpOnly; SameSite=Lax{life}")
 
     func answer(content, status = 200, type = "text/html; charset=utf-8")
@@ -157,10 +191,26 @@ thing Site
         _site_close(id)
         last.answered = true
 
-# Only this computer can see the site, unless `everybody` is true.
-func serve(port = 8000, everybody = false)
-    s = _site_open(port, everybody)
+# Only this computer can see the site, unless `everybody` is true. Nobody can send more than `max_mb` at once.
+func serve(port = 8000, everybody = false, max_mb = 10)
+    s = _site_open(port, everybody, max_mb)
+    return started(s, "http")
+
+# The same with https: nobody on the way can read or change what goes through. The two files are the
+# ones that you got for the name of your site; they are read again when they change. Without them, the
+# site makes a certificate for tests: localhost.crt. `redirect = 80` also opens this port, and sends
+# from there to https.
+func serve_https(port = 8443, certificate = "", key = "", everybody = false, redirect = 0, max_mb = 10)
+    s = _site_open(port, everybody, max_mb)
+    try
+        _site_https(s, certificate, key, redirect)
+    catch error
+        _site_close(s)
+        fail(error)
+    return started(s, "https")
+
+func started(s, kind)
     p = _site_port(s)
-    site = Site(id = s, port = p, address = "http://localhost:{p}")
+    site = Site(id = s, port = p, address = "{kind}://localhost:{p}")
     site.folders.clear()
     return site

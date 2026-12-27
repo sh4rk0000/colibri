@@ -32,7 +32,7 @@ const NOT_MESSAGES: &[&str] = &[
     // the value of a number
     "not a number",
     // the answers of a tool, of a file, of a site
-    "curl -q -K -", "colibri store 1", "colibri store ",
+    "#define HTTPS 1", "curl -q -K -", "colibri store 1", "colibri store ",
     "<script type=\"text/plain\" id=\"program\">\u{1}</script>", "<script type=\"text/plain\" data-file=\"\u{1}\">\u{1}</script>", "fmt ", "ctrl ", "shift ",
     // what `coli blocks` says to the browser, before the page itself
     "HTTP/1.1 200 r", "HTTP/1.1 \u{1} r", "Content-Type: \u{1}r", "Content-Type: application/x-ndjsonr", "Content-Length: \u{1}r",

@@ -756,6 +756,8 @@ can't start the C compiler ({reason})
     impossible de lancer le compilateur C ({reason})
 this is a bug in Colibri, not in your program. The C file is {file}
     c'est un bug de Colibri, pas de ton programme. Le fichier C est {file}
+can't prepare https for this program: is the disk full? If not, this is a bug in Colibri
+    impossible de préparer https pour ce programme : le disque est plein ? Sinon, c'est un bug de Colibri
 can't start the program ({reason})
     impossible de lancer le programme ({reason})
 I can't tidy {file} without changing what it does, so I left it. This is a bug in Colibri
@@ -1113,6 +1115,34 @@ the header "{name}" is written by `answer` itself: give it a type
     l'en-tête "{name}" est écrit par `answer` : donne-lui un type
 this site was closed
     ce site est fermé
+max_mb is a number from 1 to 1000000, not {number}
+    max_mb est un nombre de 1 à 1000000, pas {number}
+nobody sent this file (look first if its size is above 0)
+    personne n'a envoyé ce fichier (regarde d'abord si sa taille est au-dessus de 0)
+this file is gone: save it before the answer
+    ce fichier n'est plus là : enregistre-le avant de répondre
+can't read what was sent ({reason})
+    impossible de lire ce qui a été envoyé ({reason})
+the name of this file is broken
+    le nom de ce fichier est cassé
+"{file}" is not a certificate that can be used here (it must start with -----BEGIN CERTIFICATE-----)
+    "{file}" n'est pas un certificat qui marche ici (il doit commencer par -----BEGIN CERTIFICATE-----)
+"{file}" is not the key of a certificate (it must have a line -----BEGIN PRIVATE KEY-----)
+    "{file}" n'est pas la clé d'un certificat (il doit avoir une ligne -----BEGIN PRIVATE KEY-----)
+the key "{file}" has a password, and the site can't ask for it: save it without one
+    la clé "{file}" a un mot de passe, et le site ne peut pas le demander : enregistre-la sans mot de passe
+the key "{file}" is not the one of the certificate "{file2}"
+    la clé "{file}" n'est pas celle du certificat "{file2}"
+"localhost.crt" and "localhost.key" go together: delete the one that is alone
+    "localhost.crt" et "localhost.key" vont ensemble : supprime celui qui est tout seul
+can't make a certificate
+    impossible de fabriquer un certificat
+can't start https on this computer
+    impossible de démarrer https sur cet ordinateur
+the certificate in "{file}" is too old, browsers will refuse it
+    le certificat de "{file}" est trop vieux, les navigateurs vont le refuser
+the new certificate in "{file}" doesn't work, the site goes on with the old one
+    le nouveau certificat de "{file}" ne marche pas, le site continue avec l'ancien
 nobody asked for this page
     personne n'a demandé cette page
 this page already has its answer

@@ -5,6 +5,7 @@
 - **[Blockibri](https://sh4rk0000.github.io/colibri/blocks/)**: move blocks, and they become a real Colibri program. In your browser without installing anything, games included, or on your computer with `coli blocks`.
 - **`coli build --web game.coli`** makes one web page that plays your game or your program in any recent browser, on phones too. [Some games to try](https://sh4rk0000.github.io/colibri/games.html).
 - **`coli find`** and [the page Packages](https://sh4rk0000.github.io/colibri/packages/) show the packages of everybody. Six new official ones: `dates`, `pattern`, `terminal`, `luck`, `markdown`, `tiles`.
+- **`web.serve`** also takes the files that visitors send (`page.file("photo").save(...)`), and **`web.serve_https`** makes the same site with https. Try [`examples/photos.coli`](https://github.com/sh4rk0000/colibri/blob/main/examples/photos.coli).
 - **[The page to try Colibri](https://sh4rk0000.github.io/colibri/)** now runs games and windows too.
 
 ## Install

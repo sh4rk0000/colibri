@@ -11,44 +11,43 @@ pub struct Included {
     /// What only serves inside the module: a program can't use it, and no message shows it.
     pub hidden: &'static [&'static str],
 }
+/// The page to try Colibri runs programs without C: there, these files would only be weight.
+macro_rules! c {
+    ($($file:literal),*) => { if cfg!(target_arch = "wasm32") { "" } else { concat!($(include_str!($file)),*) } };
+}
 /// A module comes after those that it imports.
 pub const ALL: &[Included] = &[
     Included {
         name: "json",
         text: include_str!("../included/json.coli"),
-        c: include_str!("../included/json.c"),
+        c: c!("../included/json.c"),
         hidden: &["to_number", "Json.value", "Json.names", "Json.parts", "Json.look", "Json.follow", "Json.place"],
     },
     Included {
         name: "net",
         text: include_str!("../included/net.coli"),
-        c: include_str!("../included/net.c"),
+        c: c!("../included/net.c"),
         hidden: &["Client.id", "Server.id", "Udp.id"],
     },
     Included {
         name: "web",
         text: include_str!("../included/web.coli"),
-        c: include_str!("../included/web.c"),
+        c: c!("../included/web.c"),
         hidden: &[
-            "ask_for", "Page.site", "Page.head", "Page.more", "Page.answered", "Page.waiting", "Folder", "Site.id",
-            "Site.folders", "Site.last", "Site.sent",
+            "ask_for", "File.site", "File.id", "Page.site", "Page.head", "Page.more", "Page.answered", "Page.waiting", "Folder", "Site.id",
+            "Site.folders", "Site.last", "Site.sent", "started",
         ],
     },
     Included {
         name: "store",
         text: include_str!("../included/store.coli"),
-        c: include_str!("../included/store.c"),
+        c: c!("../included/store.c"),
         hidden: &["ready", "Store.id", "Store.values"],
     },
     Included {
         name: "game",
         text: include_str!("../included/game.coli"),
-        c: concat!(
-            include_str!("../included/game.c"),
-            include_str!("../included/game_pictures.c"),
-            include_str!("../included/game_sound.c"),
-            include_str!("../included/game_system.c")
-        ),
+        c: c!("../included/game.c", "../included/game_pictures.c", "../included/game_sound.c", "../included/game_system.c"),
         hidden: &[],
     },
     Included {
@@ -104,7 +103,11 @@ const NATIVES: &[Native] = &[
     n("_web_cookies", "tt", 'T'),
     n("_web_header", "tt", 't'),
     n("_web_place", "t", 't'),
-    n("_site_open", "ib", 'i'),
+    n("_site_open", "ibi", 'i'),
+    n("_site_https", "itti", ' '),
+    n("_site_uploads", "i", 'T'),
+    n("_site_file_text", "ii", 't'),
+    n("_site_save", "iitb", 't'),
     n("_site_port", "i", 'i'),
     n("_site_next", "id", 'b'),
     n("_site_part", "ii", 't'),

@@ -159,6 +159,12 @@ for i in 1 to 3
     add_score(level)
     level += 1
 show()
+for i in 1 to 4
+    score += i
+    add_score(i * 10)
+    if score > 100
+        score -= 50
+show()
 func climb(to)
     global level, score
     while true

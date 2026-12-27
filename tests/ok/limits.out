@@ -4,6 +4,16 @@ this whole number is too big (the limit is about 9 billion billion)
 small big -9223372036854775808 -9223372036854775806 9223372036854775805 9223372036854775807
 this whole number is too big (the limit is about 9 billion billion)
 this whole number is too big (the limit is about 9 billion billion)
+0 this whole number is too big (the limit is about 9 billion billion)
+1 this whole number is too big (the limit is about 9 billion billion)
+2 this whole number is too big (the limit is about 9 billion billion)
+3 this whole number is too big (the limit is about 9 billion billion)
+4 this whole number is too big (the limit is about 9 billion billion)
+5 this whole number is too big (the limit is about 9 billion billion)
+6 this whole number is too big (the limit is about 9 billion billion)
+7 this whole number is too big (the limit is about 9 billion billion)
+8 this whole number is too big (the limit is about 9 billion billion)
+[8, 7, 12, 13, 8, 0, 12, 12, 12] [-12, -13, -8, -7, -12, 0, 0, 0, -8]
 7 9223372036854775807 9223372036854775807
 this whole number is too big (the limit is about 9 billion billion)
 -9223372036854775808 -9223372036854775808 -9223372036854775808
@@ -45,3 +55,5 @@ true
 9223372036854775807 -9223372036854775808 9223372036854775807
 this whole number is too big (the limit is about 9 billion billion)
 2 1.5 2 0 true
+7
+this whole number is too big (the limit is about 9 billion billion)

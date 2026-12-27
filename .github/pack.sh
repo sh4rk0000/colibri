@@ -4,7 +4,7 @@ set -e
 temp=${RUNNER_TEMP:-$(mktemp -d)}/pack
 rm -rf colibri "$temp" && mkdir -p colibri "$temp/home"
 cp "target/$2/release/coli"* colibri/ && rm -f colibri/*.d colibri/*.pdb
-cp -r examples GUIDE.md GUIDE.fr.md LICENSE toolchain/zig colibri/
+cp -r examples GUIDE.md GUIDE.fr.md LICENSE LICENSES.txt toolchain/zig colibri/
 
 # as somebody who just installed it: nothing of this computer, and no other compiler
 alone() { env -u COLIBRI_CACHE COLIBRI_LANG=en COLIBRI_ZIG="$zig" HOME="$temp/home" XDG_CACHE_HOME="$temp/home" LOCALAPPDATA="$temp/home" "$@"; }

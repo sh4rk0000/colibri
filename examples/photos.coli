@@ -1,0 +1,39 @@
+# A photo album: everybody can add pictures to it. Run it, then open http://localhost:8000.
+# With `coli run photos.coli https`, the address is https://localhost:8443: the browser warns, because
+# the certificate was made here. Say yes only because it is your own site.
+import web
+
+make_folder("photos")
+secure = "https" in args()
+site = web.serve_https(max_mb = 50) if secure else web.serve(8000, max_mb = 50)
+site.files("photos", "/photos")
+print("Open {site.address}   (Ctrl+C to stop)")
+
+style = """
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Photos</title>
+<style>
+body \{ font: 18px system-ui; max-width: 60em; margin: 2em auto; padding: 0 1em; background: #fffaf0; color: #333 }
+img \{ height: 180px; border-radius: 12px; margin: 4px; box-shadow: 0 2px 8px #0002 }
+button \{ font: inherit; background: #0a8f6c; color: white; border: 0; border-radius: 8px; padding: .4em 1em }
+</style>
+"""
+
+func home()
+    pictures = ["<img src=\"/photos/{web.encode(f)}\">" for f in list_files("photos")]
+    return style + """
+<h1>Photos</h1>
+<form method="post" action="/add" enctype="multipart/form-data">
+<input type="file" name="photo" accept="image/*" multiple required> <button>Add</button>
+</form>
+""" + pictures.join("\n")
+
+repeat
+    page = site.next()
+    if page.path == "/"
+        page.answer(home())
+    elif page.path == "/add" and page.method == "POST"
+        for photo in page.files("photo")
+            if photo.type.starts_with("image/")
+                photo.save("photos/{photo.safe_name}")      # a second cat.png becomes cat-2.png
+        page.redirect("/")

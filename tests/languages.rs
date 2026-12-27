@@ -30,7 +30,7 @@ const NOT_MESSAGES: &[&str] = &[
     // the value of a number
     "not a number",
     // the answers of a tool, of a file, of a site
-    "curl -q -K -", "colibri store 1", "fmt ", "ctrl ", "shift ",
+    "#define HTTPS 1", "curl -q -K -", "colibri store 1", "fmt ", "ctrl ", "shift ",
 ];
 
 fn root() -> &'static Path {

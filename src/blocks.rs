@@ -5,7 +5,7 @@
 
 use crate::{check, language, stop, syntax, tidy, trace, tree};
 use std::hash::{BuildHasher, Hash, Hasher};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -422,14 +422,15 @@ impl Server {
         if !ask.get("language").is_empty() {
             cmd.env("COLIBRI_LANG", ask.get("language"));
         }
-        let made = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+        let (shown, ours) = std::io::pipe()?;
+        let made = cmd.stdin(Stdio::piped()).stdout(ours.try_clone()?).stderr(Stdio::piped()).spawn();
+        drop(cmd); // it holds the pipe too, that would never end
         let mut child = match made {
             Ok(c) => c,
             Err(e) => return no(&mut c, format!("can't start the program ({e})")),
         };
-        let (tell, news) = mpsc::sync_channel::<(&str, Vec<u8>)>(16);
-        listen("out", child.stdout.take().unwrap(), tell.clone());
-        listen("bad", child.stderr.take().unwrap(), tell);
+        let (tell, news) = mpsc::sync_channel(16);
+        listen(shown, ours, child.stderr.take().unwrap(), &self.secret, tell);
         let input = child.stdin.take();
         let mine = Arc::new(Mutex::new(Running { child, input }));
         *self.running.lock().unwrap() = Some(mine.clone());
@@ -469,22 +470,57 @@ fn kill(child: &mut Child) {
     let _ = child.kill();
 }
 
-/// Sends what a program shows, never half a letter.
-fn listen(kind: &'static str, mut from: impl Read + Send + 'static, to: mpsc::SyncSender<(&'static str, Vec<u8>)>) {
+/// Sends what a program shows and its mistakes, in the order that it wrote them. They come by two
+/// pipes, but when a mistake is there, all that was shown before is already in the first one: we add
+/// a mark after it, that nobody can guess, and the mistake is sent when the mark comes out.
+fn listen(mut shown: PipeReader, mut ours: PipeWriter, mut wrong: impl Read + Send + 'static, secret: &str, to: mpsc::SyncSender<(&'static str, Vec<u8>)>) {
+    let mark = [b"\xff", secret.as_bytes()].concat(); // this byte is never in a text
+    let (tell, told) = mpsc::sync_channel(16);
+    let same = mark.clone();
     std::thread::spawn(move || {
         let (mut kept, mut room) = (vec![], [0; 8192]);
-        while let Ok(n) = from.read(&mut room) {
+        while let Ok(n) = wrong.read(&mut room) {
             kept.extend_from_slice(&room[..n]);
-            let whole = match std::str::from_utf8(&kept) {
-                Err(e) if e.error_len().is_none() && n > 0 => e.valid_up_to(),
-                _ => kept.len(),
-            };
-            let rest = kept.split_off(whole);
-            if !kept.is_empty() && to.send((kind, std::mem::replace(&mut kept, rest))).is_err() || n == 0 {
+            let text = letters(&mut kept, n == 0);
+            if !text.is_empty() && (tell.send(text).is_err() || ours.write_all(&same).is_err()) || n == 0 {
+                break; // and the first pipe can end, because `ours` goes away
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        let (mut kept, mut room) = (vec![], [0; 8192]);
+        while let Ok(n) = shown.read(&mut room) {
+            kept.extend_from_slice(&room[..n]);
+            loop {
+                // the mark, or its start when the rest was not read yet
+                let place = (0..kept.len()).find(|i| kept[*i] == mark[0] && mark.starts_with(&kept[*i..kept.len().min(i + mark.len())]));
+                if let Some(i) = place.filter(|i| i + mark.len() <= kept.len()) {
+                    let before: Vec<u8> = kept.drain(..i + mark.len()).take(i).collect();
+                    let Ok(mistake) = told.recv() else { return };
+                    if !before.is_empty() && to.send(("out", before)).is_err() || to.send(("bad", mistake)).is_err() {
+                        return;
+                    }
+                    continue;
+                }
+                let later = kept.split_off(place.unwrap_or(kept.len()));
+                let text = letters(&mut kept, n == 0);
+                kept.extend(later);
+                if !text.is_empty() && to.send(("out", text)).is_err() || n == 0 {
+                    return;
+                }
                 break;
             }
         }
     });
+}
+/// Takes what can be sent: not the start of a letter, except at the `end`.
+fn letters(kept: &mut Vec<u8>, end: bool) -> Vec<u8> {
+    let whole = match std::str::from_utf8(kept) {
+        Err(e) if e.error_len().is_none() && !end => e.valid_up_to(),
+        _ => kept.len(),
+    };
+    let rest = kept.split_off(whole);
+    std::mem::replace(kept, rest)
 }
 
 fn steps(name: &str) {

@@ -180,6 +180,40 @@ fn it_saves_and_runs() {
     assert_eq!(next(&mut r), "{\"end\":0}");
 }
 
+/// The page reads slowly, so the end of what the program shows is still on its way when it fails.
+#[test]
+fn a_mistake_comes_after_what_was_shown() {
+    let b = Blocks::start("order");
+    let run = |program: &str, wait: u64| {
+        let c = b.send(&format!("POST {}api/run?name=a.coli", b.base), &format!("Host: {}\r\n", b.host), program);
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        let lines = BufReader::new(c).lines().map(|l| l.unwrap()).filter(|l| l.starts_with('{'));
+        // all that is of the same kind together: (out, "..."), (bad, "..."), (end, "1")
+        let mut all: Vec<(String, String)> = vec![];
+        for l in lines {
+            let (kind, text) = l[2..l.len() - 1].split_once("\":").unwrap();
+            let text = text.trim_matches('"');
+            match all.last_mut().filter(|a| a.0 == kind) {
+                Some(a) => a.1 += text,
+                None => all.push((kind.into(), text.into())),
+            }
+        }
+        all
+    };
+    let bad = |all: &[(String, String)]| all.iter().map(|a| a.0.as_str()).collect::<Vec<_>>() == ["out", "bad", "end"] && all[1].1.starts_with("Error on line 3: ") && all[2].1 == "1";
+    // more than all the pipes and the network can hold, with letters of two bytes
+    let all = run("for i in 1 to 9000\n    print(\"é\" * 499 + \"!\")\nfail(\"no\")\n", 1000);
+    let kinds: Vec<_> = all.iter().map(|a| (&a.0, a.1.len())).collect();
+    assert!(bad(&all) && all[0].1 == ("é".repeat(499) + "!\\n").repeat(9000), "{kinds:?}");
+    let all = run("x = [1]\nx.clear()\nx.pop()\n", 0);
+    assert!(all[0].0 == "bad" && all[0].1.starts_with("Error on line 3: ") && all[1].0 == "end", "{all:?}");
+    // what is read at once, 8192 bytes, ends in a letter or in what tells where the mistake goes
+    for _ in 0..30 {
+        let all = run("print(\"one\")\nwrite(\"x\" * random(8150, 8190) + \"é\")\nfail(\"no\")\n", 0);
+        assert!(bad(&all) && all[0].1.trim_start_matches("one\\n").trim_start_matches('x') == "é", "{all:?}");
+    }
+}
+
 #[test]
 fn it_stops_with_its_page() {
     let mut b = Blocks::start("stop");

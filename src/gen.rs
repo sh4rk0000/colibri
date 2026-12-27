@@ -930,8 +930,8 @@ impl Gen<'_> {
             self.call_c(true, "wait_seconds(0)", None);
         }
     }
-    /// The lines to do are found with simple tests when all the values are written in the program.
-    /// If not, `w` is the number of the first case that fits, found before.
+    /// Numbers and letters written in the program are simple tests, that the C compiler puts together.
+    /// For the others, the first value that fits jumps to the lines of its case.
     fn match_stmt(&mut self, what: &Expr, cases: &[Case], other: &Option<Vec<Stmt>>) {
         let t = self.ty_of(what);
         let x = self.expr(what);
@@ -939,22 +939,20 @@ impl Gen<'_> {
         let values = || cases.iter().enumerate().flat_map(|(i, c)| c.values.iter().map(move |v| (i, v)));
         let text = |v: &Expr| if let Kind::Text(s) = &v.kind { Some(s.clone()) } else { None };
         let byte = self.letter(what).cloned().filter(|_| values().all(|(_, v)| text(v).is_some_and(|s| s.len() == 1 && s.is_ascii())));
-        let tests: Vec<String> = if t == Ty::Int && values().all(|(_, v)| whole(v).is_some()) {
-            let one = |r: Range| if r.0 == r.1 { format!("{x} == INT64_C({})", r.0) } else { format!("{x} >= INT64_C({}) && {x} <= INT64_C({})", r.0, r.1) };
-            cases.iter().map(|c| c.values.iter().filter_map(whole).map(one).collect::<Vec<_>>().join(" || ")).collect()
-        } else if let Some(byte) = byte {
-            let one = |v: &Expr| format!("{byte} == {}", text(v).unwrap().as_bytes()[0]);
-            cases.iter().map(|c| c.values.iter().map(one).collect::<Vec<_>>().join(" || ")).collect()
+        let m = format!("m{}", self.new_tmp());
+        let simple: Option<Box<dyn Fn(&Expr) -> String>> = if t == Ty::Int && values().all(|(_, v)| whole(v).is_some()) {
+            Some(Box::new(|v| match whole(v).unwrap() {
+                (a, z) if a == z => format!("{x} == INT64_C({a})"),
+                (a, z) => format!("{x} >= INT64_C({a}) && {x} <= INT64_C({z})"),
+            }))
         } else {
-            let w = self.new_tmp();
-            let (new, w) = self.var("int64_t ", &w);
-            let none = cases.len();
-            self.line(&format!("{new}{w} = {none};"));
+            byte.map(|b| Box::new(move |v: &Expr| format!("{b} == {}", text(v).unwrap().as_bytes()[0])) as _)
+        };
+        if simple.is_none() {
             if t == Ty::Text && values().all(|(_, v)| text(v).is_some()) {
-                self.text_match(&x, values().map(|(i, v)| (i, text(v).unwrap())).collect(), &w);
+                self.text_match(&x, values().map(|(i, v)| (i, text(v).unwrap())).collect(), &m);
             } else {
                 for (i, v) in values() {
-                    self.line(&format!("if ({w} == {none}) {{"));
                     let test = if let Kind::Range(a, b, _) = &v.kind {
                         let (a, b) = (self.expr(a), self.expr(b));
                         format!("{x} >= {a} && {x} <= {b}")
@@ -962,11 +960,11 @@ impl Gen<'_> {
                         let y = self.expr(v);
                         self.equal(&x, &t, &y)
                     };
-                    self.line(&format!("if ({test}) {w} = {i};\n}}"));
+                    self.line(&format!("if ({test}) goto {m}_{i};"));
                 }
             }
-            (0..none).map(|i| format!("{w} == {i}")).collect()
-        };
+            self.line(&format!("goto {m}_else;"));
+        }
         let before = self.now.clone();
         // what is true after the ways already written, and whether they all stop before
         let (mut after, mut dead) = (HashMap::new(), true);
@@ -976,32 +974,43 @@ impl Gen<'_> {
                 self.compare(what, Op::Ge, all);
                 self.compare(what, Op::Le, all);
             }
-            self.line(&format!("{} ({}) {{", if i > 0 { "} else if" } else { "if" }, tests[i]));
+            match &simple {
+                Some(test) => {
+                    let tests: Vec<String> = c.values.iter().map(test).collect();
+                    self.line(&format!("{} ({}) {{", if i > 0 { "} else if" } else { "if" }, tests.join(" || ")));
+                }
+                None => self.line(&format!("{m}_{i}: {{")),
+            }
             self.block(&c.body);
+            if simple.is_none() {
+                self.line(&format!("goto {m}_end;\n}}"));
+            }
             self.join(after, dead);
             (after, dead) = (std::mem::take(&mut self.now), std::mem::replace(&mut self.dead, false));
         }
         self.now = before;
-        self.line("} else {");
+        self.line(&if simple.is_some() { "} else {".into() } else { format!("{m}_else: {{") });
         if let Some(b) = other {
             self.block(b);
         } else if complete(cases, other) {
             self.line("__builtin_unreachable();");
             self.dead = true;
         }
-        self.line("}");
+        self.line(&if simple.is_some() { "}".into() } else { format!("}}\n{m}_end: ;") });
         self.join(after, dead);
     }
-    /// The first text that is equal to `x`: looks at the length first.
-    fn text_match(&mut self, x: &str, all: Vec<(usize, String)>, w: &str) {
+    /// Goes to the case of the first text that is equal to `x`: looks at the length first.
+    fn text_match(&mut self, x: &str, all: Vec<(usize, String)>, m: &str) {
         let mut sizes: Vec<usize> = all.iter().map(|(_, s)| s.len()).collect();
         sizes.sort();
         sizes.dedup();
         self.line(&format!("switch ({x}->len) {{"));
         for n in sizes {
-            let same = all.iter().filter(|(_, s)| s.len() == n);
-            let tests: Vec<String> = same.map(|(i, s)| format!("if (!memcmp({x}->data, {}, {n})) {w} = {i};", c_text(s))).collect();
-            self.line(&format!("case {n}:\n{}\nbreak;", tests.join("\nelse ")));
+            self.line(&format!("case {n}:"));
+            for (i, s) in all.iter().filter(|(_, s)| s.len() == n) {
+                self.line(&format!("if (!memcmp({x}->data, {}, {n})) goto {m}_{i};", c_text(s)));
+            }
+            self.line("break;");
         }
         self.line("}");
     }

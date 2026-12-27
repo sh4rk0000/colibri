@@ -237,3 +237,12 @@ func call(len)
 print(call(3))
 use_it = [f for f in [double]]
 print(use_it[0](2), (double)(3), (double if total > 0 else half)(4))
+func said(x)
+    print("said", x)
+    return x
+func five_of(x)
+    return 5
+func word_of(x)
+    return "word"
+for f in [five_of, word_of]
+    f(said(1))

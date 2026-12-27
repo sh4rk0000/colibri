@@ -7,6 +7,10 @@
 //! is needed before it is known (or when a whole number turns out to be a
 //! decimal), we write down what we learned as a "hint" and read the program
 //! again. The pass that needs no new hint is the good one.
+//!
+//! The type of a function that is a value is the set of the functions that can be
+//! there. It grows like a whole number becomes a decimal. A call of such a value
+//! checks each of them, so they need no type of their own.
 
 use crate::syntax::{self, *};
 use std::collections::{HashMap, HashSet};
@@ -124,8 +128,8 @@ pub struct Checker {
     calls_values: bool,
     /// Ready-to-use functions that are values: `abs` becomes a function that calls abs.
     ready: HashMap<(String, usize, u32), Rc<Func>>,
-    /// The call whose result is not used.
-    alone: u32,
+    /// The calls that are a whole line: nobody looks at what they give.
+    lines: HashSet<u32>,
     /// How the last function that is a value was written, for the messages.
     function: Kind,
 }
@@ -357,7 +361,7 @@ pub fn check(prog: Program) -> Res<Checker> {
     let mut c = Checker {
         calls_values: calls_values(&prog),
         ready: HashMap::new(),
-        alone: 0,
+        lines: HashSet::new(),
         function: Kind::SelfRef,
         prog: Rc::new(prog),
         nodes: vec![],
@@ -1137,7 +1141,7 @@ impl Checker {
     fn stmt(&mut self, cx: &mut Ctx, s: &Stmt) -> Res<()> {
         match &s.kind {
             Do::Expr(e) => {
-                self.alone = e.id;
+                self.lines.insert(e.id);
                 self.any(cx, e)?;
             }
             Do::Match(what, cases, other) => {
@@ -1734,10 +1738,9 @@ impl Checker {
         for x in a.list.iter().chain(a.named.iter().map(|x| &x.1)) {
             types.insert(x.id, self.given(cx, x)?);
         }
-        self.call_each(cx, e, all, a, &types)
+        self.call_each(cx, e, all, a, &types, !self.lines.contains(&e.id))
     }
-    fn call_each(&mut self, cx: &mut Ctx, e: &Expr, all: &[Fun], a: &Args, types: &HashMap<u32, Ty>) -> Res<Option<Ty>> {
-        let used = self.alone != e.id;
+    fn call_each(&mut self, cx: &mut Ctx, e: &Expr, all: &[Fun], a: &Args, types: &HashMap<u32, Ty>, used: bool) -> Res<Option<Ty>> {
         let mut found = vec![];
         for f in all {
             let list = f.thing.map_or(&self.prog.funcs, |k| &self.things[k].ast.methods);
@@ -2156,8 +2159,7 @@ impl Checker {
                 if let Ty::Func(all) = self.top(&t[0]) {
                     // it is called with each item, that has no expression of its own: `e` takes its place
                     let item = Args { list: vec![Expr { id: e.id, at: at(0), kind: Kind::SelfRef }], named: vec![] };
-                    self.alone = 0;
-                    let Some(key) = self.call_each(cx, e, &all, &item, &HashMap::from([(e.id, (**x).clone())]))? else {
+                    let Some(key) = self.call_each(cx, e, &all, &item, &HashMap::from([(e.id, (**x).clone())]), true)? else {
                         return err_hint(at(0), format!("`{}` gives no value back, so I can't sort with it", all[0].name), "it needs a `return`");
                     };
                     self.insts[cx.inst].types.insert(e.id, key.clone());

@@ -11,7 +11,7 @@ export function belongs(n, owner) {
   if (n.kind === "has") return false;
   return owner.kind === "program" || !["func", "thing", "import", "use"].includes(n.kind);
 }
-const VALUES = new Set(["number", "text", "bool", "name", "self", "join", "list", "map", "minus", "not", "op", "chain", "to", "dot", "at", "pick", "each", "parallel"]);
+const VALUES = new Set(["number", "text", "bool", "name", "self", "join", "list", "map", "minus", "not", "op", "chain", "to", "dot", "at", "pick", "each", "parallel", "invoke"]);
 /** A block with round ends: it goes in the place of a value. */
 export const isValueBlock = (n, root) => {
   if (VALUES.has(n.kind)) return true;
@@ -79,7 +79,7 @@ export function step(root, id, down) {
   const without = M.remove(root, id), list = p.parent.body, next = list[p.index + (down ? 1 : -1)];
   const into = (owner, key) => belongs(p.node, owner) && key;
   if (next) {
-    const doors = [next, ...next.next ?? []].filter(x => ["if", "elif", "else", "while", "repeat", "for", "func", "thing", "try", "catch"].includes(x.kind)), door = down ? doors[0] : doors.at(-1);
+    const doors = [next, ...next.next ?? []].filter(x => ["if", "elif", "else", "while", "repeat", "for", "func", "thing", "try", "catch", "case"].includes(x.kind)), door = down ? doors[0] : doors.at(-1);
     if (door && into(door, true)) return M.insert(without, door.id, "body", down ? 0 : (door.body ?? []).length, [p.node]);
     return M.insert(without, p.parent.id, "body", p.index + (down ? 1 : -1), [p.node]);
   }
@@ -92,7 +92,7 @@ export function leave(root, id, down) {
   let out = M.place(root, p.parent.id);
   const without = M.remove(root, id);
   // from `else` to the lines of `if`, and back
-  const parts = out.key === "next" ? [out.parent, ...out.parent.next] : [out.node, ...out.node.next ?? []];
+  const parts = (out.key === "next" ? [out.parent, ...out.parent.next] : [out.node, ...out.node.next ?? []]).filter(x => x.kind !== "match"); // no line is right under it
   const other = parts[parts.findIndex(x => x.id === out.node.id) + (down ? 1 : -1)];
   if (other) return M.insert(without, other.id, "body", down ? 0 : (other.body ?? []).length, [p.node]);
   if (out.key === "next") out = M.place(root, out.parent.id);
@@ -102,5 +102,5 @@ export function leave(root, id, down) {
 /** Into the block just above. */
 export function enter(root, id) {
   const p = M.place(root, id), above = p?.key === "body" && p.parent.body[p.index - 1];
-  return above && ["if", "while", "repeat", "for", "func", "thing", "try"].includes(above.kind) ? step(root, id, false) : root;
+  return above && ["if", "while", "repeat", "for", "func", "thing", "try", "match"].includes(above.kind) ? step(root, id, false) : root;
 }

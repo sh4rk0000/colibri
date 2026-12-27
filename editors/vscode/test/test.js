@@ -146,16 +146,22 @@ tests["else goes back under its if"] = () => {
   same("try\n    if b\n        c()\n        catch", "catch", "");
   same("if a\n    b()\nx = 1\nelse", "else", null);
   same("\tif a\n\t\tb()\n\t\telse", "else", "\t");
+  same("match k\n    1\n        b()\n        else", "else", "    ");
+  same("match k\n    1\n        b()\n    else", "else", null);
+  same("match k\n    1\n        if a\n            b()\n            else", "else", "        ");
 };
 
 tests["a new line after if, func..."] = () => {
   const rules = JSON.parse(fs.readFileSync(path.join(__dirname, "../language.json"), "utf8")).onEnterRules;
-  const after = (line) => (rules.find((r) => new RegExp(r.beforeText).test(line)) || { action: {} }).action.indent;
-  for (const l of ["if x > 3", '  if x == "#"', 'if x == "a: b"', "else", "else if x", "func f(a = {}, b = 'x')", "repeat", "for k in {1: 2}", "if x:", "try   # hop", "thing A"]) {
+  const fits = (r, line, above) => new RegExp(r.beforeText).test(line) && (!r.previousLineText || new RegExp(r.previousLineText).test(above));
+  const after = (line, above = "x = 1") => (rules.find((r) => fits(r, line, above)) || { action: {} }).action.indent;
+  for (const l of ["if x > 3", '  if x == "#"', 'if x == "a: b"', "else", "else if x", "func f(a = {}, b = 'x')", "repeat", "for k in {1: 2}", "if x:", "try   # hop", "thing A", "match key", "match (a + b) % 2:", "match -x", '    "left", "a"', "    1 to 9, -5:", "    true"]) {
     assert.strictEqual(after(l), "indent", l);
   }
-  for (const l of ["if x: print(1)", "iffy = 3", "x = 3", "# if", "print(1)", "return [", "return f(1,"]) assert.strictEqual(after(l), undefined, l);
-  for (const l of ["return", "    return x + 1", "break", "continue"]) assert.strictEqual(after(l), "outdent", l);
+  for (const l of ["if x: print(1)", "iffy = 3", "x = 3", "# if", "print(1)", "return [", "return f(1,", "match = 3", "match(x)", "match -= 1", "match.x = 1", '"a": x -= 5']) assert.strictEqual(after(l), undefined, l);
+  assert.strictEqual(after('    "b"', '    "a",'), undefined); // in a list
+  assert.strictEqual(after("    1", "l = ["), undefined);
+  for (const l of ["return", "    return x + 1", "break", "continue", "    pass"]) assert.strictEqual(after(l), "outdent", l);
   const start = Date.now();
   after(`if ${'a"b"{c}'.repeat(5000)}"`);
   assert(Date.now() - start < 1000);
@@ -419,6 +425,14 @@ tests["colors"] = async () => {
   is("use = 3", "use", "");
   is("r = parallel [f(x) for x in l]", "parallel", "keyword");
   is("parallel = 3", "parallel", "");
+  is("match key", "match", "keyword");
+  is('    match "a"', "match", "keyword");
+  is("match (a + b) * 2", "match", "keyword");
+  is("match = 3", "match", "");
+  is("match(x)", "match", "entity.name.function");
+  is("print(match)", "match", "");
+  is("    pass   # later", "pass", "keyword");
+  is("pass = 3", "pass", "");
   is('"a {b + "c"} d"', "b", "");
   is('"a {b + "c"} d"', "c", "string");
   is('"a {b + "c"} d"', " d", "string");

@@ -2,7 +2,7 @@
 
 import { $, el, t } from "./ui.js";
 
-const KEYS = new Set("if else elif while repeat for in func thing return break continue and or not true false global self try catch to step import use as parallel".split(" "));
+const KEYS = new Set("if else elif while repeat for in func thing return break continue and or not true false global self try catch to step import use as parallel match pass".split(" "));
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 /** The colors of a program, like on the page to try Colibri. */
 export function paint(text) {
@@ -66,7 +66,7 @@ export class Text {
     else if (e.key === "Tab" && !e.shiftKey && !e.altKey && a === b) put("    ");
     else if (e.key === "Tab" && e.shiftKey && v.slice(from).startsWith("    ")) { e.preventDefault(); c.setSelectionRange(from, from + 4); document.execCommand("delete"); c.setSelectionRange(Math.max(from, a - 4), Math.max(from, a - 4)); }
     else if (e.key === "Enter") {
-      const line = v.slice(from, a), more = /^\s*(if|else|elif|while|repeat|for|func|thing|try|catch)\b/.test(line) ? "    " : "";
+      const line = v.slice(from, a), more = /^\s*((if|else|elif|while|repeat|for|func|thing|try|catch)\b|match\s+["'\w])/.test(line) ? "    " : "";
       put("\n" + line.match(/^ */)[0] + more);
     } else if (e.key === "Backspace" && a === b && a > from && /^( {4})+$/.test(v.slice(from, a))) { e.preventDefault(); c.setSelectionRange(a - 4, a); document.execCommand("delete"); }
     else if (e.key === "Escape") $("canvas").focus();

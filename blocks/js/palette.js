@@ -16,7 +16,7 @@ function whole(text) {
   const lines = text.split("\n"), deep = l => l.search(/\S/);
   return lines.flatMap((l, i) => {
     const opens = /^\s*(if|else|while|repeat|for|func|try|catch)\b/.test(l), inside = i + 1 < lines.length && deep(lines[i + 1]) > deep(l);
-    return opens && !inside ? [l, " ".repeat(deep(l) + 4) + "wait(0)  # nothing here yet"] : [l];
+    return opens && !inside ? [l, " ".repeat(deep(l) + 4) + "pass"] : [l];
   }).join("\n");
 }
 

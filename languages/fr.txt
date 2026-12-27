@@ -38,6 +38,8 @@ a map from something to something
     un dictionnaire
 a map from {kinds} to {kinds2}
     un dictionnaire ({kinds} → {kinds2})
+a function
+    une fonction
 a {thing}
     une thing {thing}
 
@@ -50,6 +52,8 @@ true/false
     `true` ou `false`
 texts
     textes
+functions
+    fonctions
 lists of something
     listes
 lists of {kinds}
@@ -262,8 +266,8 @@ to compare two values, use ==
     `=` donne une valeur à un nom
 {what} needs something inside
     il manque quelque chose dans {what}
-put the lines below it 4 spaces to the right
-    décale les lignes du dessous de 4 espaces vers la droite
+put the lines below it 4 spaces to the right, or `pass` when there is nothing to do
+    décale les lignes du dessous de 4 espaces vers la droite, ou écris `pass` s'il n'y a rien à faire
 a function needs ( ) after its name
     une fonction a besoin de ( ) après son nom
 `{name}` is there twice
@@ -274,6 +278,58 @@ a default value must be a simple number, text, true, false, [] or {}
     `{name}` a aussi besoin d'une valeur par défaut, parce que celui d'avant en a une
 a thing needs something inside
     il manque quelque chose dans la thing
+a `match` only looks for equal values
+    un `match` cherche seulement des valeurs égales
+write `1 to 10`, or use `if` for other tests
+    écris `1 to 10`, ou utilise `if` pour les autres tests
+a `match` only looks for equal values: use `if` for a test
+    un `match` cherche seulement des valeurs égales : utilise `if` pour un test
+a `match` gives no value
+    un `match` ne donne pas de valeur
+put `match` alone on its line, and `name = ...` under each value
+    mets `match` seul sur sa ligne, et `nom = ...` sous chaque valeur
+nothing says what to do for this value
+    rien ne dit quoi faire pour cette valeur
+put the lines below it 4 spaces to the right. Several values go on the same line: 1, 2, 3
+    décale les lignes du dessous de 4 espaces vers la droite. Plusieurs valeurs se mettent sur la même ligne : 1, 2, 3
+`case` is not needed here
+    `case` ne sert à rien ici
+just write the value
+    écris juste la valeur
+use `else` for all the other values
+    utilise `else` pour toutes les autres valeurs
+nothing can come after the `else` of a `match`
+    rien ne peut venir après le `else` d'un `match`
+put the `else` at the end
+    mets le `else` à la fin
+there is no `else if` in a `match`
+    il n'y a pas de `else if` dans un `match`
+put an `if` inside the `else`
+    mets un `if` dans le `else`
+this `match` compares with nothing
+    ce `match` ne compare avec rien
+put a value above the `else`
+    mets une valeur au-dessus du `else`
+this `else` is not inside the `match`
+    ce `else` n'est pas dans le `match`
+move it 4 spaces to the right, with the values
+    mets-le 4 espaces plus à droite, avec les valeurs
+`or` is not needed here
+    `or` ne sert à rien ici
+put , between the values: 1, 2, 3
+    mets , entre les valeurs : 1, 2, 3
+put , between the values, without [ ]
+    mets , entre les valeurs, sans [ ]
+no number is between these two
+    il n'y a aucun nombre entre ces deux-là
+write the smallest one first, like `1 to 9`
+    écris le plus petit d'abord, comme `1 to 9`
+line {line} already has this value, so it is never used here
+    la ligne {line} a déjà cette valeur, donc elle ne sert jamais ici
+remove one of them
+    enlève l'une des deux
+a `match` stops by itself: remove this line
+    un `match` s'arrête tout seul : enlève cette ligne
 for example:  life = 100
     par exemple :  life = 100
 `{name}` is there twice in this thing
@@ -437,6 +493,36 @@ write `{code}` above this line
     écris `{code}` au-dessus de cette ligne
 `{name}` needs ( ) to be used
     il faut ( ) après `{name}` pour l'utiliser
+this is a function, it needs ( ) to be used
+    c'est une fonction, il faut ( ) après pour l'utiliser
+add ( ) after it
+    ajoute ( ) après
+to compare, write >=. To make a function, use `func`
+    pour comparer, écris >=. Pour faire une fonction, utilise `func`
+a function can't be made here
+    on ne peut pas faire une fonction ici
+make it above, with a name, then write this name here
+    fais-la au-dessus, avec un nom, puis écris ce nom ici
+make a function above, with a name, then write this name here
+    fais une fonction au-dessus, avec un nom, puis écris ce nom ici
+`{name}` is a function, and also the name of a value here
+    `{name}` est une fonction, et aussi le nom d'une valeur ici
+give the value another name
+    donne un autre nom à la valeur
+`{function}` gives {kind}, but `{function2}` gives {kind2}
+    `{function}` donne {kind}, mais `{function2}` donne {kind2}
+`{function}` can be called here, but it gives no value back
+    `{function}` peut être appelée ici, mais elle ne rend pas de valeur
+functions that are used at the same place must give the same kind
+    les fonctions utilisées au même endroit doivent donner la même sorte de valeur
+there is a function in it, and a function can't be saved
+    il y a une fonction dedans, et une fonction ne peut pas être gardée
+`{function}` gives no value back, so I can't sort with it
+    `{function}` ne rend pas de valeur, donc je ne peux pas trier avec
+it needs a `return`
+    il lui faut un `return`
+can't sort with `{function}`, it gives {kind}
+    impossible de trier avec `{function}`, elle donne {kind}
 `{name}` doesn't exist
     `{name}` n'existe pas
 write `{code}` first, or "{name}" if it is a text
@@ -591,6 +677,12 @@ can't sort by `{name}`, it is {kind}
     impossible de trier avec `{name}` : c'est {kind}
 sort_by only works on a list of things
     sort_by ne marche que sur une liste de things
+write [f(x) for x in list]
+    écris [f(x) for x in list]
+write [x for x in list if x > 0]
+    écris [x for x in list if x > 0]
+write `for x in list`
+    écris `for x in list`
 use `in`: if x in list
     utilise `in` : if x in list
 write `for key, value in map`
@@ -987,6 +1079,8 @@ there is no {no} number {number}: this {this} has {size} (numbers go from 0 to {
     il n'y a {no} numéro {number} : {this} en a {size} (les numéros vont de 0 à {last})
 "{text}" is not a number (check first with is_number)
     "{text}" n'est pas un nombre (vérifie d'abord avec is_number)
+this list changed while it was being sorted
+    cette liste a changé pendant qu'on la triait
 this list is empty, there is nothing to pop
     cette liste est vide, il n'y a rien à enlever avec pop
 can't pick from an empty list

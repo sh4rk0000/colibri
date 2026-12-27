@@ -116,15 +116,20 @@ fn blocks_become_tidy_lines() {
         all.replace("\\n", "\n")
     };
     // a block with nothing inside still runs, and comes back empty
-    let empty = "repeat 10\n    wait(0)  # nothing here yet\n";
+    let empty = "repeat 10\n    pass\n";
     let json = r#"[{"id":7,"kind":"repeat","args":[{"kind":"number","text":"10"}]}]"#;
     assert_eq!(make(json), format!("{{\"text\":\"{empty}\",\"lines\":[[7,1]]}}"));
     assert!(nodes(empty).unwrap()[0].body.is_empty());
+    for t in ["try\n    x = 1\ncatch: pass\n", "match x\n    1, 2: pass\n    3 to 5\n        pass\n    else: pass\n", "if a\n    pass  # later\n", "if a: x = 1\n# below\ny = 2\n"] {
+        assert_eq!(text(&nodes(t).unwrap()).0, t);
+    }
+    // a match without a value would be a mistake
+    assert!(make(r#"[{"id":1,"kind":"match","args":[{"kind":"name","text":"x"}],"next":[{"id":2,"kind":"else"}]}]"#).starts_with("{\"text\":\"match x\n    0: pass\n    else\n        pass\n\""));
     // the lines follow the empty lines that tidy adds
     let two = r#"[{"id":1,"kind":"func","text":"a","body":[{"id":2,"kind":"break"},{"id":3,"kind":"break"}]},{"id":4,"kind":"func","text":"b","body":[{"id":5,"kind":"break"},{"id":6,"kind":"break"}]}]"#;
     assert!(make(two).ends_with("[[1,1],[2,2],[3,3],[4,5],[5,6],[6,7]]}"), "{}", make(two));
     // ( ) only where they count
-    for line in ["x = (1 + 2) * 3", "x = 1 + 2 * 3", "x = 1 - (2 - 3)", "x = (-2) ** 2", "x = -2 ** 2", "x = 2 ** 3 ** 2", "x = (2 ** 3) ** 2", "x = not (a and b)", "x = (1 if a else 2) + 3", "x = (1 to 3)[0]", "x = [1 to 3 for i in 1 to 2]", "x = a not in b", "x = not a in b", "x = 0 < a <= 10", "x = (0 < a) == b", "x = - -5", "x = (a or b) and c"] {
+    for line in ["x = (1 + 2) * 3", "x = 1 + 2 * 3", "x = 1 - (2 - 3)", "x = (-2) ** 2", "x = -2 ** 2", "x = 2 ** 3 ** 2", "x = (2 ** 3) ** 2", "x = not (a and b)", "x = (1 if a else 2) + 3", "x = (1 to 3)[0]", "x = [1 to 3 for i in 1 to 2]", "x = a not in b", "x = not a in b", "x = 0 < a <= 10", "x = (0 < a) == b", "x = - -5", "x = (a or b) and c", "x = l[0](1)", "x = (f)(1)", "x = (p.hit)()", "x = (a if b else c)(1, k = 2)", "x = pick(l)()", "x = [f, p.hit]"] {
         let t = format!("{line}\n");
         let mut n = nodes(&t).unwrap();
         forget(&mut n);

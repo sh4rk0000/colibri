@@ -194,14 +194,15 @@ function start0(type, text) {
 }
 function more(id, what) {
   const n = nodeOf(id), args = n.args ?? [];
-  if (what === "else") return addPart(id, "else");
+  if (what === "else" || what === "case") return addPart(id, what);
   if (what === "name") {
     const taken = [...n.names ?? [], ...allNames()], name = ["a", "b", "c", "d", "e", "f", "g", "h"].find(x => !taken.includes(x)) ?? "x" + taken.length;
     return put(id, { names: [...n.names ?? [], name], ...n.args && { args: [...n.args, M.make("number", "0")] } });
   }
   if (n.kind === "map") return put(id, { args: [...args, M.make("text", "?".repeat(args.length / 2 + 1)), args.at(-1) ? M.fresh(args.at(-1)) : M.make("number", "0")] });
   let now;
-  if (n.kind === "list") now = ["number", "text", "bool"].includes(args.at(-1)?.kind) ? { ...M.make(args.at(-1).kind, args.at(-1).kind === "text" ? "" : args.at(-1).text) } : args.length ? M.fresh(args.at(-1)) : M.make("number", "0");
+  if (n.kind === "case") now = another(M.place(root(), id).parent);
+  else if (n.kind === "list") now = ["number", "text", "bool"].includes(args.at(-1)?.kind) ? { ...M.make(args.at(-1).kind, args.at(-1).kind === "text" ? "" : args.at(-1).text) } : args.length ? M.fresh(args.at(-1)) : M.make("number", "0");
   else if (["print", "write"].includes(n.text)) now = M.make("text", "");
   else {
     const all = M.names(root()), i = args.length - (n.kind === "method" ? 1 : 0), its = all.functions.get(n.text) ?? [...all.things.values()].flatMap(x => x.functions).find(f => f.name === n.text), field = all.things.get(n.text)?.values[i]?.args[0];
@@ -211,9 +212,17 @@ function more(id, what) {
   put(id, { args: [...args, now], ...n.names?.length && n.kind !== "list" && { names: [...n.names, ""] } });
   requestAnimationFrame(() => { const e = elementOf(now.id); if (e?.dataset.act === "type") click(e); });
 }
+/** One more value for a `match`: two equal ones would be a mistake. */
+function another(n) {
+  const all = (n.next ?? []).flatMap(x => x.args ?? []).flatMap(a => a.kind === "to" ? a.args : a), texts = all.filter(a => a.kind === "text").map(a => a.text);
+  if (!texts.length) return M.make("number", String(Math.floor(Math.max(0, ...all.filter(a => a.kind === "number").map(a => +a.text.replace(/_/g, "")))) + 1));
+  let text = "?";
+  while (texts.includes(text)) text += "?";
+  return M.make("text", text);
+}
 function addPart(id, kind) {
-  const n = nodeOf(id), next = n.next ?? [], part = M.make(kind, undefined, kind === "elif" ? [M.make("bool", "true")] : undefined);
-  put(id, { next: kind === "elif" && next.at(-1)?.kind === "else" ? [...next.slice(0, -1), part, next.at(-1)] : [...next, part] });
+  const n = nodeOf(id), next = n.next ?? [], part = M.make(kind, undefined, { elif: [M.make("bool", "true")], case: kind === "case" && [another(n)] }[kind]);
+  put(id, { next: kind !== "else" && next.at(-1)?.kind === "else" ? [...next.slice(0, -1), part, next.at(-1)] : [...next, part] });
 }
 
 // ---- comments and lines written as text
@@ -282,10 +291,11 @@ export function blockMenu(id, anchor) {
   const n = nodeOf(id), line = M.lineOf(root(), id), value = M.isValue(root(), id), call = (n.kind === "call" || n.kind === "method") && CALLS.get(keyOf(n)), args = n.args ?? [], act = app.act;
   const from = n.kind === "method" ? 1 : 0, given = new Set(args.map((_, i) => paramAt(n, i)));
   const options = (call?.params ?? []).filter((p, i) => p.start && !given.has(i));
-  const parts = n.kind === "if" ? [[t("addElif"), () => addPart(id, "elif"), { icon: "plus" }], n.next?.at(-1)?.kind !== "else" && [t("addElse"), () => addPart(id, "else"), { icon: "plus" }]] : [];
-  const drop = (n.next ?? []).filter(x => x.kind !== "catch").map(x => [t("dropPart", app.words.blocks[x.kind].replace(/ ?%1 ?/, " … ").trim()), () => app.store.commit(M.remove(root(), x.id)), { icon: "minus" }]);
+  const parts = n.kind === "if" ? [[t("addElif"), () => addPart(id, "elif"), { icon: "plus" }], n.next?.at(-1)?.kind !== "else" && [t("addElse"), () => addPart(id, "else"), { icon: "plus" }]] : n.kind === "match" ? [[t("addCase"), () => addPart(id, "case"), { icon: "plus" }], n.next?.at(-1)?.kind !== "else" && [t("addElse"), () => addPart(id, "else"), { icon: "plus" }]] : [];
+  const only = n.next?.filter(x => x.kind === "case").length === 1; // a match keeps one value
+  const drop = (n.next ?? []).filter(x => x.kind !== "catch" && !(only && x.kind === "case")).map(x => [t("dropPart", app.words.blocks[x.kind].replace(/ ?%1 ?/, " … ").trim() + (x.kind === "case" ? " " + x.args.map(a => a.text ?? "…").join(", ") : "")), () => app.store.commit(M.remove(root(), x.id)), { icon: "minus" }]);
   // a value that can be missing: the last ones of a list, of "show", or those with a name
-  const last = args.length > from && (["list", "map"].includes(n.kind) || ["print", "write"].includes(n.text) || (call ? call.params[paramAt(n, args.length - 1)]?.start : false));
+  const last = args.length > from && (["list", "map"].includes(n.kind) || n.kind === "case" && args.length > 1 || ["print", "write"].includes(n.text) || (call ? call.params[paramAt(n, args.length - 1)]?.start : false));
   menu(anchor ?? elementOf(id), [
     ...parts, ...drop,
     ...options.map(p => [t("addOption", p.name), () => { const names = args.map((_, i) => n.names?.[i] ?? ""); put(id, { args: [...args, start0(p.type, p.start)], names: [...names, p.name] }); }, { icon: "plus" }]),

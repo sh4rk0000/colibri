@@ -39,6 +39,7 @@ pub enum K {
     L,
     M,
     O,
+    N,
 }
 fn kind(t: &Ty) -> K {
     match t {
@@ -49,6 +50,7 @@ fn kind(t: &Ty) -> K {
         Ty::List(_) => K::L,
         Ty::Map(..) => K::M,
         Ty::Thing(_) => K::O,
+        Ty::Func(_) => K::N,
     }
 }
 #[derive(Clone)]
@@ -60,6 +62,12 @@ pub enum V {
     L(Rc<List>),
     M(Rc<Map>),
     O(Rc<Obj>),
+    N(Rc<Named>),
+}
+/// A function that is a value, and the thing that it is in.
+pub struct Named {
+    f: Fun,
+    this: Option<Rc<Obj>>,
 }
 pub struct List {
     kind: K,
@@ -230,6 +238,7 @@ fn same(a: &V, b: &V, depth: u32) -> bool {
         (V::I(a), V::I(b)) => a == b,
         (V::I(_) | V::F(_), V::I(_) | V::F(_)) => dec(a) == dec(b),
         (V::O(a), V::O(b)) => Rc::ptr_eq(a, b),
+        (V::N(a), V::N(b)) => a.f == b.f && a.this.as_ref().map(Rc::as_ptr) == b.this.as_ref().map(Rc::as_ptr),
         (V::L(a), V::L(b)) => {
             if Rc::ptr_eq(a, b) {
                 return true;
@@ -457,6 +466,7 @@ impl<'a, W: World> Run<'a, W> {
                 }
                 s.push(')');
             }
+            V::N(f) => *s += f.f.name.rsplit('.').next().unwrap(),
         }
     }
     fn json(&self, s: &mut String, v: &V, depth: u32, line: u32) -> R<()> {
@@ -520,6 +530,7 @@ impl<'a, W: World> Run<'a, W> {
                 }
                 s.push('}');
             }
+            V::N(_) => unreachable!(),
         }
         Ok(())
     }
@@ -668,6 +679,25 @@ impl<'a, W: World> Run<'a, W> {
                 let new = self.math(*op, old, v, line)?;
                 self.store(&p, new, line)?;
             }
+            Do::Match(what, cases, other) => {
+                let x = self.expr(h, what)?;
+                for c in cases {
+                    for v in &c.values {
+                        let fits = if let Kind::Range(a, z, _) = &v.kind {
+                            let (a, z) = (self.expr(h, a)?, self.expr(h, z)?);
+                            at_most(&a, &x) && at_most(&x, &z)
+                        } else {
+                            same(&x, &self.expr(h, v)?, 0)
+                        };
+                        if fits {
+                            return self.block(h, &c.body);
+                        }
+                    }
+                }
+                if let Some(b) = other {
+                    self.block(h, b)?;
+                }
+            }
             Do::While(c, b) => {
                 while yes(&self.expr(h, c)?) {
                     if !self.turn(h, b)? {
@@ -687,7 +717,7 @@ impl<'a, W: World> Run<'a, W> {
             Do::Return(None) => return Err(Stop::Return(None)),
             Do::Break => return Err(Stop::Break),
             Do::Continue => return Err(Stop::Continue),
-            Do::Global(_) => {}
+            Do::Global(_) | Do::Pass => {}
             Do::Try(a, name, b) => {
                 let (size, depth) = (self.vars.len(), self.depth);
                 match self.block(h, a) {
@@ -914,6 +944,10 @@ impl<'a, W: World> Run<'a, W> {
                 let v = self.any(h, o)?;
                 self.on(h, e, v, n, a)
             }
+            Kind::CallIt(f, a) => {
+                let f = self.any(h, f)?;
+                self.call_value(h, e, f, a)
+            }
             _ => self.other(h, e),
         }
     }
@@ -921,7 +955,29 @@ impl<'a, W: World> Run<'a, W> {
     fn on(&mut self, h: &Here, e: &Expr, v: Option<V>, n: &str, a: &Args) -> R<Option<V>> {
         match (self.user_func(h, e), v) {
             (Some(i), Some(V::O(o))) => self.call_inst(h, i, Some(o), n, a, e),
+            (None, Some(V::O(o))) => {
+                let i = self.c.things[o.thing].fields.iter().position(|f| f.0 == *n).unwrap();
+                let f = o.f.borrow()[i].clone();
+                self.call_value(h, e, Some(f), a)
+            }
             (_, v) => self.method(h, e, v.expect("a value"), n, a),
+        }
+    }
+    #[inline(never)]
+    fn call_value(&mut self, h: &Here, e: &Expr, f: Option<V>, a: &Args) -> R<Option<V>> {
+        let Some(V::N(f)) = f else { unreachable!() };
+        let i = self.chosen(h, e, &f);
+        let v = self.call_inst(h, i, f.this.clone(), &f.f.name, a, e)?;
+        self.result(h, e, v)
+    }
+    fn chosen(&self, h: &Here, e: &Expr, f: &Named) -> usize {
+        self.c.insts[h.inst].values[&e.id].iter().find(|x| x.0 == f.f).unwrap().1
+    }
+    /// All the functions that can be there give the same kind.
+    fn result(&self, h: &Here, e: &Expr, v: Option<V>) -> R<Option<V>> {
+        match (v, self.c.insts[h.inst].types.get(&e.id)) {
+            (Some(v), Some(t)) => self.conv(v, kind(&self.c.ty(t)), e.at.code()).map(Some),
+            _ => Ok(None),
         }
     }
     #[inline(never)]
@@ -950,6 +1006,10 @@ impl<'a, W: World> Run<'a, W> {
                 text(s)
             }
             Kind::Name(n) if !self.c.insts[h.inst].vars.contains_key(&e.id) => {
+                if let Ty::Func(f) = self.ty_of(h, e) {
+                    let this = h.this.clone().filter(|_| f[0].thing.is_some());
+                    return Ok(Some(V::N(Rc::new(Named { f: f[0].clone(), this }))));
+                }
                 debug_assert_eq!(n, "pi");
                 V::F(std::f64::consts::PI)
             }
@@ -1085,14 +1145,16 @@ impl<'a, W: World> Run<'a, W> {
                 }
             }
             Kind::Field(o, n) => match self.expr(h, o)? {
-                V::O(o) => {
-                    let i = self.c.things[o.thing].fields.iter().position(|f| f.0 == *n).unwrap();
-                    let v = o.f.borrow()[i].clone();
-                    v
-                }
+                V::O(o) => match self.c.things[o.thing].fields.iter().position(|f| f.0 == *n) {
+                    Some(i) => {
+                        let v = o.f.borrow()[i].clone();
+                        v
+                    }
+                    None => V::N(Rc::new(Named { f: Fun { thing: Some(o.thing), name: n.clone() }, this: Some(o) })),
+                },
                 v => self.length(&v),
             },
-            Kind::Call(..) | Kind::Method(..) => unreachable!(),
+            Kind::Call(..) | Kind::Method(..) | Kind::CallIt(..) => unreachable!(),
         }))
     }
     fn length(&self, v: &V) -> V {
@@ -1135,14 +1197,46 @@ impl<'a, W: World> Run<'a, W> {
             let k = vals.iter().position(|v| v.is_some_and(|v| v.id == x.id)).unwrap();
             args[k] = Some(self.coerced(h, x, kind(&types[k]))?);
         }
+        self.others(h, i, &mut args)?;
+        Ok(args)
+    }
+    /// The values that a call doesn't give.
+    #[inline(never)]
+    fn others(&mut self, h: &Here, i: usize, args: &mut [Option<V>]) -> R<()> {
+        let c = self.c;
+        let Code::Func(f) = &c.insts[i].code else { unreachable!() };
         for (k, v) in args.iter_mut().enumerate().filter(|x| x.1.is_none()) {
-            *v = Some(match &types[k] {
+            *v = Some(match &c.ty(&c.insts[i].args[k]) {
                 Ty::List(x) => List::new(kind(x), vec![]),
                 Ty::Map(a, b) => V::M(Rc::new(Map { key: kind(a), val: kind(b), m: Default::default() })),
                 t => self.coerced(h, f.params[k].default.as_ref().unwrap(), kind(t))?,
             });
         }
-        Ok(args)
+        Ok(())
+    }
+    /// Sorts a list with what a function gives for each item.
+    #[inline(never)]
+    fn sort_with(&mut self, h: &Here, e: &Expr, l: &List, f: &Named) -> R<()> {
+        let i = self.chosen(h, e, f);
+        let Code::Func(code) = &self.c.insts[i].code else { unreachable!() };
+        let mut keys = vec![];
+        while let Some(item) = { let v = l.v.borrow().get(keys.len()).cloned(); v } {
+            let mut args = vec![None; code.params.len()];
+            args[0] = Some(item);
+            self.others(h, i, &mut args)?;
+            let base = self.enter(i, code, args, e)?;
+            let r = self.block(&Here { inst: i, base, this: f.this.clone() }, &code.body);
+            let key = self.after(base, r)?;
+            keys.push(self.result(h, e, key)?.expect("a value"));
+        }
+        let mut v = l.v.borrow_mut();
+        if v.len() != keys.len() {
+            return bad(e.at.code(), "this list changed while it was being sorted");
+        }
+        let mut both: Vec<(V, V)> = keys.into_iter().zip(v.drain(..)).collect();
+        both.sort_by(|a, b| order(&a.0, &b.0));
+        v.extend(both.into_iter().map(|x| x.1));
+        Ok(())
     }
     #[inline(never)]
     fn enter(&mut self, i: usize, f: &Func, args: Vec<Option<V>>, e: &Expr) -> R<usize> {
@@ -1193,6 +1287,10 @@ impl<'a, W: World> Run<'a, W> {
                 o.f.borrow_mut()[k] = v;
             }
             return Ok(Some(V::O(o)));
+        }
+        if c.insts[h.inst].values.contains_key(&e.id) {
+            let f = self.load(&self.slot(h, e.id, n), line)?;
+            return self.call_value(h, e, Some(f), a);
         }
         if n == "print" || n == "write" {
             // everything is computed first, then shown
@@ -1547,7 +1645,10 @@ impl<'a, W: World> Run<'a, W> {
                     return Ok(None);
                 }
                 "sort_by" => {
-                    if let Kind::Text(f) = &x.unwrap().kind {
+                    if self.c.insts[h.inst].values.contains_key(&e.id) {
+                        let V::N(f) = self.expr(h, x.unwrap())? else { unreachable!() };
+                        self.sort_with(h, e, l, &f)?;
+                    } else if let Kind::Text(f) = &x.unwrap().kind {
                         let mut l = l.v.borrow_mut();
                         if let Some(V::O(o)) = l.first() {
                             let i = self.c.things[o.thing].fields.iter().position(|y| y.0 == *f).unwrap();

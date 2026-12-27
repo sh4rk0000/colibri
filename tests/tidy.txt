@@ -272,3 +272,51 @@ Error
 # only this
 ---
 # only this
+===
+match   key
+  "left" ,"a"
+      x-=5
+  1  to   9 :level=key
+  -5
+      print( 5 )
+  else :print( "?" )
+match(x+1)*2
+  8:go [ 0 ] (3)
+match -x
+  [ 1,2 ]
+      y( )
+match  not  x
+  true
+      match=5
+match( x )
+match-=1
+print( match [0] )
+---
+match key
+    "left", "a"
+        x -= 5
+    1 to 9: level = key
+    -5
+        print(5)
+    else: print("?")
+match (x + 1) * 2
+    8: go[0](3)
+match -x
+    [1, 2]
+        y()
+match not x
+    true
+        match = 5
+match(x)
+match -= 1
+print(match[0])
+===
+func match(x)
+  return x
+match( 3 )
+match ( [1] )
+---
+func match(x)
+    return x
+match(3)
+match([1])

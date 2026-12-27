@@ -6,7 +6,7 @@ use crate::syntax::{self, Args, Do, Expr, Func, Kind, Op, Pos, Res, Stmt, Tok};
 use std::path::Path;
 
 /// `kind` says what the others mean, for example `for`: `names` are its variables, `args` holds
-/// the list, `body` the lines inside. `next` holds the `else` and the `catch`.
+/// the list, `body` the lines inside. `next` holds the `else` and the `catch`, or the cases of a `match`.
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Node {
     pub id: u32,
@@ -39,8 +39,9 @@ fn node(kind: &str, text: impl Into<String>, args: Vec<Node>) -> Node {
 }
 
 /// A line that does nothing, for a block with nothing inside.
-const EMPTY: &str = "wait(0)";
-const EMPTY_NOTE: &str = "# nothing here yet";
+const EMPTY: &str = "pass";
+/// The same for a thing.
+const EMPTY_THING: &str = "empty = true  # nothing here yet";
 
 // ------------------------------------------------------------------ text -> tree
 
@@ -225,13 +226,16 @@ impl Reader {
         let from = list.first().map(|s| s.at);
         self.inside(&mut out, from, |r, out| {
             for s in list {
-                r.notes_before(out, 0);
+                let from = r.place(s.at);
+                if r.rows[r.rows.partition_point(|x| x.from <= from) - 1].from == from {
+                    r.notes_before(out, 0); // not for `else: x`, where the next comment is below
+                }
                 let n = r.line(s);
                 out.push(n);
             }
         });
         if let [n] = &out[..] {
-            if n.src == EMPTY && n.note == EMPTY_NOTE {
+            if n.kind == EMPTY && n.note.is_empty() && !n.gap {
                 out.clear();
             }
         }
@@ -273,6 +277,8 @@ impl Reader {
             Do::Return(v) => (simple("return", v.iter().map(|e| self.expr(e)).collect()), &[]),
             Do::Break => (simple("break", vec![]), &[]),
             Do::Continue => (simple("continue", vec![]), &[]),
+            Do::Pass => (simple("pass", vec![]), &[]),
+            Do::Match(what, ..) => (simple("match", vec![self.expr(what)]), &[]),
             Do::Global(names) => (Node { names: names.clone(), ..simple("global", vec![]) }, &[]),
             Do::Try(b, _, _) => (simple("try", vec![]), b),
         };
@@ -285,6 +291,15 @@ impl Reader {
             Do::Try(_, name, b) => {
                 let name = name.as_ref().map_or(String::new(), |x| x.0.clone());
                 self.more(node("catch", name, vec![]), self.above(b[0].at), b, &mut n);
+            }
+            Do::Match(_, cases, other) => {
+                for c in cases {
+                    let from = self.rows[self.row_at(c.values[0].at)].from;
+                    self.more(node("case", "", self.list(&c.values)), from, &c.body, &mut n);
+                }
+                if let Some(b) = other {
+                    self.more(node("else", "", vec![]), self.above(b[0].at), b, &mut n);
+                }
             }
             _ => {}
         }
@@ -422,6 +437,7 @@ impl Reader {
             Kind::Range(a, b, step) => node("to", "", [a, b].into_iter().chain(step).map(|e| x(e)).collect()),
             Kind::Call(n, a) => self.call("call", n, None, a),
             Kind::Method(o, n, a) => self.call("method", n, Some(o), a),
+            Kind::CallIt(f, a) => self.call("invoke", "", Some(f), a),
             Kind::Field(o, n) => node("dot", n.clone(), vec![x(o)]),
             Kind::Index(o, i) => node("at", "", vec![x(o), x(i)]),
             Kind::Pick(t, a, b) => node("pick", "", vec![x(t), x(a), x(b)]),
@@ -509,17 +525,21 @@ impl Writer {
             self.push(format!("{pad}{c}"));
         }
         self.place(n);
-        let holds = matches!(n.kind.as_str(), "if" | "elif" | "else" | "while" | "repeat" | "for" | "func" | "thing" | "try" | "catch");
+        let holds = matches!(n.kind.as_str(), "if" | "elif" | "else" | "while" | "repeat" | "for" | "func" | "thing" | "try" | "catch" | "case");
         let mut inside = &n.body[..];
         if let ([s], true) = (inside, n.one) {
-            if s.body.is_empty() && s.next.is_empty() && s.note.is_empty() && !matches!(s.kind.as_str(), "note" | "code" | "func" | "thing" | "if" | "while" | "repeat" | "for" | "try") {
+            if s.body.is_empty() && s.next.is_empty() && s.note.is_empty() && !matches!(s.kind.as_str(), "note" | "code" | "func" | "thing" | "if" | "while" | "repeat" | "for" | "try" | "match") {
                 self.place(s);
                 let line = if s.src.is_empty() { self.head(s, indent) } else { s.src.clone() };
                 head = format!("{}: {line}", head.trim_end_matches([':', ' ']));
                 inside = &[];
             }
         }
-        let whole = !n.body.is_empty() && inside.is_empty();
+        let mut whole = !n.body.is_empty() && inside.is_empty();
+        if n.body.is_empty() && n.one && holds && n.kind != "thing" {
+            head = format!("{}: {EMPTY}", head.trim_end_matches([':', ' ']));
+            whole = true;
+        }
         let mut line = pad + &head;
         if !n.note.is_empty() {
             let end = line.rsplit('\n').next().unwrap().chars().count();
@@ -530,12 +550,17 @@ impl Writer {
         self.push(line);
         if !inside.iter().any(|s| s.kind != "note") && holds && !whole {
             self.body(inside, indent + 4);
-            let nothing = if n.kind == "thing" { "empty = true" } else { EMPTY };
-            self.push(format!("{}{nothing}  {EMPTY_NOTE}", " ".repeat(indent + 4)));
+            self.push(" ".repeat(indent + 4) + if n.kind == "thing" { EMPTY_THING } else { EMPTY });
         } else {
             self.body(inside, indent + 4);
         }
-        self.body(&n.next, indent);
+        if n.kind != "match" {
+            return self.body(&n.next, indent);
+        }
+        if !n.next.iter().any(|c| c.kind == "case") {
+            self.push(format!("{}0: {EMPTY}", " ".repeat(indent + 4))); // a match needs a value
+        }
+        self.body(&n.next, indent + 4);
     }
     fn place(&mut self, n: &Node) {
         self.places.push((n.id, self.lines.len() + 1));
@@ -566,7 +591,9 @@ fn head(n: &Node, last: &dyn Fn(&Node) -> String) -> String {
             format!("{} = {}", half(a), half(b))
         }
         "change" => format!("{} {} {}", e(0), n.text, l(1)),
-        "if" | "while" => format!("{} {}", n.kind, e(0)),
+        "if" | "while" | "match" => format!("{} {}", n.kind, e(0)),
+        "case" if n.args.is_empty() => "0".into(),
+        "case" => n.args.iter().map(|a| expr(a, 0)).collect::<Vec<_>>().join(", "),
         "elif" => format!("else if {}", e(0)),
         "repeat" if n.args.is_empty() => "repeat".into(),
         "repeat" => format!("repeat {}", e(0)),
@@ -582,7 +609,7 @@ fn head(n: &Node, last: &dyn Fn(&Node) -> String) -> String {
             let param = |(i, p): (usize, &String)| if i < bare { p.clone() } else { format!("{p} = {}", e(i - bare)) };
             format!("func {}({})", n.text, n.names.iter().enumerate().map(param).collect::<Vec<_>>().join(", "))
         }
-        "break" | "continue" | "else" | "try" => n.kind.clone(),
+        "break" | "continue" | "pass" | "else" | "try" => n.kind.clone(),
         _ => last(n),
     }
 }
@@ -671,6 +698,8 @@ fn expr(n: &Node, min: u8) -> String {
         "to" => format!("{} to {}{}", e(0, 6), e(1, 6), if n.args.len() > 2 { format!(" step {}", e(2, 6)) } else { String::new() }),
         "call" => format!("{}({})", n.text, values(n, 0).join(", ")),
         "method" => format!("{}.{}({})", e(0, 10), n.text, values(n, 1).join(", ")),
+        // without ( ), f(x) and p.hit(x) are other blocks
+        "invoke" => format!("{}({})", e(0, if n.args.first().is_some_and(|f| matches!(f.kind.as_str(), "name" | "dot")) { 11 } else { 10 }), values(n, 1).join(", ")),
         "dot" => format!("{}.{}", e(0, 10), n.text),
         "at" => format!("{}[{}]", e(0, 10), e(1, 0)),
         "pick" => format!("{} if {} else {}", e(1, 1), e(0, 1), e(2, 0)),

@@ -1,0 +1,32 @@
+# Functions that are values, inside a module and seen from outside.
+import units
+steps = 0
+last = still
+func still()
+    return "still"
+func walk(n = 1)
+    global steps, last
+    steps += n
+    last = still if steps > 3 else run
+    return "walk {steps}"
+func run()
+    return "run"
+func apply(f, x)
+    return f(x)
+func twice(x)
+    return apply(double, x) + apply(units.square, x)
+func double(x)
+    return x * 2
+func says()
+    return last()
+thing Robot
+    act = run
+    log = []
+    func go(n)
+        log.add(act())
+        return each(n, note)
+    func note(i)
+        log.add("{i}")
+        return len(log)
+func each(n, f)
+    return [f(i) for i in 1 to n]

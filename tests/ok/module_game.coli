@@ -44,6 +44,16 @@ if file_exists(folder + "alpha.png")
     print(game.pixel(1, 121), game.pixel(4, 134), game.pixel(7, 121), game.pixel(10, 121))
     game.image(folder + "photo.png", -100, -100, 0.5)
     game.image(folder + "photo.png", 150, 120, 30)
+red = 255 * 65536
+game.picture([red, 255, 65280, red], 2, 2)
+print(game.pixel(0, 0), game.pixel(99, 74), game.pixel(100, 0), game.pixel(199, 74), game.pixel(0, 75), game.pixel(199, 149))
+game.picture([i % 400 + i // 400 * 65536 for i in 0 to 400 * 300 - 1], 400, 300)       # bigger than the window
+print(game.pixel(0, 0), game.pixel(100, 0), game.pixel(0, 100), game.pixel(199, 149))
+for size in [[2, 3], [0, 0], [9000, 1]]
+    try
+        game.picture([red] * 4, size[0], size[1])
+    catch e
+        print(e)
 for bad in ["nothing.png", args()[0]]
     try
         game.image(bad, 0, 0)

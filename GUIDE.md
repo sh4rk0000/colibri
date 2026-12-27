@@ -497,6 +497,7 @@ while game.running()                    # 60 times per second, until the window 
 | `mouse_x()` `mouse_y()` `mouse_down()` `clicked()` | the mouse |
 | `sound("jump.wav")` `beep(440, 0.1)` | sounds |
 | `touch(x1, y1, w1, h1, x2, y2, w2, h2)` | do two rectangles touch? |
+| `picture(colors, width, height)` | a list of colors that you computed, row by row (red \* 65536 + green \* 256 + blue), stretched to the window |
 | `pixel(x, y)` `close()` | the color of a point, close the window |
 
 (0, 0) is the top left corner. A color is a name, or `"#ff8800"`, or `"#ff880080"` to see through. See [`examples/flappy.coli`](examples/flappy.coli) for a whole game.

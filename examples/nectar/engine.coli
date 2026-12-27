@@ -1,0 +1,847 @@
+# A small 3D engine. Every point of the picture is computed here, by the processor.
+#
+#   import game
+#   import engine
+#   game.open("Cube", 960, 600)
+#   view = engine.view(480, 300)
+#   cube = engine.box(1, 1, 1, engine.paint("#ff8800"))
+#   while game.running()
+#       view.look(engine.Vec(0, 2, -4), engine.Vec(0, 0, 0))
+#       view.start()
+#       view.draw(cube, engine.Place().turn_y(time()))
+#       game.picture(view.picture(), view.width, view.height)
+#
+# x goes to the right, y goes up, z goes away from us. Angles are in radians.
+#
+# What happens to a mesh:
+#   1. draw():     its points are turned and moved to be seen from the camera, then lit and mixed
+#                  with the fog. What is behind the camera is cut, what turns its back is dropped.
+#   2. triangle(): each triangle left is filled, point by point. `depth` remembers how close the
+#                  last thing drawn at each point is, so the closest one always wins.
+#   3. sky():      paints the points where nothing was drawn.
+# The picture is cut in bands, and the cores of the computer share them.
+
+near = 0.2                    # closer than this, nothing is drawn
+band_height = 20
+corner_size = 9               # x, y, 1 / distance, red, green, blue, opacity, u, v
+triangle_size = 3 + 3 * corner_size
+
+# What a triangle is made of
+flat = 0                      # one color
+smooth = 1                    # the color changes from corner to corner
+textured = 2
+glass = 3                     # we see through it
+water = 4                     # the same, with a texture
+light = 5                     # not a triangle: a round glow
+
+# ---------------------------------------------------------------- vectors and colors
+
+thing Vec
+    x = 0.0
+    y = 0.0
+    z = 0.0
+
+    func plus(b)
+        return Vec(x + b.x, y + b.y, z + b.z)
+    func minus(b)
+        return Vec(x - b.x, y - b.y, z - b.z)
+    func times(k)
+        return Vec(x * k, y * k, z * k)
+    func dot(b)
+        return x * b.x + y * b.y + z * b.z
+    func cross(b)                       # a vector at right angles to both
+        return Vec(y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x)
+    func length()
+        return sqrt(x * x + y * y + z * z)
+    func unit()                         # the same direction, with a length of 1
+        return times(1 / max(length(), 0.000001))
+    func mix(b, t)                      # t = 0: this one, t = 1: the other one
+        return Vec(x + (b.x - x) * t, y + (b.y - y) * t, z + (b.z - z) * t)
+
+# A color is a vector too: red, green and blue, from 0 to 255.
+func paint(code)
+    signs = "0123456789abcdef"
+    d = [signs.find(letter) for letter in code.lower().replace("#", "")]
+    return Vec(d[0] * 16 + d[1], d[2] * 16 + d[3], d[4] * 16 + d[5])
+
+# ---------------------------------------------------------------- places
+
+# Where something is, how it is turned, and its size: a matrix. Each function gives a new place,
+# seen from this one, so that things can hold each other:
+#   arm = body.move(0, 2, 0).turn_z(angle)
+#   hand = arm.move(1, 0, 0)
+thing Place
+    xx = 1.0                            # where the x axis points to
+    xy = 0.0
+    xz = 0.0
+    yx = 0.0                            # the y axis
+    yy = 1.0
+    yz = 0.0
+    zx = 0.0                            # the z axis
+    zy = 0.0
+    zz = 1.0
+    x = 0.0
+    y = 0.0
+    z = 0.0
+
+    func at(a, b, c)                    # from a point of this place to the world
+        return Vec(x + a * xx + b * yx + c * zx, y + a * xy + b * yy + c * zy, z + a * xz + b * yz + c * zz)
+    func move(a, b, c)
+        p = at(a, b, c)
+        return Place(xx, xy, xz, yx, yy, yz, zx, zy, zz, p.x, p.y, p.z)
+    func grow(a, b, c)
+        return Place(xx * a, xy * a, xz * a, yx * b, yy * b, yz * b, zx * c, zy * c, zz * c, x, y, z)
+    func turn_x(angle)
+        c = cos(angle)
+        s = sin(angle)
+        return Place(xx, xy, xz, yx * c + zx * s, yy * c + zy * s, yz * c + zz * s, zx * c - yx * s, zy * c - yy * s, zz * c - yz * s, x, y, z)
+    func turn_y(angle)
+        c = cos(angle)
+        s = sin(angle)
+        return Place(xx * c - zx * s, xy * c - zy * s, xz * c - zz * s, yx, yy, yz, zx * c + xx * s, zy * c + xy * s, zz * c + xz * s, x, y, z)
+    func turn_z(angle)
+        c = cos(angle)
+        s = sin(angle)
+        return Place(xx * c + yx * s, xy * c + yy * s, xz * c + yz * s, yx * c - xx * s, yy * c - xy * s, yz * c - xz * s, zx, zy, zz, x, y, z)
+    func size()                         # the longest axis
+        return sqrt(max(xx * xx + xy * xy + xz * xz, yx * yx + yy * yy + yz * yz, zx * zx + zy * zy + zz * zz))
+
+func place(x, y, z)
+    return Place(x = x, y = y, z = z)
+
+# ---------------------------------------------------------------- meshes
+
+# Points, and triangles between them. Call finish() when it is complete.
+thing Mesh
+    x = []
+    y = []
+    z = []
+    a = []                              # the 3 points of each triangle: clockwise when seen from outside
+    b = []
+    c = []
+    red = []                            # the color of each triangle
+    green = []
+    blue = []
+    curved = false                      # light it like a curve, or show each triangle
+    shine = 0.0                         # 0 to 1: a bright spot in front of the sun
+    glow = 0.0                          # 1: its own light, the sun changes nothing
+    thin = false                        # seen from both sides, like a leaf
+    texture = -1                        # what view.texture() gave
+    u = []                              # the place of each point in the texture
+    v = []
+    opacity = []                        # for each point, or empty
+    nx = []                             # made by finish(): the direction of each point
+    ny = []
+    nz = []
+    radius = 0.0
+
+    func point(px, py, pz)
+        x.add(px)
+        y.add(py)
+        z.add(pz)
+        return len(x) - 1
+    func face(p, q, r, color)
+        a.add(p)
+        b.add(q)
+        c.add(r)
+        red.add(color.x)
+        green.add(color.y)
+        blue.add(color.z)
+    func quad(p, q, r, s, color)
+        face(p, q, r, color)
+        face(p, r, s, color)
+
+    # Puts a copy of another mesh inside this one.
+    func add(mesh, where)
+        first = len(x)
+        for i in 0 to len(mesh.x) - 1
+            p = where.at(mesh.x[i], mesh.y[i], mesh.z[i])
+            point(p.x, p.y, p.z)
+        for i in 0 to len(mesh.a) - 1
+            face(first + mesh.a[i], first + mesh.b[i], first + mesh.c[i], Vec(mesh.red[i], mesh.green[i], mesh.blue[i]))
+
+    func normal(i)                      # of a triangle; the bigger the triangle, the longer it is
+        p = Vec(x[a[i]], y[a[i]], z[a[i]])
+        q = Vec(x[b[i]], y[b[i]], z[b[i]])
+        r = Vec(x[c[i]], y[c[i]], z[c[i]])
+        return q.minus(p).cross(r.minus(p))
+
+    func finish()
+        sums = [Vec() for p in x]
+        for i in 0 to len(a) - 1
+            n = normal(i)
+            for p in [a[i], b[i], c[i]]
+                sums[p] = sums[p].plus(n)
+        units = [s.unit() for s in sums]
+        nx = [n.x for n in units]
+        ny = [n.y for n in units]
+        nz = [n.z for n in units]
+        radius = 0.0
+        for i in 0 to len(x) - 1
+            radius = max(radius, sqrt(x[i] ** 2 + y[i] ** 2 + z[i] ** 2))
+        return self
+
+func box(width, height, depth, color)
+    m = Mesh()
+    for k in 0 to 7
+        m.point((k % 2 - 0.5) * width, (k // 2 % 2 - 0.5) * height, (k // 4 - 0.5) * depth)
+    m.quad(0, 2, 3, 1, color)
+    m.quad(5, 7, 6, 4, color)
+    m.quad(4, 6, 2, 0, color)
+    m.quad(1, 3, 7, 5, color)
+    m.quad(2, 6, 7, 3, color)
+    m.quad(4, 0, 1, 5, color)
+    return m.finish()
+
+# Something round around the y axis, like on a potter's wheel. `outline` goes from bottom to top:
+# [[radius, height], [radius, height]...]. A cone is [[1, 0], [0, 2]].
+func turned(outline, sides, color)
+    m = Mesh(curved = true)
+    for part in outline
+        for k in 0 to sides - 1
+            m.point(part[0] * cos(k * 2 * pi / sides), part[1], part[0] * sin(k * 2 * pi / sides))
+    for row in 0 to len(outline) - 2
+        for k in 0 to sides - 1
+            next = (k + 1) % sides
+            low = row * sides
+            high = low + sides
+            if outline[row + 1][0] > 0
+                m.face(low + k, high + k, high + next, color)
+            if outline[row][0] > 0
+                m.face(low + k, high + next, low + next, color)
+    return m.finish()
+
+func sphere(radius, sides, color)
+    rows = sides // 2
+    return turned([[radius * sin(k * pi / rows), 0 - radius * cos(k * pi / rows)] for k in 0 to rows], sides, color)
+
+# A soft round shadow to lay on the ground: dark in the middle, nothing at the edge.
+func shadow(sides, strength)
+    m = Mesh(glow = 1.0)
+    m.point(0, 0, 0)
+    m.opacity.add(strength)
+    for k in 0 to sides - 1
+        m.point(cos(k * 2 * pi / sides), 0, sin(k * 2 * pi / sides))
+        m.opacity.add(0.0)
+    for k in 0 to sides - 1
+        m.face(0, (k + 1) % sides + 1, k + 1, Vec())
+    return m.finish()
+
+# ---------------------------------------------------------------- the view
+
+# The sky, the sun and the fog.
+thing Weather
+    sun = Vec(0.4, 0.5, 0.8)            # where we see it
+    rays = Vec(0.4, 0.8, -0.3)          # where its light comes from: cheating a little is prettier
+    sunlight = Vec(255, 240, 210)
+    top = Vec(60, 120, 210)             # the color of the sky above, in the middle, and far away
+    middle = Vec(140, 190, 235)
+    horizon = Vec(230, 235, 235)
+    shade = Vec(90, 100, 130)           # the light where the sun doesn't reach
+    halo = 0.6                          # the light around the sun
+    fog_start = 40.0
+    fog_end = 170.0
+
+    func mix(b, t)
+        w = Weather(sun.mix(b.sun, t), rays.mix(b.rays, t), sunlight.mix(b.sunlight, t), top.mix(b.top, t), middle.mix(b.middle, t), horizon.mix(b.horizon, t), shade.mix(b.shade, t))
+        w.halo = halo + (b.halo - halo) * t
+        w.fog_start = fog_start + (b.fog_start - fog_start) * t
+        w.fog_end = fog_end + (b.fog_end - fog_end) * t
+        return w
+
+thing View
+    width = 480
+    height = 300
+    weather = Weather()
+    zoom = 1.0                          # bigger: closer
+    cores = true                        # use every core of the computer
+    mirror = false                      # draw() makes the reflection in the water, at y = 0
+    count = 0                           # triangles in this picture
+
+    eye = Vec()                         # the camera, and its 3 directions
+    right = Vec(1, 0, 0)
+    up = Vec(0, 1, 0)
+    ahead = Vec(0, 0, 1)
+    focal = 1.0
+
+    triangles = []                      # `triangle_size` numbers for each one
+    solid = [[0]]                       # for each band, its triangles, then those we see through
+    see_through = [[0]]
+    textures = [[1.0]]
+    texture_sizes = [1]
+
+    # The points of the mesh that is being drawn, seen from the camera
+    cx = [0.0]
+    cy = [0.0]
+    cz = [0.0]
+    sx = [0.0]                          # on the screen
+    sy = [0.0]
+    sw = [0.0]                          # 1 / distance
+    keep = [0.0]                        # what the fog leaves of the color, and what it adds
+    fog_r = [0.0]
+    fog_g = [0.0]
+    fog_b = [0.0]
+    lit_r = [0.0]                       # the light on this point
+    lit_g = [0.0]
+    lit_b = [0.0]
+    spot = [0.0]
+    pu = [0.0]
+    pv = [0.0]
+    po = [0.0]
+
+    # The sky: its colors from the horizon to the top, and the sun on the screen
+    sky_r = [0.0]
+    sky_g = [0.0]
+    sky_b = [0.0]
+    sun_x = 0.0
+    sun_y = 0.0
+    sun_low = 0.0                       # the reflection of the sun
+    sun_power = 0.0
+    slope_x = 0.0                       # how high we look: at the center, and for each step
+    slope_y = 0.0
+    slope = 0.0
+
+    # `size` x `size` numbers: how bright each point is, 1 changes nothing.
+    func texture(size, values)
+        textures.add(values)
+        texture_sizes.add(size)
+        return len(textures) - 1
+
+    # Another number of points, for slower or faster computers.
+    func resize(w, h)
+        width = w
+        height = h
+        bands = (height + band_height - 1) // band_height
+        solid = [[0] for i in 1 to bands]
+        see_through = [[0] for i in 1 to bands]
+
+    # Puts the camera at a point, and turns it to another one. `roll` leans it.
+    func look(from, target, roll = 0.0)
+        eye = from
+        ahead = target.minus(from).unit()
+        side = Vec(0, 1, 0).cross(ahead).unit()
+        above = ahead.cross(side)
+        right = side.times(cos(roll)).minus(above.times(sin(roll)))
+        up = above.times(cos(roll)).plus(side.times(sin(roll)))
+
+    # A new picture. Call look() before.
+    func start()
+        count = 0
+        mirror = false
+        for list in solid
+            list.clear()
+        for list in see_through
+            list.clear()
+        focal = width * 0.75 * zoom
+        w = weather
+        sun = w.sun.unit()
+        sky_r.clear()
+        sky_g.clear()
+        sky_b.clear()
+        for i in 0 to 256
+            t = i / 256
+            c = w.horizon.mix(w.middle, t * 4) if t < 0.25 else w.middle.mix(w.top, sqrt((t - 0.25) / 0.75))
+            sky_r.add(c.x)
+            sky_g.add(c.y)
+            sky_b.add(c.z)
+        slope = ahead.y - width / 2 / focal * right.y + height / 2 / focal * up.y
+        slope_x = right.y / focal
+        slope_y = 0 - up.y / focal
+        distance = sun.dot(ahead)
+        sun_power = w.halo * min(max(distance * 4, 0.0), 1.0)
+        distance = max(distance, 0.05)
+        sun_x = width / 2 + sun.dot(right) / distance * focal
+        sun_y = height / 2 - sun.dot(up) / distance * focal
+        low = Vec(sun.x, 0 - sun.y, sun.z)
+        sun_low = height / 2 - low.dot(up) / max(low.dot(ahead), 0.05) * focal
+
+    # Draws a mesh at a place. `opacity` under 1: we see through it.
+    func draw(mesh, where, opacity = 1.0)
+        # 1. The place, seen from the camera: its 3 axes, then its center.
+        flip = -1.0 if mirror else 1.0
+        xx = where.xx * right.x + where.xy * flip * right.y + where.xz * right.z
+        xy = where.xx * up.x + where.xy * flip * up.y + where.xz * up.z
+        xz = where.xx * ahead.x + where.xy * flip * ahead.y + where.xz * ahead.z
+        yx = where.yx * right.x + where.yy * flip * right.y + where.yz * right.z
+        yy = where.yx * up.x + where.yy * flip * up.y + where.yz * up.z
+        yz = where.yx * ahead.x + where.yy * flip * ahead.y + where.yz * ahead.z
+        zx = where.zx * right.x + where.zy * flip * right.y + where.zz * right.z
+        zy = where.zx * up.x + where.zy * flip * up.y + where.zz * up.z
+        zz = where.zx * ahead.x + where.zy * flip * ahead.y + where.zz * ahead.z
+        p = Vec(where.x, where.y * flip, where.z).minus(eye)
+        x = p.dot(right)
+        y = p.dot(up)
+        z = p.dot(ahead)
+
+        # Out of sight?
+        size = mesh.radius * where.size()
+        if z + size < near or z - size > weather.fog_end
+            return
+        if abs(x) * focal - z * width / 2 > size * (focal + width / 2)
+            return
+        if abs(y) * focal - z * height / 2 > size * (focal + height / 2)
+            return
+
+        # 2. The points.
+        n = len(mesh.x)
+        while len(cx) < n + 2           # 2 more, for the triangles that are cut
+            for l in [cx, cy, cz, sx, sy, sw, keep, fog_r, fog_g, fog_b, lit_r, lit_g, lit_b, spot, pu, pv, po]
+                l.add(0.0)
+        for i in 0 to n - 1
+            a = mesh.x[i]
+            b = mesh.y[i]
+            c = mesh.z[i]
+            cx[i] = x + a * xx + b * yx + c * zx
+            cy[i] = y + a * xy + b * yy + c * zy
+            cz[i] = z + a * xz + b * yz + c * zz
+            project(i)
+        mapped = mesh.texture >= 0
+        if mapped
+            for i in 0 to n - 1
+                pu[i] = mesh.u[i]
+                pv[i] = mesh.v[i]
+        fades = len(mesh.opacity) > 0
+        if fades or opacity < 1
+            for i in 0 to n - 1
+                po[i] = mesh.opacity[i] * opacity if fades else opacity
+        kind = textured if mapped else smooth
+        if fades or opacity < 1
+            kind = water if mapped else glass
+
+        # 3. The light, seen from the camera too.
+        w = weather
+        rays = w.rays.unit()
+        sun = Vec(rays.x, rays.y * flip, rays.z)
+        sun_right = sun.dot(right)
+        sun_up = sun.dot(up)
+        sun_ahead = sun.dot(ahead)
+        sky_right = right.y * flip
+        sky_up = up.y * flip
+        sky_ahead = ahead.y * flip
+        # the axes of the faces: they stay at right angles, even when the mesh is stretched
+        ax = yy * zz - yz * zy
+        ay = yz * zx - yx * zz
+        az = yx * zy - yy * zx
+        side = 1.0 if ax * xx + ay * xy + az * xz > 0 else -1.0         # -1: seen in a mirror
+        own = mesh.glow
+        curved = mesh.curved and own < 1
+        if curved
+            bx = zy * xz - zz * xy
+            by = zz * xx - zx * xz
+            bz = zx * xy - zy * xx
+            dx = xy * yz - xz * yy
+            dy = xz * yx - xx * yz
+            dz = xx * yy - xy * yx
+            half = Vec(sun_right, sun_up, sun_ahead - 1).unit()         # where a curve shines the most
+            for i in 0 to n - 1
+                a = mesh.nx[i] * side
+                b = mesh.ny[i] * side
+                c = mesh.nz[i] * side
+                nx = a * ax + b * bx + c * dx
+                ny = a * ay + b * by + c * dy
+                nz = a * az + b * bz + c * dz
+                long = 1 / max(sqrt(nx * nx + ny * ny + nz * nz), 0.000001)
+                day = max((nx * sun_right + ny * sun_up + nz * sun_ahead) * long * 0.8 + 0.1, 0.0)
+                sky = (nx * sky_right + ny * sky_up + nz * sky_ahead) * long * 0.45 + 0.75
+                lit_r[i] = (day * w.sunlight.x + sky * w.shade.x) / 255 * (1 - own) + own
+                lit_g[i] = (day * w.sunlight.y + sky * w.shade.y) / 255 * (1 - own) + own
+                lit_b[i] = (day * w.sunlight.z + sky * w.shade.z) / 255 * (1 - own) + own
+                if mesh.shine > 0
+                    k = max((nx * half.x + ny * half.y + nz * half.z) * long, 0.0)
+                    k *= k
+                    k *= k
+                    k *= k
+                    spot[i] = k * k * mesh.shine * 255
+                else
+                    spot[i] = 0.0
+
+        # 4. The triangles.
+        for i in 0 to len(mesh.a) - 1
+            a = mesh.a[i]
+            b = mesh.b[i]
+            c = mesh.c[i]
+            if keep[a] <= 0 and keep[b] <= 0 and keep[c] <= 0
+                continue                # lost in the fog
+            ux = cx[b] - cx[a]
+            uy = cy[b] - cy[a]
+            uz = cz[b] - cz[a]
+            vx = cx[c] - cx[a]
+            vy = cy[c] - cy[a]
+            vz = cz[c] - cz[a]
+            nx = (uy * vz - uz * vy) * side
+            ny = (uz * vx - ux * vz) * side
+            nz = (ux * vy - uy * vx) * side
+            if nx * cx[a] + ny * cy[a] + nz * cz[a] >= 0
+                if not mesh.thin
+                    continue            # it turns its back to us
+                nx = 0 - nx
+                ny = 0 - ny
+                nz = 0 - nz
+            red = mesh.red[i]
+            green = mesh.green[i]
+            blue = mesh.blue[i]
+            if not curved and own < 1
+                long = 1 / max(sqrt(nx * nx + ny * ny + nz * nz), 0.000001)
+                day = max((nx * sun_right + ny * sun_up + nz * sun_ahead) * long * 0.8 + 0.1, 0.0)
+                sky = (nx * sky_right + ny * sky_up + nz * sky_ahead) * long * 0.45 + 0.75
+                red *= (day * w.sunlight.x + sky * w.shade.x) / 255 * (1 - own) + own
+                green *= (day * w.sunlight.y + sky * w.shade.y) / 255 * (1 - own) + own
+                blue *= (day * w.sunlight.z + sky * w.shade.z) / 255 * (1 - own) + own
+            if cz[a] >= near and cz[b] >= near and cz[c] >= near
+                send(a, b, c, red, green, blue, kind, mesh.texture, curved)
+            elif cz[a] >= near or cz[b] >= near or cz[c] >= near
+                cut(a, b, c, red, green, blue, kind, mesh.texture, curved, n)
+
+    # From the camera to the screen, and how much fog there is on the way.
+    func project(i)
+        z = cz[i]
+        keep[i] = 1.0
+        fog_r[i] = 0.0
+        fog_g[i] = 0.0
+        fog_b[i] = 0.0
+        if z < near
+            return
+        w = 1 / z
+        px = width / 2 + cx[i] * w * focal
+        py = height / 2 - cy[i] * w * focal
+        sx[i] = px
+        sy[i] = py
+        sw[i] = w
+        if z > weather.fog_start        # the fog has the color of the sky behind
+            fog = min((z - weather.fog_start) / (weather.fog_end - weather.fog_start), 1.0) ** 2
+            k = floor(min(max((slope + px * slope_x + py * slope_y) * 360, 0.0), 256.0))
+            dx = (px - sun_x) / focal
+            dy = (py - sun_y) / focal
+            sun = sun_power * 0.05 / (0.1 + dx * dx + dy * dy)
+            keep[i] = 1 - fog
+            fog_r[i] = min(sky_r[k] + weather.sunlight.x * sun, 255.0) * fog
+            fog_g[i] = min(sky_g[k] + weather.sunlight.y * sun, 255.0) * fog
+            fog_b[i] = min(sky_b[k] + weather.sunlight.z * sun, 255.0) * fog
+
+    # A triangle that goes behind the camera: only the part in front, which has 3 or 4 corners.
+    func cut(a, b, c, red, green, blue, kind, texture, curved, extra)
+        corners = []
+        for edge in [[a, b], [b, c], [c, a]]
+            p = edge[0]
+            q = edge[1]
+            if cz[p] >= near
+                corners.add(p)
+            if (cz[p] >= near) != (cz[q] >= near)                       # a new corner, on the way
+                t = (near - cz[p]) / (cz[q] - cz[p])
+                for l in [cx, cy, lit_r, lit_g, lit_b, spot, pu, pv, po]
+                    l[extra] = l[p] + (l[q] - l[p]) * t
+                cz[extra] = near
+                project(extra)
+                corners.add(extra)
+                extra += 1
+        for k in 2 to len(corners) - 1
+            send(corners[0], corners[k - 1], corners[k], red, green, blue, kind, texture, curved)
+
+    # Writes a triangle in the list, for the bands that it touches.
+    func send(a, b, c, red, green, blue, kind, texture, curved)
+        low = min(min(sy[a], sy[b]), sy[c])
+        high = max(max(sy[a], sy[b]), sy[c])
+        if high < 0 or low >= height or max(max(sx[a], sx[b]), sx[c]) < 0 or min(min(sx[a], sx[b]), sx[c]) >= width
+            return
+        t = room()
+        triangles[t] = kind
+        triangles[t + 1] = texture
+        corner(t + 3, a, red, green, blue, curved)
+        corner(t + 3 + corner_size, b, red, green, blue, curved)
+        corner(t + 3 + 2 * corner_size, c, red, green, blue, curved)
+        if kind == smooth and not curved and keep[a] == 1 and keep[b] == 1 and keep[c] == 1
+            triangles[t] = flat
+            triangles[t + 2] = floor(min(red, 255.0)) * 65536 + floor(min(green, 255.0)) * 256 + floor(min(blue, 255.0))
+        share(t, low, high, kind >= glass)
+    func corner(t, p, red, green, blue, curved)
+        if curved
+            red = red * lit_r[p] + spot[p]
+            green = green * lit_g[p] + spot[p]
+            blue = blue * lit_b[p] + spot[p]
+        w = sw[p]
+        k = keep[p]
+        triangles[t] = sx[p]
+        triangles[t + 1] = sy[p]
+        triangles[t + 2] = w
+        triangles[t + 3] = min(red * k + fog_r[p], 255.0) * w
+        triangles[t + 4] = min(green * k + fog_g[p], 255.0) * w
+        triangles[t + 5] = min(blue * k + fog_b[p], 255.0) * w
+        triangles[t + 6] = po[p] * k * w
+        triangles[t + 7] = pu[p] * w
+        triangles[t + 8] = pv[p] * w
+
+    func room()                         # for one more triangle
+        t = count * triangle_size
+        count += 1
+        while len(triangles) < t + triangle_size
+            triangles.add(0.0)
+        return t
+    func share(t, low, high, through)
+        for k in max(floor(low), 0) // band_height to min(floor(high), height - 1) // band_height
+            if through
+                see_through[k].add(t)
+            else
+                solid[k].add(t)
+
+    # A round glow, that adds itself to what is behind.
+    func shine(at, size, color, strength = 1.0)
+        p = Vec(at.x, 0 - at.y if mirror else at.y, at.z).minus(eye)
+        z = p.dot(ahead)
+        if z < near
+            return
+        x = width / 2 + p.dot(right) / z * focal
+        y = height / 2 - p.dot(up) / z * focal
+        r = max(size / z * focal, 0.8)
+        if x + r < 0 or x - r > width or y + r < 0 or y - r > height
+            return
+        t = room()
+        triangles[t] = light
+        triangles[t + 3] = x
+        triangles[t + 4] = y
+        triangles[t + 5] = 1 / z
+        triangles[t + 6] = r
+        triangles[t + 7] = color.x * strength
+        triangles[t + 8] = color.y * strength
+        triangles[t + 9] = color.z * strength
+        share(t, y - r, y + r, true)
+
+    # Paints everything, and gives the list of colors for game.picture().
+    func picture()
+        last = len(solid) - 1
+        bands = parallel [band(self, k) for k in 0 to last] if cores else [band(self, k) for k in 0 to last]
+        pixels = [0] * (width * height)
+        start = 0
+        for b in bands
+            for i in 0 to len(b) - 1
+                pixels[start + i] = b[i]
+            start += len(b)
+        return pixels
+
+# The view of a new program, with this number of points.
+func view(width, height)
+    v = View()
+    v.resize(width, height)
+    return v
+
+# ---------------------------------------------------------------- painting
+
+# One band of the picture. Several cores do this at the same time, each with its own lists.
+func band(view, number)
+    top = number * band_height
+    bottom = min(top + band_height, view.height) - 1
+    size = (bottom - top + 1) * view.width
+    pixels = [0] * size
+    depth = [0.0] * size                # 1 / distance of what is at each point, 0: nothing yet
+    for t in view.solid[number]
+        triangle(view, pixels, depth, t, top, bottom)
+    sky(view, pixels, depth, top, bottom)
+    for t in view.see_through[number]
+        if view.triangles[t] == light
+            disc(view, pixels, depth, t, top, bottom)
+        else
+            triangle(view, pixels, depth, t, top, bottom)
+    return pixels
+
+func sky(view, pixels, depth, top, bottom)
+    red = view.sky_r
+    green = view.sky_g
+    blue = view.sky_b
+    sun = view.weather.sunlight
+    power = view.sun_power
+    slope = view.slope_x
+    for y in top to bottom
+        row = (y - top) * view.width
+        up = view.slope + y * view.slope_y
+        middle = view.sun_y if up + slope * view.width / 2 > 0 else view.sun_low
+        dy = ((y - middle) / view.focal) ** 2
+        for i in row to row + view.width - 1
+            if depth[i] == 0
+                x = i - row
+                k = floor(min(abs(up + x * slope) * 360, 256.0))
+                dx = (x - view.sun_x) / view.focal
+                d = dx * dx + dy
+                g = power * 0.05 / (0.1 + d)
+                if d < 0.02
+                    g += power * min(0.0012 / (d + 0.0001), 1.5) * (1 - d * 50)
+                pixels[i] = floor(min(red[k] + sun.x * g, 255.0)) * 65536 + floor(min(green[k] + sun.y * g, 255.0)) * 256 + floor(min(blue[k] + sun.z * g, 255.0))
+
+# Fills a triangle, row by row. Once they are divided by the distance, the values (the colors, the
+# place in the texture...) change in a regular way on the screen: we only add at each step.
+func triangle(view, pixels, depth, t, top, bottom)
+    data = view.triangles
+    a = t + 3                           # the corners, from the highest to the lowest
+    b = a + corner_size
+    c = b + corner_size
+    if data[b + 1] < data[a + 1]
+        a, b = b, a
+    if data[c + 1] < data[a + 1]
+        a, c = c, a
+    if data[c + 1] < data[b + 1]
+        b, c = c, b
+    ax = data[a]
+    ay = data[a + 1]
+    bx = data[b] - ax
+    by = data[b + 1] - ay
+    cx = data[c] - ax
+    cy = data[c + 1] - ay
+    first = max(ceil(ay - 0.5), top)
+    last = min(ceil(ay + cy - 0.5) - 1, bottom)
+    area = bx * cy - cx * by
+    if first > last or abs(area) < 0.000001
+        return
+    kind = data[t]
+    color = floor(data[t + 2])
+
+    # From the values at the 3 corners: the change for one step to the right, and one step down
+    b_right = cy / area
+    b_down = 0 - cx / area
+    c_right = 0 - by / area
+    c_down = bx / area
+    w = data[a + 2]
+    r = data[a + 3]
+    g = data[a + 4]
+    l = data[a + 5]
+    w_right = (data[b + 2] - w) * b_right + (data[c + 2] - w) * c_right
+    w_down = (data[b + 2] - w) * b_down + (data[c + 2] - w) * c_down
+    r_right = (data[b + 3] - r) * b_right + (data[c + 3] - r) * c_right
+    r_down = (data[b + 3] - r) * b_down + (data[c + 3] - r) * c_down
+    g_right = (data[b + 4] - g) * b_right + (data[c + 4] - g) * c_right
+    g_down = (data[b + 4] - g) * b_down + (data[c + 4] - g) * c_down
+    l_right = (data[b + 5] - l) * b_right + (data[c + 5] - l) * c_right
+    l_down = (data[b + 5] - l) * b_down + (data[c + 5] - l) * c_down
+    o = data[a + 6]
+    u = data[a + 7]
+    v = data[a + 8]
+    o_right = (data[b + 6] - o) * b_right + (data[c + 6] - o) * c_right
+    o_down = (data[b + 6] - o) * b_down + (data[c + 6] - o) * c_down
+    u_right = (data[b + 7] - u) * b_right + (data[c + 7] - u) * c_right
+    u_down = (data[b + 7] - u) * b_down + (data[c + 7] - u) * c_down
+    v_right = (data[b + 8] - v) * b_right + (data[c + 8] - v) * c_right
+    v_down = (data[b + 8] - v) * b_down + (data[c + 8] - v) * c_down
+    texture = view.textures[max(floor(data[t + 1]), 0)]
+    size = view.texture_sizes[max(floor(data[t + 1]), 0)]
+
+    for y in first to last
+        down = y + 0.5 - ay
+        left = ax + down * (cx / cy)
+        if down < by
+            end = ax + down * (bx / by)
+        else
+            end = data[c] + (y + 0.5 - data[c + 1]) * ((cx - bx) / (cy - by)) if cy > by else ax + bx
+        if left > end
+            left, end = end, left
+        x = max(ceil(left - 0.5), 0)
+        far = min(ceil(end - 0.5) - 1, view.width - 1)
+        if x > far
+            continue
+        i = (y - top) * view.width + x
+        j = i + far - x
+        k = x + 0.5 - ax
+        sw = w + k * w_right + down * w_down
+        if kind == flat
+            fill_flat(pixels, depth, i, j, sw, w_right, color)
+            continue
+        sr = r + k * r_right + down * r_down
+        sg = g + k * g_right + down * g_down
+        sl = l + k * l_right + down * l_down
+        if kind == smooth
+            fill_smooth(pixels, depth, i, j, sw, w_right, sr, r_right, sg, g_right, sl, l_right)
+            continue
+        so = o + k * o_right + down * o_down
+        if kind == glass
+            fill_glass(pixels, depth, i, j, sw, w_right, sr, r_right, sg, g_right, sl, l_right, so, o_right)
+            continue
+        su = u + k * u_right + down * u_down
+        sv = v + k * v_right + down * v_down
+        if kind == textured
+            fill_texture(pixels, depth, i, j, sw, w_right, sr, r_right, sg, g_right, sl, l_right, su, u_right, sv, v_right, texture, size)
+        else
+            fill_water(pixels, depth, i, j, sw, w_right, sr, r_right, sg, g_right, sl, l_right, so, o_right, su, u_right, sv, v_right, texture, size)
+
+func fill_flat(pixels, depth, from, last, w, w_right, color)
+    for i in from to last
+        if w > depth[i]
+            depth[i] = w
+            pixels[i] = color
+        w += w_right
+
+func fill_smooth(pixels, depth, from, last, w, w_right, r, r_right, g, g_right, b, b_right)
+    for i in from to last
+        if w > depth[i]
+            depth[i] = w
+            z = 1 / w
+            pixels[i] = floor(r * z) * 65536 + floor(g * z) * 256 + floor(b * z)
+        w += w_right
+        r += r_right
+        g += g_right
+        b += b_right
+
+func fill_texture(pixels, depth, from, last, w, w_right, r, r_right, g, g_right, b, b_right, u, u_right, v, v_right, texture, size)
+    for i in from to last
+        if w > depth[i]
+            depth[i] = w
+            z = 1 / w
+            k = texture[floor(v * z) % size * size + floor(u * z) % size]
+            k = z * (1 + (k - 1) * min(w * 12, 1.0))                    # from afar, the points mix
+            pixels[i] = floor(min(r * k, 255.0)) * 65536 + floor(min(g * k, 255.0)) * 256 + floor(min(b * k, 255.0))
+        w += w_right
+        r += r_right
+        g += g_right
+        b += b_right
+        u += u_right
+        v += v_right
+
+# Mixes a color with the one that is already there.
+func over(old, r, g, b, opacity)
+    left = 1 - opacity
+    red = old // 65536 * left + r * opacity
+    green = old // 256 % 256 * left + g * opacity
+    blue = old % 256 * left + b * opacity
+    return floor(min(red, 255.0)) * 65536 + floor(min(green, 255.0)) * 256 + floor(min(blue, 255.0))
+
+func fill_glass(pixels, depth, from, last, w, w_right, r, r_right, g, g_right, b, b_right, o, o_right)
+    for i in from to last
+        if w > depth[i]
+            z = 1 / w
+            pixels[i] = over(pixels[i], r * z, g * z, b * z, o * z)
+        w += w_right
+        r += r_right
+        g += g_right
+        b += b_right
+        o += o_right
+
+func fill_water(pixels, depth, from, last, w, w_right, r, r_right, g, g_right, b, b_right, o, o_right, u, u_right, v, v_right, texture, size)
+    for i in from to last
+        if w > depth[i]
+            z = 1 / w
+            k = texture[floor(v * z) % size * size + floor(u * z) % size]
+            k = z * (1 + (k - 1) * min(w * 12, 1.0))
+            pixels[i] = over(pixels[i], r * k, g * k, b * k, o * z)
+        w += w_right
+        r += r_right
+        g += g_right
+        b += b_right
+        o += o_right
+        u += u_right
+        v += v_right
+
+func disc(view, pixels, depth, t, top, bottom)
+    data = view.triangles
+    x = data[t + 3]
+    y = data[t + 4]
+    w = data[t + 5]
+    r = data[t + 6]
+    first = max(ceil(x - r - 0.5), 0)
+    last = min(ceil(x + r - 0.5) - 1, view.width - 1)
+    for j in max(ceil(y - r - 0.5), top) to min(ceil(y + r - 0.5) - 1, bottom)
+        row = (j - top) * view.width
+        dy = (j + 0.5 - y) ** 2
+        for i in row + first to row + last
+            if w > depth[i]
+                k = 1 - ((i - row + 0.5 - x) ** 2 + dy) / (r * r)
+                if k > 0
+                    k *= k
+                    old = pixels[i]
+                    red = min(old // 65536 + data[t + 7] * k, 255.0)
+                    green = min(old // 256 % 256 + data[t + 8] * k, 255.0)
+                    pixels[i] = floor(red) * 65536 + floor(green) * 256 + floor(min(old % 256 + data[t + 9] * k, 255.0))

@@ -51,6 +51,17 @@ big.add("end")
 big[5] = "five"
 print(trees[3].total() - more[3].total(), big[5], len(big))
 
+# many small loops, like in a game: each one uses the memory of the one before
+func band(n)
+    l = [n] * 3000
+    words = ["{n + k}" for k in 1 to 20]
+    return l + [len(words)]
+total = 0
+for i in 1 to 200
+    for l in parallel [band(n) for n in 1 to 8]
+        total += sum(l)
+print(total)
+
 # everything outside can be read
 base = 10
 table = {"a": 1, "b": 2}

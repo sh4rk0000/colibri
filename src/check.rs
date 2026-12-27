@@ -1457,6 +1457,11 @@ impl Checker {
                     't' => self.want(&t, Ty::Text, x.at)?,
                     'i' | 'd' => self.want_num(&t, x.at)?,
                     'b' => self.want(&t, Ty::Bool, x.at)?,
+                    'I' => {
+                        if !self.give(&Ty::List(Box::new(Ty::Int)), &t, x.at) {
+                            return err_hint(x.at, "this must be a list of whole numbers", "floor(...) turns a decimal number into a whole one");
+                        }
+                    }
                     _ => {
                         self.need(&t, x.at);
                     }

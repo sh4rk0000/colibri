@@ -137,6 +137,25 @@ static void game_rect(double x, double y, double w, double h, Text *paint, int l
     for (int j = y0; j < y1; j++)
         for (int i = x0; i < x1; i++) game_blend(&game.px[(size_t)j * (size_t)game.pw + (size_t)i], c.rgb, c.a);
 }
+// A whole picture made by the program, stretched to the window.
+static void game_pixels(ListI *l, int64_t w, int64_t h, int line) {
+    game_need(line);
+    if (w < 1 || h < 1 || w > 8192 || h > 8192) fail(line, "a picture can't have the size %lld x %lld", (long long)w, (long long)h);
+    if (l->len != w * h)
+        fail(line, "a picture of %lld x %lld needs %lld colors, but this list has %lld", (long long)w, (long long)h, (long long)(w * h), (long long)l->len);
+    for (int y = 0, before = -1; y < game.ph; y++) {
+        uint32_t *to = game.px + (size_t)y * (size_t)game.pw;
+        int row = (int)((int64_t)y * h / game.ph);
+        if (row == before) memcpy(to, to - game.pw, (size_t)game.pw * 4);
+        else {
+            const int64_t *from = l->data + (int64_t)row * w;
+            uint64_t step = ((uint64_t)w << 32) / (uint64_t)game.pw, at = step / 2; // the middle of each point
+            for (int x = 0; x < game.pw; x++, at += step) to[x] = (uint32_t)from[at >> 32] & 0xffffff;
+        }
+        before = row;
+    }
+    KEEP(l);
+}
 static void game_circle(double x, double y, double r, Text *paint, int line) {
     game_need(line);
     Paint c = game_paint(paint, line);

@@ -413,3 +413,9 @@ line 3: a `parallel` can't change something that was made outside of it
 print(parallel [10 / (i - 2) for i in 1 to 3])
 ---
 line 1: can't divide by zero
+===
+import game
+game.open("a", 4, 4)
+game.picture([0.5, 2.5], 2, 1)
+---
+line 3: `game.picture` can't work with this: this must be a list of whole numbers

@@ -1,5 +1,18 @@
 **Colibri** is a tiny, easy language that compiles to small native programs for Windows, Linux and Mac.
 
+## What is new in 0.3
+
+- **One command installs it**, then `coli new`, `coli tidy`, `coli update`. The first `coli build` takes seconds, not half a minute.
+- **Windows and buttons** with `ui`, and **games** with `game`: pictures, music, gamepads, full screen. [Nectar](https://github.com/sh4rk0000/colibri/tree/main/examples/nectar) is a whole 3D game, with its 3D engine.
+- **Web sites** with `web.serve`, pages and services of the Internet with `web` and `json`, **TCP and UDP** with `net`.
+- **`store`** keeps scores, texts or whole things between two runs.
+- **`parallel`** uses every core of the computer.
+- **Packages:** `coli add table`, or `coli add user/project` from GitHub.
+- **Mistakes explained in French** too, and an **extension for VS Code**: Run button, mistakes while you type, suggestions.
+- **Faster:** on an Apple M4, 8 of our 11 test programs finish before their Rust version ([the numbers](https://github.com/sh4rk0000/colibri#speed)).
+
+## Install
+
 **Mac and Linux**, in a terminal:
 
 ```sh

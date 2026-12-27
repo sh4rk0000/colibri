@@ -1,10 +1,10 @@
-# Makes the ready-to-use downloads. The Linux ones are static (musl): they start on every Linux. Starts when a version tag is pushed: git tag v0.2.0 && git push origin v0.2.0
+# Makes the ready-to-use downloads. The Linux ones are static (musl): they start on every Linux. Starts when a version tag is pushed: git tag v0.3.0 && git push origin v0.3.0
 name: release
 on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   pack:
@@ -36,6 +36,8 @@ jobs:
 
   publish:
     needs: pack
+    permissions:
+      contents: write # to make the release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

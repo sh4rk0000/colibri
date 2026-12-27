@@ -8,3 +8,4 @@ cp -R site/. dist/
 cp ../assets/logo.svg dist/logo.svg
 cp ../editors/vscode/icon.svg dist/icon.svg
 cp target/wasm32-unknown-unknown/release/colibri_playground.wasm dist/colibri.wasm
+cp -R ../blocks dist/blocks

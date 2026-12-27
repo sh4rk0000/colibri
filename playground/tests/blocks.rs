@@ -31,8 +31,15 @@ fn all() -> Vec<(PathBuf, String)> {
     v
 }
 
+/// Without the numbers that the parser gives to the values: a comparison like 1 < x < 5 uses some.
 fn tree(t: &str) -> String {
-    format!("{:?}", parse_alone(&mut Files::default(), Path::new("a.coli"), t).unwrap_or_else(|e| panic!("line {}: {}\n{t}", e.line, e.msg)))
+    let all = format!("{:?}", parse_alone(&mut Files::default(), Path::new("a.coli"), t).unwrap_or_else(|e| panic!("line {}: {}\n{t}", e.line, e.msg)));
+    let mut out = String::new();
+    for (i, part) in all.split("id: ").enumerate() {
+        out += if i > 0 { part.trim_start_matches(|c: char| c.is_ascii_digit()) } else { part };
+    }
+    let names = |t: &str| t.split("\", ").map(|p| p.trim_start_matches(|c: char| c.is_ascii_digit()).to_string()).collect::<Vec<_>>().join("\", ");
+    names(&out)
 }
 /// The comments of a program, in any order.
 fn comments(t: &str) -> Vec<String> {

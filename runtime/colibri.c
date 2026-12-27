@@ -72,6 +72,7 @@ static Door out_door = DOOR, blocks_door = DOOR;
 static char out_buf[1 << 16];
 static size_t out_len;
 static int out_tty;
+static int out_live; // somebody watches: each line is shown at once
 
 static void raw_write(int fd, const char *p, size_t n) {
     while (n) {
@@ -107,7 +108,7 @@ INLINE void out_char(char c) {
     out_buf[out_len++] = c;
 }
 INLINE void out_end(void) {
-    if (out_tty) out_flush();
+    if (out_live) out_flush();
 }
 
 // A program started with a double click on Windows owns its window: keep it open to read it.
@@ -1903,6 +1904,7 @@ static void rt_init(int argc, char **argv, void *base) {
     out_tty = isatty(1);
     uint64_t seed = (uint64_t)getpid() << 32;
 #endif
+    out_live = out_tty || getenv("COLIBRI_LIVE"); // for `coli blocks`
     size_t reserve = stack > (2u << 20) ? 512u << 10 : stack / 4;
     stack_limit = stack_base - (stack - reserve);
     arg_count = argc;

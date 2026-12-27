@@ -517,7 +517,7 @@ impl Writer {
         let mut line = pad + &head;
         if !n.note.is_empty() {
             let end = line.rsplit('\n').next().unwrap().chars().count();
-            line += &" ".repeat((n.at as usize).max(end + 2) - end);
+            line += &" ".repeat(if n.at as usize > end { n.at as usize - end } else { 2 });
             line += if n.note.starts_with('#') { "" } else { "# " };
             line += &n.note.replace('\n', " ");
         }
@@ -644,9 +644,8 @@ fn expr(n: &Node, min: u8) -> String {
     let out = match n.kind.as_str() {
         "number" | "bool" | "name" => n.text.clone(),
         "self" => "self".into(),
-        "text" => written(std::slice::from_ref(n), n.long),
+        "text" | "part" => written(&[node("part", n.text.clone(), vec![])], n.long),
         "join" => written(&n.args, n.long),
-        "part" => written(std::slice::from_ref(n), false),
         "list" => format!("[{}]", values(n, 0).join(", ")),
         "map" => format!("{{{}}}", pairs(n).join(", ")),
         "minus" => format!("-{}", e(0, 8)),
@@ -681,7 +680,7 @@ fn expr(n: &Node, min: u8) -> String {
 
 /// A text between quotes. The parts that are not letters are values, between { }.
 fn written(parts: &[Node], long: bool) -> String {
-    let letters = |n: &&Node| n.kind == "part" || n.kind == "text" && parts.len() == 1;
+    let letters = |n: &&Node| n.kind == "part";
     let has = |c: char| parts.iter().filter(letters).any(|n| n.text.contains(c));
     let quote = if !long && has('"') && !has('\'') { '\'' } else { '"' };
     let mut out = String::from(if long { "\"\"\"\n" } else if quote == '"' { "\"" } else { "'" });
@@ -732,6 +731,24 @@ fn moved(src: &str, from: usize, to: usize) -> String {
 }
 
 // ------------------------------------------------------------------ JSON
+
+/// {"tree": [...]}, or {"mistake": {...}}: for the page.
+pub fn read_page(text: &str) -> String {
+    match read(text) {
+        Ok(t) => format!("{{\"tree\":{t}}}"),
+        Err(e) => mistake(&syntax::Files::default(), &e),
+    }
+}
+/// {"mistake": {"line": 3, "message": "...", "hint": "...", "file": "..."}}
+pub fn mistake(files: &syntax::Files, e: &syntax::Error) -> String {
+    let mut out = format!("{{\"mistake\":{{\"line\":{},\"column\":{},\"message\":", e.line, e.col);
+    quote(&e.msg, &mut out);
+    out += ",\"hint\":";
+    quote(e.hint.as_deref().unwrap_or(""), &mut out);
+    out += ",\"file\":";
+    quote(if e.file > 0 { &files.names[e.file as usize] } else { "" }, &mut out);
+    out + "}}"
+}
 
 /// Writes a text between " ".
 pub fn quote(t: &str, out: &mut String) {

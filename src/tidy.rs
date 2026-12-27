@@ -419,10 +419,10 @@ fn again(text: &str) -> String {
 }
 /// The tidy form of a program that is not in a file, if it can be read.
 pub fn text(text: &str) -> Option<String> {
-    let good = syntax::words(text).ok()?;
+    let words = |t: &str| syntax::words(t).ok().map(|w| format!("{:?}", w.iter().map(|w| &w.0).collect::<Vec<_>>()));
+    let good = words(text)?;
     let new = again(text);
-    let same = |w: Vec<(Tok, usize, usize)>| w.iter().map(|w| &w.0).eq(good.iter().map(|w| &w.0));
-    syntax::words(&new).is_ok_and(same).then_some(new)
+    (words(&new)? == good).then_some(new)
 }
 
 /// All that counts in a program: its tree and its words, without their places.
@@ -456,7 +456,7 @@ fn tidy(path: &Path) -> Result<(String, String), Problem> {
 }
 
 /// Writes next to the file, then takes its place: the file is never half-written.
-fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     let path = path.canonicalize()?; // a link stays a link
     let rights = path.metadata()?.permissions();
     if rights.readonly() {

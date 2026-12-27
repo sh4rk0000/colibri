@@ -49,13 +49,26 @@ fn explain(files: &syntax::Files, e: &syntax::Error) -> String {
     s
 }
 
+/// {}, or the first mistake of a program, for Blockibri.
+pub fn mistakes(text: String) -> String {
+    let name = Path::new("program.coli");
+    let mut files = memory(name, text);
+    match syntax::parse(&mut files, name).and_then(check::check) {
+        Ok(_) => "{}".into(),
+        Err(e) => tree::mistake(&files, &e),
+    }
+}
+/// A program that is not in a file, with the packages.
+fn memory(name: &Path, text: String) -> syntax::Files {
+    let mut files = syntax::Files::default();
+    files.ready.push((name.to_path_buf(), text));
+    files.ready.extend(PACKAGES.map(|(n, t)| (PathBuf::from(format!("packages/{n}/{n}.coli")), t.to_string())));
+    files
+}
+
 /// Runs a program. The result: 0 fine, 1 error, 2 it waits for an answer.
 pub fn play<W: World>(name: &Path, source: Option<String>, world: W, seed: u64, args: Vec<String>) -> (i32, W, String) {
-    let mut files = syntax::Files::default();
-    if let Some(s) = source {
-        files.ready.push((name.to_path_buf(), s));
-        files.ready.extend(PACKAGES.map(|(n, t)| (PathBuf::from(format!("packages/{n}/{n}.coli")), t.to_string())));
-    }
+    let mut files = source.map_or_else(syntax::Files::default, |s| memory(name, s));
     let checked = match syntax::parse(&mut files, name).and_then(check::check) {
         Ok(c) => c,
         Err(e) => return (1, world, explain(&files, &e)),
@@ -128,6 +141,26 @@ mod page {
             let ok = unsafe { web(a.as_ptr(), a.len(), m.as_ptr(), m.len(), h.as_ptr(), h.len(), d.as_ptr(), d.len()) };
             if ok == 0 { Ok(taken()) } else { Err(taken()) }
         }
+    }
+    /// For Blockibri. `room` holds a program, or a tree of blocks for 1. The answer is JSON: this
+    /// gives its size, and `answer` its place. 0: the tree of the program, 1: the program of the
+    /// tree, 2: the mistakes of the program.
+    #[no_mangle]
+    pub extern "C" fn blocks(what: i32) -> usize {
+        let text = taken();
+        let out = match what {
+            0 => tree::read_page(&text),
+            1 => tree::write(&text).unwrap_or_default(),
+            _ => mistakes(text),
+        };
+        unsafe {
+            ROOM = out.into_bytes();
+            (*(&raw const ROOM)).len()
+        }
+    }
+    #[no_mangle]
+    pub extern "C" fn answer() -> *const u8 {
+        unsafe { (*(&raw const ROOM)).as_ptr() }
     }
     /// `room` holds the program, then the answers given so far, separated by a letter number 0.
     #[no_mangle]

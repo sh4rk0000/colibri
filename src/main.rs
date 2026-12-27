@@ -1,5 +1,6 @@
 //! The `coli` command.
 
+mod blocks;
 mod check;
 mod command;
 mod gen;
@@ -10,6 +11,7 @@ mod ranges;
 mod ready;
 mod syntax;
 mod tidy;
+mod tree;
 
 use command::{program, HELP};
 use std::collections::hash_map::DefaultHasher;
@@ -75,6 +77,7 @@ fn show_error(files: &syntax::Files, e: &syntax::Error) -> ! {
 
 fn load(file: &str) -> (check::Checker, syntax::Files) {
     let mut files = syntax::Files::default();
+    files.ready.extend(blocks::unsaved());
     match syntax::parse(&mut files, Path::new(file)).and_then(check::check) {
         Ok(c) => (c, files),
         Err(e) => show_error(&files, &e),
@@ -450,6 +453,7 @@ fn start() {
         Some(cmd) if !cmd.ends_with(".coli") && after.first().is_some_and(|a| a == "--help" || a == "-h") => print!("{HELP}"),
         Some("version" | "--version" | "-v") => println!("colibri {VERSION}"),
         Some("new") => command::new(after.first()),
+        Some("blocks") => blocks::start(after),
         Some("run") => run(&file("run"), &args[2..]),
         Some("build") => build(after),
         Some("check") if after.first().is_some_and(|a| a == "--json") => check_for_editors(&args[2..]),

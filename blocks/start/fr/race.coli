@@ -1,0 +1,47 @@
+# Conduis avec les flèches et ne touche pas les autres voitures
+import game
+
+x = 270
+voitures = [100, 270, 440]
+places = [-100, -350, -600]
+route = 0
+score = 0
+accident = false
+game.open("Course de voitures", 600, 700)
+
+while game.running()
+    if accident
+        game.text("Accident ! Score : {score}", 100, 300, "white", 40)
+        game.text("Appuie sur espace pour recommencer", 70, 360, "yellow", 26)
+        if game.pressed("space")
+            places = [-100, -350, -600]
+            score = 0
+            accident = false
+        continue
+
+    if game.key("left")
+        x -= 7
+    if game.key("right")
+        x += 7
+    x = max(60, min(x, 480))
+
+    # c'est la route qui avance, pas ta voiture
+    route = (route + 8) % 100
+    game.clear("#2f8f4e")
+    game.rect(50, 0, 500, 700, "#4a5560")
+    for y in -100 to 700 step 100
+        game.rect(295, y + route, 10, 50, "white")
+
+    for i in 0 to 2
+        places[i] += 6 + score // 5
+        if places[i] > 720
+            places[i] = random(-400, -120)
+            voitures[i] = random(60, 480)
+            score += 1
+        game.rect(voitures[i], places[i], 60, 100, "cyan", 14)
+        if game.touch(x, 560, 60, 100, voitures[i], places[i], 60, 100)
+            accident = true
+            game.beep(110, 0.4)
+
+    game.rect(x, 560, 60, 100, "red", 14)
+    game.text("Score : {score}", 20, 20, "white", 30)

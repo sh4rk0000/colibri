@@ -19,7 +19,7 @@ typedef struct { // what goes to the card in one step
 } Run;
 enum { LETTERS = 2048 }; // the size of the picture with all the letters
 static struct {
-    int ready, w, h;
+    int asked, ready, w, h;
     int on;    // the last image is in the card, else in game.px
     int fresh; // and game.px is the same
     int left;  // for the tests: the images before it goes away
@@ -45,12 +45,14 @@ static int sys_card_write(void); // from game.px
 static int sys_card_show(void);
 static void sys_card_stop(void);
 
-static void card_start(void) {
+static void card_start(int calm) {
+    if (card.asked) return;
+    card.asked = 1;
     const char *how = getenv("COLIBRI_CARD");
 #ifdef _WIN32
     if (!how) return; // not yet: it was never tried on enough computers
 #endif
-    if (how ? atoi(how) == 0 : game.hidden) return;
+    if (how ? atoi(how) == 0 : game.hidden || calm) return;
     card.left = how && atoi(how) > 1 ? atoi(how) : 0;
     sys_card_start(game.hidden);
     card.ready = sys_card_ready();
@@ -176,6 +178,7 @@ static int card_draw(void) {
     int start = ops.list[0].kind == CLEAR || ops.list[0].kind == PIXELS;
     if (!start && !card.on) return 0;
     int whole = start;
+    if (card.left && !--card.left) goto gone;
     uint32_t rgb = ops.list[0].rgb;
     for (int i = 0; i < ops.n; i++)
         if (ops.list[i].kind == LETTER && (ops.list[i].letter.d->w + 2 > LETTERS || ops.list[i].letter.d->h + 2 > LETTERS)) goto here; // an enormous one
@@ -206,7 +209,7 @@ static int card_draw(void) {
         }
         card_shape(o);
     }
-    if (!card_send(&start, rgb) || (card.left && !--card.left)) goto gone;
+    if (!card_send(&start, rgb)) goto gone;
     card.on = 1;
     card.fresh = 0;
     return 1;

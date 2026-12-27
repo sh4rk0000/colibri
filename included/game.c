@@ -70,7 +70,7 @@ static void draw_here(void);  // the same, and the result is in game.px
 static void draw_new(void);   // another image starts
 // The graphics card: see game_card.c
 typedef struct Picture Picture;
-static void card_start(void);
+static void card_start(int calm); // calm: the window rests most of the time, and doesn't need it
 static void card_next(void);  // between two images: it may be ready now
 static int card_shown(void);  // shows the image. 0: there is no card, or it is gone
 static void card_stop(void);
@@ -265,7 +265,6 @@ static void game_open(Text *title, int64_t w, int64_t h, uint8_t follow, int lin
     } else sys_open(t, line);
     game_resize();
     game.open = 1;
-    card_start();
     game.next = now_seconds();
 }
 static void pads_read(void) {
@@ -311,6 +310,7 @@ static uint8_t game_next(int line) { // and here comes another one
 // Shows the image. `rest`: when nothing happens, wait for that many seconds instead of 1/60.
 static uint8_t game_running(double rest, int line) {
     game_need(line);
+    card_start(rest > 0);
 #ifdef __wasm__
     if (waking) {
         waking = 0;

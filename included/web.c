@@ -709,7 +709,7 @@ typedef struct {
     void *keys;
     char *crt, *key;  // the names of the files
     Show now, next;   // what was in them, and what is there now and doesn't work
-    uint8_t told;
+    uint8_t bad, told; // bad: what is in `next` was there the last time. told: and the program said it
     double checked;
 #endif
     uint8_t everybody;
@@ -1273,6 +1273,7 @@ static void site_renew(Site *s) {
     void *keys = NULL;
     int bad = site_keys(s, &keys, &all, &s->now);
     if (bad < 0) {
+        s->bad = s->told = 0;
         free(all.p);
         return;
     }
@@ -1281,11 +1282,12 @@ static void site_renew(Site *s) {
         s->keys = keys;
         free(s->now.p);
         s->now = all;
-        s->told = 0;
+        s->bad = s->told = 0;
         return;
     }
     // perhaps somebody is writing them now: only a second time with the same text is a mistake
-    int same = show_same(&all, &s->next);
+    int same = s->bad && show_same(&all, &s->next);
+    s->bad = 1;
     free(s->next.p);
     s->next = all;
     if (same && !s->told) warn("the new certificate in \"%s\" doesn't work, the site goes on with the old one", s->crt);

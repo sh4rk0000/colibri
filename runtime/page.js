@@ -215,7 +215,8 @@
     machine(bytesOf($("program").textContent), files, host).then(
         p => {
             program = p;
-            program.give(location.search.slice(1).split("&").filter(a => a).map(a => decodeURIComponent(a) + "\0").join(""));
+            const word = a => { try { return decodeURIComponent(a); } catch (e) { return a; } }; // some sites add their own
+            program.give(location.search.slice(1).split("&").filter(a => a).map(a => word(a) + "\0").join(""));
             work();
         },
         e => {

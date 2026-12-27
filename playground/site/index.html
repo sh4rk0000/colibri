@@ -327,6 +327,7 @@ $("share").onclick = async () => {
 };
 let given = "";
 try { given = decodeURIComponent(location.hash.slice(1)); } catch {}
+onhashchange = () => { if (location.hash) location.reload(); }; // a link opened over this page
 if (given) put(given); else put(example(shown = "First steps"));
 make();
 speak(wanted());

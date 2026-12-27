@@ -42,6 +42,6 @@ You need Python, and nothing else:
 python3 editors/vscode/pack.py
 ```
 
-This makes `colibri-0.3.0.vsix`, to install in the same way.
+This makes `colibri-0.4.0.vsix`, to install in the same way.
 
 To work on the extension: it is plain JavaScript without any dependency. `cargo test --test editor` tests it, and tells when a new function of the language is missing in `words.json`.

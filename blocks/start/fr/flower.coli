@@ -1,0 +1,15 @@
+# Change le nombre de pétales et les couleurs
+import game
+
+pétales = 8
+tour = 0
+game.open("Ma fleur", 600, 600)
+
+while game.running()
+    game.clear("#1f3f5b")
+    game.line(300, 300, 300, 600, "green", 14)
+    tour += 0.01
+    for i in 1 to pétales
+        angle = tour + i * 2 * pi / pétales
+        game.circle(300 + cos(angle) * 100, 260 + sin(angle) * 100, 50, "pink")
+    game.circle(300, 260, 62, "yellow")

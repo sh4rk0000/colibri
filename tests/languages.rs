@@ -8,6 +8,8 @@ use std::process::{Command, Output, Stdio};
 #[allow(dead_code)]
 mod language;
 use language::{parts, read, Part, ALL};
+#[path = "../src/official.rs"]
+mod official;
 
 /// Where a message has something else each time.
 const HOLE: char = '\u{1}';
@@ -22,7 +24,7 @@ const NOT_MESSAGES: &[&str] = &[
     "coli version    coli update    coli uninstall", "for color_name in [\"red\", \"yellow\", \"green\"]", "print(color(\"Colibri\", color_name))",
     "irm \u{1}/install.ps1 | iex", "curl -fsSL \u{1}/install.sh | sh", "& ([scriptblock]::Create((irm \u{1}/install.ps1))) uninstall", "colibri \u{1}",
     // for people who work on Colibri
-    "nobody else has it yet", "a value", "builtin \u{1}",
+    "nobody else has it yet", "a value", "builtin \u{1}", "func ", ", coli add ",
     // names inside the compiler
     "thing \u{1}.\u{1}", "init \u{1}", "after \u{1}", "after =",
     // in packages.txt, that is given to others
@@ -30,8 +32,14 @@ const NOT_MESSAGES: &[&str] = &[
     // the value of a number
     "not a number",
     // the answers of a tool, of a file, of a site
-    "curl -q -K -", "colibri store 1", "colibri store ",
+    "#define HTTPS 1", "curl -q -K -", "colibri store 1", "colibri store ",
     "<script type=\"text/plain\" id=\"program\">\u{1}</script>", "<script type=\"text/plain\" data-file=\"\u{1}\">\u{1}</script>", "fmt ", "ctrl ", "shift ",
+    // what `coli blocks` says to the browser, before the page itself
+    "HTTP/1.1 200 r", "HTTP/1.1 \u{1} r", "Content-Type: \u{1}r", "Content-Type: application/x-ndjsonr", "Content-Length: \u{1}r",
+    "Cache-Control: no-storer", "Referrer-Policy: no-referrerr", "X-Content-Type-Options: nosniffr", "Connection: closer",
+    "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'r",
+    "text/html; charset=utf-8", "text/css; charset=utf-8", "text/javascript; charset=utf-8", "text/plain; charset=utf-8",
+    "Blockibri: \u{1}", "coli blocks game.coli",
 ];
 
 fn root() -> &'static Path {
@@ -121,6 +129,16 @@ fn holes(t: &str, c: bool) -> String {
     out
 }
 
+/// What has data-t in a page: its text, or the attributes that it names.
+fn tagged(html: &str) -> Vec<String> {
+    let tags = html.split('<').filter_map(|t| t.split_once('>')).filter(|t| t.0.contains("data-t="));
+    tags.flat_map(|(tag, inside)| {
+        let value = |name: &str| tag.split_once(&format!(" {name}=\"")).map_or("", |x| x.1.split('"').next().unwrap());
+        value("data-t").split(' ').map(|n| if n == "text" { inside } else { value(n) }.to_string()).collect::<Vec<_>>()
+    })
+    .collect()
+}
+
 /// Every text of the sources that can be a message or a piece of one, one line each.
 /// True: it has several words, so it must be translated.
 fn sources() -> Vec<(String, bool)> {
@@ -133,8 +151,8 @@ fn sources() -> Vec<(String, bool)> {
             out.push((t.to_string(), words && must(t) && !NOT_MESSAGES.contains(&t.trim_end()) && !NOT_MESSAGES.contains(&t)));
         }
     };
-    for f in files("src", ".rs").into_iter().chain(["run.rs", "json.rs"].map(|f| root().join("playground/src").join(f))) {
-        let inside = ["gen.rs", "language.rs", "web.rs"].iter().any(|n| f.ends_with(n)); // they say nothing
+    for f in files("src", ".rs").into_iter().chain([root().join("playground/src/run.rs")]) {
+        let inside = ["gen.rs", "language.rs", "web.rs", "tree.rs"].iter().any(|n| f.ends_with(n)); // they say nothing
         // JSON, and colors around what `say` already translates
         let said = |t: &str| !t.contains("\": ") && !t.contains(" | ") && !t.contains(&format!("{HOLE}Error"));
         if !inside {
@@ -165,17 +183,20 @@ fn sources() -> Vec<(String, bool)> {
     let page = text(&root().join("playground/site/index.html"));
     add(after(&page, "t("), false, &|_| true);
     let (html, script) = page.split_once("<script>").unwrap();
-    let html = html.to_string() + &text(&root().join("playground/site/games.html"));
-    for tag in html.split('<').filter_map(|t| t.split_once('>')).filter(|t| t.0.contains("data-t=")) {
-        let value = |name: &str| tag.0.split_once(&format!(" {name}=\"")).map_or("", |x| x.1.split('"').next().unwrap());
-        let all = value("data-t").split(' ').map(|n| if n == "text" { tag.1 } else { value(n) }.to_string()).collect();
-        add(all, false, &|_| true);
-    }
+    add(tagged(html), false, &|_| true);
+    add(tagged(&text(&root().join("playground/site/games.html"))), false, &|_| true);
     let examples = script.split_once("};").unwrap().0;
     add(examples.lines().filter_map(|l| l.strip_prefix("  \"")?.split_once("\": `")).map(|x| x.0.to_string()).collect(), false, &|_| true);
     add(examples.lines().map(|l| l.replace('{', "{{").replace('}', "}}")).collect(), false, &|_| false);
     // the pages of `coli build --web`
     add(["page.js", "web.js", "window.js"].iter().flat_map(|f| after(&text(&root().join("runtime").join(f)), "say(")).collect(), false, &|_| true);
+    // the page of the packages, and what each official one is for
+    let packages = root().join("playground/site/packages");
+    add(after(&text(&packages.join("packages.js")), "t("), false, &|_| true);
+    add(tagged(&text(&packages.join("index.html"))), false, &|_| true);
+    for (_, t) in official::ALL {
+        add(vec![official::about(t).to_string()], false, &|_| true);
+    }
     // the worker sends these to the page
     add(texts(&text(&root().join("playground/site/worker.js")), "//"), false, &|t| t.len() > 30 && !t.contains(';'));
     out

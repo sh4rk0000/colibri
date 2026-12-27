@@ -723,6 +723,10 @@ coli tidy game.coli       put its spaces and empty lines in order (or a whole fo
     coli tidy game.coli       ranger ses espaces et ses lignes vides (ou tout un dossier)
 coli build game.coli      make the programs for Windows, Linux and Mac
     coli build game.coli      créer les programmes pour Windows, Linux et Mac
+coli blocks               Blockibri: make a program by moving blocks, in your browser
+    coli blocks               Blockibri : faire un programme en déplaçant des blocs, dans ton navigateur
+coli find game            look for a package, official or made by others
+    coli find game            chercher un paquet, officiel ou fait par d'autres
 coli add table            get a package, then write `import table`
     coli add table            prendre un paquet, puis écrire `import table`
 coli add user/project     the same, from github.com/user/project
@@ -757,6 +761,8 @@ coli build -o name                    name of the program
     coli build -o name                    choisir le nom du programme
 coli tidy --check                     only say which files are not tidy
     coli tidy --check                     dire seulement quels fichiers ne sont pas rangés
+coli blocks --no-browser              only show the address of the page
+    coli blocks --no-browser              montrer seulement l'adresse de la page
 Other:
     Autres :
 The guide: https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md
@@ -842,6 +848,8 @@ can't start the C compiler ({reason})
     impossible de lancer le compilateur C ({reason})
 this is a bug in Colibri, not in your program. The C file is {file}
     c'est un bug de Colibri, pas de ton programme. Le fichier C est {file}
+can't prepare https for this program: is the disk full? If not, this is a bug in Colibri
+    impossible de préparer https pour ce programme : le disque est plein ? Sinon, c'est un bug de Colibri
 can't start the program ({reason})
     impossible de lancer le programme ({reason})
 I can't tidy {file} without changing what it does, so I left it. This is a bug in Colibri
@@ -926,10 +934,103 @@ can't delete packages/{name} ({reason})
     impossible d'effacer packages/{name} ({reason})
 removed {name}
     {name} est enlevé
+did you mean coli add {name}?
+    tu voulais dire coli add {name} ?
+others made these, look at them first: coli add {names}
+    d'autres ont fait ceux-ci, regarde-les d'abord : coli add {names}
+`{name}` comes with Colibri, there is nothing to add
+    `{name}` est livré avec Colibri, il n'y a rien à ajouter
+just write `{code}` in your program
+    écris simplement `{code}` dans ton programme
+a package can't have the name `{name}`: this one comes with Colibri
+    un paquet ne peut pas s'appeler `{name}` : celui-là est livré avec Colibri
+made by {user}: {text}
+    fait par {user} : {text}
+its author has stopped working on it
+    son auteur ne s'en occupe plus
+careful: this is not the official package `{name}` (coli add {name2})
+    attention : ce n'est pas le paquet officiel `{name}` (coli add {name2})
+1 star
+    1 étoile
+{n} stars
+    {n} étoiles
+no license
+    sans licence
+its own license
+    une licence à lui
+license {name}
+    licence {name}
+last change {day}
+    changé le {day}
+{n} lines to read
+    {n} lignes à lire
+{n} lines to read in {n2} files
+    {n} lignes à lire dans {n2} fichiers
+can't get the list of GitHub ({reason})
+    impossible d'avoir la liste de GitHub ({reason})
+can't get the list of GitHub (I don't understand its answer)
+    impossible d'avoir la liste de GitHub (je ne comprends pas sa réponse)
+can't get the list of GitHub (no answer)
+    impossible d'avoir la liste de GitHub (pas de réponse)
+GitHub only answers a few questions per minute: wait a minute, then try again
+    GitHub ne répond qu'à quelques questions par minute : attends une minute, puis réessaie
+Official:
+    Officiels :
+Made by everybody, on GitHub:
+    Faits par tout le monde, sur GitHub :
+No package has that. Try another word, or see them all: coli find
+    Aucun paquet n'a ça. Essaie un autre mot, ou regarde-les tous : coli find
+Only the official ones, because of this:
+    Seulement les officiels, à cause de ceci :
+To get one: coli add {name}
+    Pour en prendre un : coli add {name}
+Anybody can publish a package: look at it before you use it.
+    Tout le monde peut publier un paquet : regarde-le avant de t'en servir.
+To read them first: {address}
+    Pour les lire d'abord : {address}
+
+// what the official packages are for: the first line of each file
+Tables in the terminal.
+    Des tableaux dans le terminal.
+Charts in the terminal.
+    Des graphiques dans le terminal.
+Spreadsheets as .csv files, from Excel, LibreOffice or Google Sheets.
+    Des tableaux en fichiers .csv, d'Excel, de LibreOffice ou de Google Sheets.
+Numbers about a list of numbers.
+    Moyenne, médiane et autres nombres sur une liste de nombres.
+Days, months and calendars.
+    Des jours, des mois et des calendriers.
+Finds texts that look like something, with a pattern.
+    Trouve les textes qui ressemblent à quelque chose, avec un modèle.
+Menus, frames, progress bars and moving texts in the terminal.
+    Des menus, des cadres, des barres qui avancent et des textes animés dans le terminal.
+Dice, cards, treasures and names for games.
+    Des dés, des cartes, des trésors et des noms pour les jeux.
+Turns Markdown into a page for `web.serve`: titles, lists, links and code from a simple text.
+    Change du Markdown en page pour `web.serve` : titres, listes, liens et code depuis un simple texte.
+Worlds made of squares for `game`: a map that you draw with letters, walls and jumps.
+    Des mondes en carrés pour `game` : une carte dessinée avec des lettres, des murs et des sauts.
 
 // ------------------------------------------------------------ while a program runs
 
 // "this list", "this text"
+
+// coli blocks
+use letters, digits, - and _, for example: coli blocks game.coli
+    prends des lettres, des chiffres, - et _, par exemple : coli blocks game.coli
+can't open the folder {folder} ({why})
+    impossible d'ouvrir le dossier {folder} ({why})
+can't read the program ({why})
+    impossible de lire le programme ({why})
+this computer doesn't let me open a page for the blocks
+    cet ordinateur ne me laisse pas ouvrir de page pour les blocs
+It stops by itself when you close the page.
+    Ça s'arrête tout seul quand tu fermes la page.
+Open this address in your browser.
+    Ouvre cette adresse dans ton navigateur.
+{file} is not a program of this folder
+    {file} n'est pas un programme de ce dossier
+
 == {this} ==
 list
     cette liste
@@ -1108,6 +1209,34 @@ the header "{name}" is written by `answer` itself: give it a type
     l'en-tête "{name}" est écrit par `answer` : donne-lui un type
 this site was closed
     ce site est fermé
+max_mb is a number from 1 to 1000000, not {number}
+    max_mb est un nombre de 1 à 1000000, pas {number}
+nobody sent this file (look first if its size is above 0)
+    personne n'a envoyé ce fichier (regarde d'abord si sa taille est au-dessus de 0)
+this file is gone: save it before the answer
+    ce fichier n'est plus là : enregistre-le avant de répondre
+can't read what was sent ({reason})
+    impossible de lire ce qui a été envoyé ({reason})
+the name of this file is broken
+    le nom de ce fichier est cassé
+"{file}" is not a certificate that can be used here (it must start with -----BEGIN CERTIFICATE-----)
+    "{file}" n'est pas un certificat qui marche ici (il doit commencer par -----BEGIN CERTIFICATE-----)
+"{file}" is not the key of a certificate (it must have a line -----BEGIN PRIVATE KEY-----)
+    "{file}" n'est pas la clé d'un certificat (il doit avoir une ligne -----BEGIN PRIVATE KEY-----)
+the key "{file}" has a password, and the site can't ask for it: save it without one
+    la clé "{file}" a un mot de passe, et le site ne peut pas le demander : enregistre-la sans mot de passe
+the key "{file}" is not the one of the certificate "{file2}"
+    la clé "{file}" n'est pas celle du certificat "{file2}"
+"localhost.crt" and "localhost.key" go together: delete the one that is alone
+    "localhost.crt" et "localhost.key" vont ensemble : supprime celui qui est tout seul
+can't make a certificate
+    impossible de fabriquer un certificat
+can't start https on this computer
+    impossible de démarrer https sur cet ordinateur
+the certificate in "{file}" is too old, browsers will refuse it
+    le certificat de "{file}" est trop vieux, les navigateurs vont le refuser
+the new certificate in "{file}" doesn't work, the site goes on with the old one
+    le nouveau certificat de "{file}" ne marche pas, le site continue avec l'ancien
 nobody asked for this page
     personne n'a demandé cette page
 this page already has its answer
@@ -1483,3 +1612,79 @@ city = ask("Which city? ")
     city = ask("Quelle ville ? ")
 print("I don't know {city}.")
     print("Je ne connais pas {city}.")
+
+// the page of the packages (playground/site/packages)
+Packages
+    Paquets
+Colibri packages
+    Paquets Colibri
+All the packages
+    Tous les paquets
+Games
+    Jeux
+Something ready-made to import in your programs. Copy the command into your terminal, in the folder of your program.
+    Des choses déjà faites à importer dans tes programmes. Copie la commande dans ton terminal, dans le dossier de ton programme.
+Search: games, dates, tables...
+    Chercher : jeux, dates, tableaux...
+Search a package
+    Chercher un paquet
+Official
+    Officiels
+Made by everybody
+    Faits par tout le monde
+Anybody can publish a package, and nobody checks them. A package can do all that your programs can, like read and delete your files: look at it first.
+    Tout le monde peut publier un paquet, et personne ne les vérifie. Un paquet peut faire tout ce que tes programmes peuvent faire, comme lire et effacer tes fichiers : regarde-le d'abord.
+Yours here
+    Le tien ici
+Put hello.coli in a public GitHub project named hello, and give the project this topic (the wheel next to About):
+    Mets hello.coli dans un projet GitHub public nommé hello, et donne ce sujet (topic) au projet (la roue à côté de About) :
+It appears here by itself a little later. There is no account to make, and nobody to ask.
+    Il apparaît ici tout seul un peu plus tard. Pas de compte à créer, rien à demander à personne.
+I can't reach GitHub. Is this computer online?
+    Impossible de joindre GitHub. Est-ce que cet ordinateur a Internet ?
+GitHub only answers a few questions per minute. It will answer again at {time}.
+    GitHub ne répond qu'à quelques questions par minute. Il répondra de nouveau à {time}.
+GitHub has a problem ({number}). Try again later.
+    GitHub a un problème ({number}). Réessaie plus tard.
+Try again
+    Réessayer
+Copy
+    Copier
+Asking GitHub...
+    Je demande à GitHub...
+No package of this kind yet.
+    Pas encore de paquet comme ça.
+Nobody has published one yet. Yours could be the first!
+    Personne n'en a encore publié. Le tien pourrait être le premier !
+These are the 100 with the most stars. Search to find the others.
+    Voici les 100 qui ont le plus d'étoiles. Cherche pour trouver les autres.
+This browser is too old for this page.
+    Ce navigateur est trop vieux pour cette page.
+This is not the official package {name}.
+    Ce n'est pas le paquet officiel {name}.
+The others, without explanation
+    Les autres, sans explication
+(this file is not there)
+    (ce fichier n'est pas là)
+Careful: this file has hidden letters, shown as �. They can make a program look like another one.
+    Attention : ce fichier a des lettres cachées, montrées par �. Elles peuvent faire passer un programme pour un autre.
+{place} is not a Colibri package, or it is private: there is no file {name}.coli in it.
+    {place} n'est pas un paquet Colibri, ou il est privé : il n'y a pas de fichier {name}.coli dedans.
+See it on GitHub
+    Le voir sur GitHub
+Official package
+    Paquet officiel
+made by {user}
+    fait par {user}
+Its author has stopped working on it.
+    Son auteur ne s'en occupe plus.
+Anybody can publish a package, and nobody checked this one. It can do all that your programs can, like read and delete your files: read it before you use it.
+    Tout le monde peut publier un paquet, et personne n'a vérifié celui-ci. Il peut faire tout ce que tes programmes peuvent faire, comme lire et effacer tes fichiers : lis-le avant de t'en servir.
+How to use it
+    Comment s'en servir
+What is inside
+    Ce qu'il y a dedans
+The program
+    Le programme
+All its files on GitHub
+    Tous ses fichiers sur GitHub

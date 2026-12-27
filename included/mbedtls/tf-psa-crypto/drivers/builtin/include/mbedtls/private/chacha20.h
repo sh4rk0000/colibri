@@ -1,0 +1,47 @@
+/* Mbed TLS 4.1.2, changed for Colibri: only without its comments, see update.py.
+   Copyright The Mbed TLS Contributors. SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later */
+#ifndef TF_PSA_CRYPTO_MBEDTLS_PRIVATE_CHACHA20_H
+#define TF_PSA_CRYPTO_MBEDTLS_PRIVATE_CHACHA20_H
+#include "mbedtls/private_access.h"
+#include "tf-psa-crypto/build_info.h"
+#include <stdint.h>
+#include <stddef.h>
+#define MBEDTLS_CHACHA20_BLOCK_SIZE_BYTES (4U * 16U)
+#define MBEDTLS_ERR_CHACHA20_BAD_INPUT_DATA         PSA_ERROR_INVALID_ARGUMENT
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef struct mbedtls_chacha20_context {
+    uint32_t MBEDTLS_PRIVATE(state)[16];
+    uint8_t  MBEDTLS_PRIVATE(keystream8)[64];
+    size_t MBEDTLS_PRIVATE(keystream_bytes_used);
+}
+mbedtls_chacha20_context;
+#if defined(MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS)
+int mbedtls_chacha20_check_counter_wrap(const mbedtls_chacha20_context *ctx,
+                                        size_t size);
+void mbedtls_chacha20_init(mbedtls_chacha20_context *ctx);
+void mbedtls_chacha20_free(mbedtls_chacha20_context *ctx);
+int mbedtls_chacha20_setkey(mbedtls_chacha20_context *ctx,
+                            const unsigned char key[32]);
+int mbedtls_chacha20_starts(mbedtls_chacha20_context *ctx,
+                            const unsigned char nonce[12],
+                            uint32_t counter);
+int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx,
+                            size_t size,
+                            const unsigned char *input,
+                            unsigned char *output);
+int mbedtls_chacha20_crypt(const unsigned char key[32],
+                           const unsigned char nonce[12],
+                           uint32_t counter,
+                           size_t size,
+                           const unsigned char *input,
+                           unsigned char *output);
+#if defined(MBEDTLS_SELF_TEST)
+int mbedtls_chacha20_self_test(int verbose);
+#endif
+#endif
+#ifdef __cplusplus
+}
+#endif
+#endif

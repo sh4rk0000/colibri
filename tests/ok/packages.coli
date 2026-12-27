@@ -3,6 +3,11 @@ import table
 import csv
 import stats
 import chart
+import dates
+import pattern
+import terminal
+import luck
+import markdown
 
 table.show([["Zoe", "12", "é"], ["Max", "7.5", color("red", "red")]], "name, points, note")
 table.show([[1, 20], [300, 4]])
@@ -24,3 +29,70 @@ chart.bars({"x": 0.5}, 4)
 print(chart.line([1, 5, 2, 8, 3]), chart.line([2, 2]))
 for hard in [[["Zoe; Max; Li", "3"], ["x", ""]], [["say \"hi\"", "1\n2"], ["a\tb\tc"], [""], [" "]], [["", ""], [""]]]
     print(csv.read(csv.write_text(hard)) == hard, csv.read(csv.write_text(hard, ";")) == hard)
+
+print(dates.show("2026-12-27"), dates.show("2024-02-29", "fr"))
+print(dates.between("2026-12-27", "2027-07-14"), dates.add("2026-12-27", 199), dates.add("2024-03-01", -1), dates.add_months("2026-01-31", 1), dates.add_months("2026-01-31", -2))
+print(dates.calendar(2026, 12))
+print(dates.calendar(2027, 2, "fr"))
+print(dates.age("2010-12-28", "2026-12-27"), dates.age("2010-12-27", "2026-12-27"), dates.weekday("1970-01-01"), dates.weekday("0001-01-01"))
+for n in 1 to 3652059 step 9973
+    if dates.count(dates.from_count(n)) != n
+        print("bad", n)
+print(dates.from_count(3652059), dates.is_date(dates.today()))
+for bad in ["2026-02-29", "2026-1-1", "", "abcd-ef-gh", "0000-01-01", "2026-13-01", "2026-12-00"]
+    write(dates.is_date(bad), "")
+print()
+print(pattern.matches("cat.png", "*.png"), pattern.matches("cat.pngx", "*.png"), pattern.matches("", "*"), pattern.matches("abcbc", "a*bc"), pattern.matches("ab", "a?"), pattern.matches("a", "a?"), pattern.matches("", ""), pattern.matches("x", ""))
+print(pattern.parts("Zoe is 12 years old", "* is # years old"), pattern.parts("no", "* is *"), pattern.parts("a.b.c", "*.*"), pattern.parts("x1é", "x#?"))
+print(pattern.find_all("Call 12 or 345", "#"), pattern.find_all("<b>one</b> <b>two</b> <b>", "<b>*</b>"), pattern.find_all("a=1\nb=2", "=*"))
+print(pattern.replace("12 cats, 1 dog", "# cats", "$1 lions"), pattern.replace("Doe John\nPoe Ed", "* *", "$2 $1 $3 $"), pattern.replace("", "a", "b"))
+try
+    pattern.find_all("abc", "**")
+catch e
+    print(e)
+print(terminal.rainbow("Hi you"))
+print(terminal.frame("Hello\nyou, é"))
+terminal.slowly("slow", 0)
+print(terminal.menu("Which?", ["choice {i}" for i in 1 to 25]))
+print(terminal.yes("Sure?"))
+for i in 0 to 3
+    terminal.progress(i, 3, 10)
+terminal.progress(0, 0, 4)
+cards = luck.deck()
+hand = luck.deal(cards, 5)
+print(len(hand), len(cards), len(luck.deal(cards, 100)), len(cards), luck.value("10♥"), luck.value("A♠"), luck.value("A♠", 14), luck.value("K♦"))
+d = [luck.dice("2d6+1") for i in 1 to 2000]
+print(min(d), max(d), luck.dice("3d1-1"), luck.dice("D1"), luck.chance(0), luck.chance(100), luck.coin() in ["heads", "tails"])
+n = {"sword": 0, "apple": 0, "never": 0}
+for i in 1 to 2000
+    n[luck.pick_from({"sword": 1, "apple": 9, "never": 0})] += 1
+print(n["never"], 100 < n["sword"] < 320, len(luck.name()) > 4)
+for bad in ["", "2", "2x6", "0d6", "d", "d6+", "1d6d2", "99999999999d6"]
+    try
+        print(luck.dice(bad))
+    catch e
+        print(e)
+notes = """
+# Title **big** <script>
+Some *text* and
+`code <b> **no**` more ** alone, 2 * 3 * 4
+
+- one
+- [two](https://example.com/?a=1&b="x)
+* [bad](javascript:alert(1)) [bad]( JaVaScript:alert(1)) [rel](page.html)
+1. a
+2. b
+> quote
+> more
+---
+```python
+<b>*x*</b>
+
+```
+####### seven
+[a](http://x" onclick="alert) ](x) [ [x](/y)
+```
+open
+"""
+print(markdown.to_html(notes))
+print(markdown.page("# hi", "<x>")[0 to 40])

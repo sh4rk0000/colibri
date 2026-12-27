@@ -1,12 +1,13 @@
 // The pages are written in English, and fr.txt (languages/fr.txt) has the French of what has `data-t`.
 let language = "en", words = {}; // English -> translation
+const here = document.currentScript.src; // a page can be in a folder, fr.txt is next to this file
 const t = s => words[s] ?? s;
 async function translate(name) {
   words = {};
   if (name !== "en") {
     let key = "";
     try {
-      for (const l of (await (await fetch(name + ".txt")).text()).split("\n")) l.startsWith("    ") ? words[key] = l.slice(4) : key = l;
+      for (const l of (await (await fetch(new URL(name + ".txt", here))).text()).split("\n")) l.startsWith("    ") ? words[key] = l.slice(4) : key = l;
     } catch { name = "en"; }
   }
   language = document.documentElement.lang = name;

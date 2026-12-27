@@ -28,6 +28,24 @@ coli run hello.coli
 
 Tout est dans le dossier `.colibri` de ton dossier personnel, et l'installeur ajoute `coli` à ton `PATH`. `coli update` prend la version la plus récente, `coli uninstall` enlève tout. Sur Windows, ces deux commandes montrent la ligne à copier dans PowerShell.
 
+## Commencer avec des blocs : Blockibri
+
+Jamais programmé ? Déplace des blocs : ils deviennent un vrai programme Colibri, que tu vois grandir à côté. [Ouvre Blockibri](https://sh4rk0000.github.io/colibri/blocks/), il n'y a rien à installer : les jeux y marchent aussi, dans un navigateur récent. Sur ton ordinateur, il ouvre et enregistre tes fichiers, et fabrique des programmes pour tes amis :
+
+```sh
+coli blocks              # les programmes de ce dossier, dans ton navigateur
+coli blocks jeu.coli     # celui-là
+```
+
+- Glisse un bloc depuis la gauche, ou touche-le. Une ligne va sous une autre, une valeur aux bouts ronds va dans un bloc, et une feuille veut dire oui ou non.
+- Clique sur ce qui est blanc pour écrire ce que tu veux. Dans un texte, `{nom}` devient la valeur de `nom`.
+- Quand quelque chose ne va pas, le message est à côté de son bloc.
+- Les blocs et le texte sont le même programme : change celui que tu préfères, l'autre suit. Tous les programmes Colibri peuvent s'ouvrir, et rien ne se perd, même les commentaires : seuls les espaces du texte sont rangés.
+- Avec Maj, un bloc emmène ceux d'en dessous. Pose-le à gauche pour le jeter. Tout peut s'annuler.
+- Tout peut se faire au clavier : les flèches pour bouger, Entrée pour changer, `/` pour trouver un bloc. Le menu `…` montre les autres touches.
+
+Sur le web, tes projets restent dans ton navigateur, et « Copier un lien » en donne une copie à quelqu'un. Avec `coli blocks`, ce sont des fichiers, et Enregistrer (Ctrl S) les écrit. Seul ton ordinateur peut ouvrir cette page, et elle s'arrête toute seule quand tu la fermes.
+
 ## Afficher et demander
 
 ```python coli
@@ -317,7 +335,8 @@ table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
 
 | | |
 |---|---|
-| `coli add table` | un [paquet officiel](packages) : `table`, `chart`, `csv`, `stats` |
+| `coli find jeux` | chercher un paquet : les officiels, puis ceux de tout le monde |
+| `coli add table` | un [paquet officiel](packages) : `table` `chart` `csv` `stats` `dates` `pattern` `terminal` `luck` `markdown` `tiles` |
 | `coli add user/project` | le projet de n'importe qui sur GitHub |
 | `coli add user/project@v1.2` | une version précise |
 | `coli add` | reprendre tout ce qui est écrit dans `packages.txt` |
@@ -325,9 +344,13 @@ table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
 
 Les paquets vont dans le dossier `packages`, et `packages.txt` retient les versions exactes. Donne `packages.txt` avec ton programme : `coli add` reprend les mêmes paquets sur un autre ordinateur. Pour avoir la dernière version d'un paquet, ajoute-le encore une fois.
 
-Un paquet est un programme comme le tien : il peut lire et effacer des fichiers. N'ajoute que ceux en qui tu as confiance.
+La page [Paquets](https://sh4rk0000.github.io/colibri/packages/) les montre tous, avec leurs fonctions et leur programme.
+
+Un paquet est un programme comme le tien : il peut lire et effacer des fichiers. Personne ne vérifie ceux qui ne sont pas officiels, alors lis-les d'abord. `coli add` dit qui l'a fait, et combien de lignes il y a à lire.
 
 **Fais le tien :** mets `hello.coli` dans un projet GitHub nommé `hello` (ou `coli-hello`). C'est tout : `coli add toi/hello`. S'il a besoin d'autres paquets, laisse son `packages.txt` à côté.
+
+**Pour que les autres le trouvent :** sur la page de ton projet sur GitHub, clique sur la roue à côté de *About* et ajoute le sujet (topic) `colibri-package`. Un peu plus tard, il est dans `coli find` et sur la page Paquets.
 
 ## Utiliser tous les cœurs de l'ordinateur
 
@@ -389,10 +412,11 @@ Mets toujours ce que les gens écrivent dans `web.escape` : sinon, quelqu'un pou
 | `page.cookie(name)` `page.set_cookie(name, value, days)` | un texte que le navigateur du visiteur garde |
 | `page.header(name)` `page.set_header(name, value)` | les lignes autour de la page |
 | `page.body` `page.host` | ce qui a été envoyé, l'adresse du visiteur |
+| `page.file(name)` `page.files(name)` | un fichier d'un formulaire, tous : voir plus bas |
 | `site.files("public")` | donne tout seul les fichiers d'un dossier : `public/cat.png` est à `/cat.png` |
 | `site.next(0.5)` | attendre une demi-seconde au plus : ensuite, `path` vaut `""` |
 
-`web.serve(8000)` n'est visible que sur ton ordinateur. Pour laisser venir les autres : `web.serve(8000, everybody = true)`, et ils ouvrent `http://` suivi de l'adresse de ton ordinateur et de `:8000`. Un visiteur lent ne bloque jamais les autres. Une demande fait 10 Mo au plus, et les fichiers cachés et les liens du dossier ne sont jamais donnés.
+`web.serve(8000)` n'est visible que sur ton ordinateur. Pour laisser venir les autres : `web.serve(8000, everybody = true)`, et ils ouvrent `http://` suivi de l'adresse de ton ordinateur et de `:8000`. Un visiteur lent ne bloque jamais les autres. Une demande fait 10 Mo au plus (`max_mb = 200` pour plus), et les fichiers cachés et les liens du dossier ne sont jamais donnés.
 
 Une erreur arrête tout le site, alors mets un `try` autour de ce qui dépend du visiteur :
 
@@ -407,6 +431,74 @@ repeat
 ```
 
 Regarde [`examples/site.coli`](examples/site.coli) : un livre d'or.
+
+### Les fichiers envoyés par les visiteurs
+
+```python
+make_folder("photos")
+site = web.serve(8000, max_mb = 50)     # personne ne peut envoyer plus de 50 Mo à la fois
+repeat
+    page = site.next()
+    if page.path == "/"
+        page.answer("""
+<form method="post" action="/photo" enctype="multipart/form-data">
+<input type="file" name="photo"> <button>Envoyer</button>
+</form>""")
+    elif page.path == "/photo" and page.method == "POST"
+        photo = page.file("photo")
+        if photo.size > 0
+            print(photo.save("photos/{photo.safe_name}"))
+        page.redirect("/")
+```
+
+Le formulaire a besoin de son `enctype`. Les autres valeurs se lisent avec `page.get`, comme d'habitude.
+
+| | |
+|---|---|
+| `page.file(name)` | le fichier qui a ce nom dans le formulaire ; sa `size` est 0 quand il n'y en a pas |
+| `page.files(name)` | une liste, pour `<input type="file" multiple>` |
+| `f.save(path)` | le garde, et donne son chemin : un deuxième `cat.png` devient `cat-2.png`. Avec `replace = true`, il prend la place de l'ancien |
+| `f.size` `f.read()` | combien d'octets, ce qu'il y a dedans (pour un fichier de texte) |
+| `f.safe_name` | son nom, sans rien de dangereux : toujours celui-là dans un chemin |
+| `f.name` `f.type` | ce que dit le visiteur, `"../../cat.png"` et `"image/png"` : ça peut être un mensonge |
+
+Garde un fichier avant de répondre : après, il n'est plus là. Jusque-là il est sur le disque et pas dans la mémoire, alors les gros fichiers ne posent pas de problème. `safe_name` donne `evil.html.txt` pour `evil.html` : une page envoyée par un inconnu ne doit pas devenir une page de ton site.
+
+Regarde [`examples/photos.coli`](examples/photos.coli) : un album de photos.
+
+### `https`
+
+Avec `http`, n'importe qui sur le chemin (un café, un réseau) peut lire et changer ce qui passe. Avec `https`, personne ne peut.
+
+```python
+site = web.serve_https()                # https://localhost:8443, pour essayer sur ton ordinateur
+```
+
+Le reste est pareil. Un navigateur croit un site quand quelqu'un qu'il connaît a signé son *certificat*. Ici, personne ne l'a fait : le programme en fabrique un pour `localhost`, et le garde dans `localhost.crt` et `localhost.key`. Le navigateur affiche donc un avertissement. C'est normal pour tes propres essais : ouvre les détails et continue. Ne fais jamais ça sur un site qui n'est pas à toi, et ne le demande jamais à tes visiteurs.
+
+**Un vrai site** a besoin d'un nom, comme `example.com`, qui mène à ton ordinateur ou à ton serveur. Le plus simple est de mettre devant le programme gratuit [Caddy](https://caddyserver.com). Il obtient un certificat, le renouvelle, et envoie `http` vers `https`. Ton programme ne change pas : il reste sur `web.serve(8000)`, que seul cet ordinateur peut voir.
+
+```sh
+caddy reverse-proxy --from example.com --to localhost:8000 --change-host-header
+```
+
+Alors `page.host` est toujours cet ordinateur, et l'adresse du visiteur est dans `page.header("X-Forwarded-For")`.
+
+**Sans autre programme devant**, donne toi-même le certificat et sa clé :
+
+```python
+site = web.serve_https(443, certificate = "site.crt", key = "site.key", everybody = true, redirect = 80)
+```
+
+`redirect = 80` ouvre aussi le port de `http`, et envoie tout le monde de là vers `https`. Les deux fichiers sont relus quand ils changent, sans arrêt. Avec [certbot](https://certbot.eff.org), qui obtient des certificats gratuits :
+
+1. Lance le site une première fois avec `web.serve_https(443, everybody = true, redirect = 80)`.
+2. Dans un autre terminal : `certbot certonly --webroot -w DOSSIER -d example.com`, où `DOSSIER` est celui où tourne ton programme. Le site montre tout seul la preuve que certbot y laisse.
+3. Relance-le avec `certificate = "/etc/letsencrypt/live/example.com/fullchain.pem"` et `key = "/etc/letsencrypt/live/example.com/privkey.pem"`. certbot les renouvelle, le site suit.
+
+Sur Linux, les ports 80 et 443 et ces fichiers sont réservés à l'administrateur (`sudo`) : une raison de plus de préférer Caddy.
+
+`https` utilise [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), avec TLS 1.2 et 1.3. Il n'est que dans les programmes qui utilisent `serve_https` (environ 250 Ko). Si tu donnes un tel programme à d'autres, donne [`LICENSES.txt`](LICENSES.txt) avec.
 
 ## Garder des choses entre deux lancements : `store`
 

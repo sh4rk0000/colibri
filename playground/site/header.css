@@ -1,0 +1,11 @@
+/* The top of all the pages. */
+header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 20px}
+header img{display:block;width:44px;height:44px}
+h1{margin:0;font-size:21px;letter-spacing:-.01em}
+nav{margin-left:auto;display:flex;gap:18px;white-space:nowrap}
+a{color:var(--brand);text-underline-offset:3px}
+header select{font:inherit;font-size:14px;flex:none;height:32px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer}
+@media (max-width:900px){ /* the links go under the title */
+  header{padding:10px 14px 6px}h1{flex:1;font-size:18px;line-height:1.25}
+  nav{order:1;width:100%;margin:0;padding:4px 2px;overflow-x:auto;scrollbar-width:none}
+}

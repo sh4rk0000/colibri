@@ -1,0 +1,96 @@
+# Dice, cards, treasures and names for games.
+#
+#   import luck
+#   print(luck.dice("2d6+1"))                    two dice with 6 sides, plus 1
+#   cards = luck.deck()
+#   hand = luck.deal(cards, 5)
+#   print(luck.pick_from({"sword": 1, "apple": 9}))    an apple 9 times out of 10
+#   print(luck.name())                           Beloran
+#
+# Good for games, not for secrets: never make a password with it.
+
+# Throws dice: "d20", "3d6", "2d8+4" or "d10-1".
+func dice(t)
+    d = t.lower().replace(" ", "").replace("-", "+-").split("+")
+    parts = d[0].split("d")
+    count = "1" if parts[0] == "" else parts[0]
+    if len(parts) != 2 or not whole(count) or not whole(parts[1])
+        bad_dice(t)
+    if number(count) not in 1 to 1000 or number(parts[1]) < 1
+        bad_dice(t)
+    total = sum([random(1, number(parts[1])) for i in 1 to number(count)])
+    for i in 1 to len(d) - 1
+        if not whole(d[i].replace("-", ""))
+            bad_dice(t)
+        total += number(d[i].replace("-", "")) * (-1 if d[i].starts_with("-") else 1)
+    return total
+
+func bad_dice(t)
+    fail("I don't understand the dice \"{t}\": write them like 2d6 or d20+3")
+
+func whole(t)
+    for c in t
+        if c not in "0123456789"
+            return false
+    return len(t) in 1 to 9
+
+# True 30 times out of 100 with chance(30).
+func chance(percent)
+    return random() * 100 < percent
+
+# "heads" or "tails".
+func coin()
+    return pick(["heads", "tails"])
+
+# One of the names of the map. The bigger its number, the more often it comes.
+func pick_from(weights)
+    total = 0.0
+    for name, w in weights
+        if w < 0
+            fail("the number of \"{name}\" is below 0")
+        total += w
+    if total == 0
+        fail("pick_from needs a map with numbers, like \{\"sword\": 1, \"apple\": 9\}")
+    left = random() * total
+    last = ""
+    for name, w in weights
+        if w > 0
+            last = "{name}"
+            if left < w
+                return last
+            left -= w
+    return last
+
+# 52 cards, already mixed: "A♠", "10♥", "K♦"...
+func deck()
+    cards = []
+    for suit in ["♠", "♥", "♦", "♣"]
+        for v in values()
+            cards.add(v + suit)
+    cards.shuffle()
+    return cards
+
+func values()
+    return "A 2 3 4 5 6 7 8 9 10 J Q K".split(" ")
+
+# Takes the first cards out of the deck. Fewer when the deck is nearly empty.
+func deal(cards, count = 1)
+    return [cards.pop() for i in 1 to min(count, len(cards))]
+
+# What a card is worth: 2 to 10, then 11 for J, 12 for Q, 13 for K, and `ace` for A.
+func value(card, ace = 1)
+    v = card[0 to len(card) - 2]
+    place = values().find(v)
+    if place < 0
+        fail("\"{card}\" is not a card, they look like 10♥ or K♠")
+    return ace if v == "A" else place + 1
+
+# A name that nobody has yet, for a hero, a village or a planet.
+func name(parts = 3)
+    starts = "Ka Be Lo Mi Ar El Tor Va Sha Dri Fen Gal Ny Or Per Ra Sol Th Ul Zan".split(" ")
+    middles = "la ri do ne va lo mi ra the go li sa".split(" ")
+    ends = "ran dor na lis mir th neth ros wyn ka len ia".split(" ")
+    out = pick(starts)
+    for i in 3 to parts
+        out += pick(middles)
+    return out + pick(ends)

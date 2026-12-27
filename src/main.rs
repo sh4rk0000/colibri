@@ -13,18 +13,24 @@ macro_rules! eprintln {
     ($($x:tt)*) => { std::eprintln!("{}", crate::language::lines(&format!($($x)*))) };
 }
 
+mod blocks;
 mod check;
 mod command;
+mod find;
 mod gen;
+mod https;
 mod included;
+mod json;
 mod language;
 mod names;
+mod official;
 mod packages;
 mod page;
 mod ranges;
 mod ready;
 mod syntax;
 mod tidy;
+mod tree;
 mod web;
 
 use command::{program, HELP};
@@ -98,6 +104,7 @@ fn show_error(files: &syntax::Files, e: &syntax::Error) -> ! {
 
 fn load(file: &str) -> (check::Checker, syntax::Files) {
     let mut files = syntax::Files::default();
+    files.ready.extend(blocks::unsaved());
     match syntax::parse(&mut files, Path::new(file)).and_then(check::check) {
         Ok(c) => (c, files),
         Err(e) => show_error(&files, &e),
@@ -159,7 +166,9 @@ fn to_c_with<T>(file: &str, web: bool, look: impl Fn(&check::Checker) -> T) -> (
     let modules = || included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name));
     let words = language::for_programs(&modules().map(|m| m.name).collect::<Vec<_>>());
     let more: String = modules().map(|m| m.c).collect();
-    (gen::generate(&c, &files.names, &(words + RUNTIME + &more), web), seen)
+    let (front, program) = gen::generate(&c, &files.names, &(words + RUNTIME + &more), web);
+    let asks = modules().any(|m| m.name == "web") && program.contains("site_https(");
+    ((if asks { https::FRONT.to_string() + &front } else { front }, program), seen)
 }
 fn to_c(file: &str) -> (String, String) {
     to_c_with(file, false, |_| ()).0
@@ -229,7 +238,7 @@ fn clean(cache: &Path) {
     if age(&done).is_some_and(|a| a < 86400) || std::fs::write(&done, "").is_err() {
         return;
     }
-    for dir in ["run", "runtime", "work"] {
+    for dir in ["run", "runtime", "https", "work"] {
         for f in std::fs::read_dir(cache.join(dir)).into_iter().flatten().flatten() {
             let p = f.path();
             if age(&p).is_some_and(|a| a > 7 * 86400) {
@@ -351,12 +360,13 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
             stop(&format!("Error: can't write {} ({e})", src.display()));
         }
     };
+    let https = if front.starts_with(https::FRONT) { https::library(&cc, &cache, &work) } else { vec![] };
     let make = |ready: Option<&Path>| {
         let mut c = cc.command(&work);
         if let Some(p) = ready {
             c.arg("-include-pch").arg(p);
         }
-        c.arg(&src).arg("-o").arg(&tmp);
+        c.arg(&src).args(&https).arg("-o").arg(&tmp);
         if target == Some(WEB) {
             c.args(["-mexec-model=reactor", "-Wl,-z,stack-size=2097152"]); // twice what rt_init expects
             if front.starts_with(web::TRIES) {
@@ -366,6 +376,13 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
             c.args(["-lshell32", "-lws2_32", "-luser32", "-lgdi32", "-lwinmm", "-Wl,--stack,67108864"]); // 64 MB, like rt_init expects
         } else {
             c.arg("-lm");
+        }
+        if !https.is_empty() {
+            if cc.windows {
+                c.arg("-lbcrypt");
+            }
+            // only the parts that are really used
+            c.arg(if target.map_or(cfg!(target_os = "macos"), |t| t.contains("macos")) { "-Wl,-dead_strip" } else { "-Wl,--gc-sections" });
         }
         if cc.zig.is_some() {
             c.arg("-s"); // always: zig has other C libraries for programs without it
@@ -413,13 +430,19 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
     }
 }
 
+fn say_ready() {
+    use std::io::IsTerminal;
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    if std::io::stderr().is_terminal() {
+        ONCE.call_once(|| eprintln!("Getting ready, only the first time (it can take a minute)..."));
+    }
+}
 /// The first time, zig prepares the C libraries of a system, and that is long.
 fn say_first_time(targets: &[Option<&'static str>]) {
-    use std::io::IsTerminal;
     let cache = cache_dir();
     let new = |t: &Option<&'static str>| Compiler::find(*t, &cache).prepared().is_some_and(|p| !p.exists());
-    if std::io::stderr().is_terminal() && targets.iter().any(new) {
-        eprintln!("Getting ready, only the first time (it can take a minute)...");
+    if targets.iter().any(new) {
+        say_ready();
     }
 }
 
@@ -529,6 +552,7 @@ fn start() {
         Some(cmd) if !cmd.ends_with(".coli") && after.first().is_some_and(|a| a == "--help" || a == "-h") => print!("{}", language::lines(HELP)),
         Some("version" | "--version" | "-v") => println!("colibri {VERSION}"),
         Some("new") => command::new(after.first()),
+        Some("blocks") => blocks::start(after),
         Some("run") => run(&file("run"), &args[2..]),
         Some("build") => build(after),
         Some("check") if after.first().is_some_and(|a| a == "--json") => check_for_editors(&args[2..]),
@@ -552,6 +576,7 @@ fn start() {
             }
         }
         Some("add") => packages::add(after),
+        Some("find") => find::find(after),
         Some("remove") => packages::remove(after),
         Some(what @ ("update" | "uninstall")) => command::installer(what),
         Some("c") => { // for people who work on Colibri

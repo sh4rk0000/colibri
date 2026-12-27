@@ -1,0 +1,162 @@
+# Turns Markdown into a page for `web.serve`: titles, lists, links and code from a simple text.
+#
+#   import web
+#   import markdown
+#   site = web.serve(8000)
+#   repeat
+#       page = site.next()
+#       page.answer(markdown.page(read_file("notes.md"), "My notes"))
+#
+# What people wrote stays a text: a <script> or an address like javascript: can't become a part of
+# the page, so it also works for messages of visitors.
+#
+#   # Title    ## Smaller title       - item    1. item     > quote    ---
+#   **bold**  *italic*  `code`  [a link](https://example.com)    ``` before and after some code
+
+func escape(t)
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+
+# Only addresses that open a page or a mail.
+func safe(address)
+    a = address.trim().lower()
+    for start in ["https://", "http://", "mailto:", "/", "#"]
+        if a.starts_with(start)
+            return true
+    return ":" not in a
+
+# The inside of a line: bold, italic, code and links.
+func inline(t)
+    out = []
+    rest = t
+    while rest != ""
+        code = rest.find("`")
+        end = after(rest, "`", code + 1) if code >= 0 else -1
+        if end < 0
+            out.add(words(rest))
+            break
+        out.add(words(part(rest, 0, code)))
+        out.add("<code>" + escape(part(rest, code + 1, end)) + "</code>")
+        rest = part(rest, end + 1, len(rest))
+    return out.join("")
+
+func part(t, from, end)
+    return t[from to end - 1] if end > from else ""
+
+func after(t, what, from)
+    place = part(t, from, len(t)).find(what)
+    return place + from if place >= 0 else -1
+
+# Links first, then what is around them.
+func words(t)
+    out = []
+    rest = t
+    while rest != ""
+        middle = rest.find("](")
+        end = after(rest, ")", middle + 2) if middle >= 0 else -1
+        if end < 0
+            break
+        from = -1
+        for i, c in part(rest, 0, middle)
+            if c == "["
+                from = i
+        address = part(rest, middle + 2, end)
+        if from >= 0 and safe(address)
+            out.add(marks(part(rest, 0, from)))
+            out.add("<a href=\"{escape(address.trim())}\" rel=\"nofollow noopener\">{marks(part(rest, from + 1, middle))}</a>")
+        else
+            out.add(marks(part(rest, 0, end + 1)))
+        rest = part(rest, end + 1, len(rest))
+    out.add(marks(rest))
+    return out.join("")
+
+func marks(t)
+    return pairs(pairs(escape(t), "**", "strong"), "*", "em")
+
+# Each second mark closes the one before. One that is alone stays as it is.
+func pairs(t, mark, name)
+    pieces = t.split(mark)
+    out = [pieces[0]]
+    open = false
+    for i in 1 to len(pieces) - 1
+        p = pieces[i]
+        if open
+            out.add("</{name}>" + p)
+            open = false
+        elif i < len(pieces) - 1 and p != "" and not p.starts_with(" ")
+            out.add("<{name}>" + p)
+            open = true
+        else
+            out.add(mark + p)
+    return out.join("")
+
+# How many # are in front of a title: 0 when it is not one.
+func level(line)
+    n = 0
+    while n < len(line) and line[n] == "#"
+        n += 1
+    return n if n <= 6 and n < len(line) and line[n] == " " else 0
+
+# Is it a line of a list? "ul", "ol" or "".
+func list_kind(line)
+    if line.starts_with("- ") or line.starts_with("* ")
+        return "ul"
+    dot = line.find(". ")
+    return "ol" if 0 < dot < 5 and is_number(line[0 to dot - 1]) else ""
+
+# Markdown -> HTML.
+func to_html(t)
+    out = []
+    lines = []               # of the paragraph, the list or the quote that is open
+    open = ""                # "p", "ul", "ol", "blockquote", "pre" or ""
+    for line in t.lines()
+        l = line.trim()
+        if open == "pre"
+            if l.starts_with("```")
+                out.add("<pre><code>" + lines.join("\n") + "</code></pre>")
+                lines = []
+                open = ""
+            else
+                lines.add(escape(line))
+            continue
+        kind = "p"
+        if l == ""
+            kind = ""
+        elif l.starts_with("```")
+            kind = "pre"
+        elif level(l) > 0
+            kind = "title"
+        elif l in ["---", "***", "___"]
+            kind = "line"
+        elif l.starts_with(">")
+            kind = "blockquote"
+        elif list_kind(l) != ""
+            kind = list_kind(l)
+        if kind != open
+            close(out, lines, open)
+            lines = []
+            open = kind if kind not in ["title", "line"] else ""
+        if kind == "title"
+            out.add("<h{level(l)}>" + inline(l[level(l) to len(l) - 1].trim()) + "</h{level(l)}>")
+        elif kind == "line"
+            out.add("<hr>")
+        elif kind == "blockquote"
+            lines.add(inline(l[1 to len(l) - 1].trim()))
+        elif kind == "ul" or kind == "ol"
+            lines.add("<li>" + inline(l[l.find(" ") + 1 to len(l) - 1]) + "</li>")
+        elif kind == "p"
+            lines.add(inline(l))
+    if open == "pre"
+        out.add("<pre><code>" + lines.join("\n") + "</code></pre>")
+    else
+        close(out, lines, open)
+    return out.join("\n")
+
+func close(out, lines, kind)
+    if kind != "" and kind != "pre" and len(lines) > 0
+        out.add("<{kind}>" + lines.join("\n") + "</{kind}>")
+
+# A whole page, easy to read on a phone and at night.
+func page(t, title = "")
+    style = "body\{max-width:42em;margin:2em auto;padding:0 1em;font:18px/1.6 system-ui,sans-serif;color-scheme:light dark\}pre\{overflow:auto;padding:1em;background:#8882;border-radius:8px\}blockquote\{margin-left:0;padding-left:1em;border-left:4px solid #8886\}"
+    head = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">"
+    return "{head}<title>{escape(title)}</title><style>{style}</style>\n{to_html(t)}"

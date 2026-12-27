@@ -23,7 +23,7 @@ elif sys.argv[1:] == ["run"]:
         if platform.system() != "Windows":
             os.chmod(exe, 0o755)
         keys = p[:-5] + ".keys"  # what the user does, see game_play in included/game.c
-        r = subprocess.run([exe, tempfile.gettempdir(), "é b"], capture_output=True, cwd=root, env={**os.environ, "COLIBRI_NO_WINDOW": keys if os.path.exists(keys) else "3"})
+        r = subprocess.run([exe, tempfile.gettempdir(), "é b"], input=b"20\n" * 50, capture_output=True, cwd=root, env={**os.environ, "COLIBRI_NO_WINDOW": keys if os.path.exists(keys) else "3"})
         ok = r.returncode == 0 and r.stdout == open(p[:-5] + ".out", "rb").read()
         print("ok  " if ok else "BAD ", os.path.basename(exe))
         if not ok:

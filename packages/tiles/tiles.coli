@@ -78,8 +78,10 @@ thing World
     # The letters under a rectangle.
     func inside(x, y, width, height)
         out = []
-        for row in floor(y / size) to ceil((y + height) / size) - 1
-            for column in floor(x / size) to ceil((x + width) / size) - 1
+        # what only touches the side is not under it, and decimal numbers are never exact
+        a = 0.001
+        for row in floor((y + a) / size) to ceil((y + height - a) / size) - 1
+            for column in floor((x + a) / size) to ceil((x + width - a) / size) - 1
                 c = at((column + 0.5) * size, (row + 0.5) * size)
                 if c != ""
                     out.add(c)
@@ -124,7 +126,7 @@ thing Body
         on_ground = false
         x = slide(world, speed_x, true)
         next = slide(world, speed_y, false)
-        if next != y + speed_y
+        if abs(next - y - speed_y) > 0.001       # something stopped it
             on_ground = speed_y > 0
             speed_y = 0
         y = next

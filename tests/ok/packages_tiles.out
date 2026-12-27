@@ -1,0 +1,10 @@
+200 100 [Spot(x=20, y=60)] # P []
+on the ground: 25 62 true
+stopped by the wall: 130 62 with 2 coins, 1 left
+20 false true
+jump: -33 true
+true
+85 62.7 true 1
+Body(x=110, y=45, width=10, height=10, speed_x=0.25, speed_y=0, weight=0, on_ground=false)
+["#o.......#", "#..o.....#", "#.....##.#", "#P.....#.#", "##########"]
+#8d5a34 #000000

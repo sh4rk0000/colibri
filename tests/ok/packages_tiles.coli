@@ -19,6 +19,7 @@ print("stopped by the wall:", hero.x, hero.y, "with", coins, "coins,", len(world
 hero.speed_x = -1000            # very fast, but never through a wall
 hero.move(world)
 print(hero.x, world.blocked(hero.x, hero.y, 10, 18), world.blocked(hero.x - 1, hero.y, 10, 18))
+hero.speed_x = 0
 hero.jump()
 highest = hero.y
 for i in 1 to 60
@@ -27,7 +28,16 @@ for i in 1 to 60
 print("jump:", highest, hero.on_ground)
 hero.jump(1000)                 # there is no roof
 hero.move(world)
-print(hero.y < 0)
+print(hero.y < -900)
+# sizes that are not whole: it walks on the ground, and only stops there
+odd = tiles.Body(25, 0, 10.7, 17.3, speed_x = 0.3, weight = 0.77)
+speeds = 0
+for i in 1 to 200
+    before = odd.speed_y
+    odd.move(world)
+    if odd.speed_y == 0 and before != 0
+        speeds += 1
+print(round(odd.x, 2), round(odd.y, 2), odd.on_ground, speeds)
 
 bird = tiles.Body(100, 45, 10, 10, weight = 0, speed_x = 0.25)
 for i in 1 to 100

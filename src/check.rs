@@ -213,6 +213,10 @@ pub fn collect(body: &[Stmt], names: &mut HashSet<String>, globals: &mut HashSet
     }
 }
 
+fn e_at(e: &Error) -> Pos {
+    Pos { line: e.line, col: e.col, file: e.file }
+}
+
 fn join(a: Set, b: Set) -> Set {
     match (a, b) {
         (None, x) | (x, None) => x,
@@ -648,7 +652,14 @@ impl Checker {
                 return err_hint(f.at, format!("`global {g}`: there is no `{g}` in the main program"), format!("add `{g} = ...` at the top"));
             }
         }
-        self.block(&mut cx, &f.body)?;
+        self.block(&mut cx, &f.body).map_err(|e| {
+            let inside = |p: Pos| self.prog.included[p.file as usize];
+            if !inside(e_at(&e)) || inside(at) {
+                return e;
+            }
+            // the mistake is in what was given, not in a file that comes with Colibri
+            Error { file: at.file, line: at.line, col: at.col, msg: format!("`{}` can't work with this: {}", f.name, e.msg), hint: None }
+        })?;
         if cx.has_ret && cx.assigned.is_some() {
             return err_hint(f.at, format!("`{}` doesn't always return a value", f.name), "add a `return` at the end");
         }
@@ -1351,9 +1362,17 @@ impl Checker {
         let names: Vec<(&str, bool)> = f.params.iter().map(|p| (p.name.as_str(), p.default.is_some())).collect();
         let vals = match_args(&f.name, &names, a, e.at)?;
         let mut types = vec![];
-        for (v, p) in vals.iter().zip(&f.params) {
-            let t = self.expr(cx, v.unwrap_or_else(|| p.default.as_ref().unwrap()))?;
-            types.push(t);
+        for (k, (v, p)) in vals.iter().zip(&f.params).enumerate() {
+            let default = || p.default.as_ref().unwrap();
+            types.push(match (v, p.default.as_ref().map(|d| &d.kind)) {
+                // a new empty one for each call, that can hold something else each time
+                (None, Some(Kind::List(_))) => Ty::List(Box::new(self.var(format!("{}#{}.{k}", cx.key, e.id)))),
+                (None, Some(Kind::Map(_))) => {
+                    let (a, b) = (self.var(format!("{}#{}.{k}k", cx.key, e.id)), self.var(format!("{}#{}.{k}v", cx.key, e.id)));
+                    Ty::Map(Box::new(a), Box::new(b))
+                }
+                _ => self.expr(cx, v.unwrap_or_else(default))?,
+            });
         }
         let i = self.func(cx, f, thing, types, e.id, e.at)?;
         self.call(cx, e.id, i, e.at);
@@ -1387,6 +1406,28 @@ impl Checker {
             }
             self.call(cx, e.id, init, e.at);
             return Ok(Some(Ty::Thing(k)));
+        }
+        if let Some(f) = crate::included::native(n).filter(|_| self.prog.included[e.at.file as usize]) {
+            for (x, want) in a.list.iter().zip(f.takes.chars()) {
+                let t = self.expr(cx, x)?;
+                match want {
+                    't' => self.want(&t, Ty::Text, x.at)?,
+                    'i' | 'd' => self.want_num(&t, x.at)?,
+                    'b' => self.want(&t, Ty::Bool, x.at)?,
+                    _ => {
+                        self.need(&t, x.at);
+                    }
+                }
+            }
+            assert_eq!(a.list.len(), f.takes.len(), "{n}");
+            return Ok(match f.gives {
+                't' => Some(Ty::Text),
+                'i' => Some(Ty::Int),
+                'd' => Some(Ty::Dec),
+                'b' => Some(Ty::Bool),
+                'T' => Some(Ty::List(Box::new(Ty::Text))),
+                _ => None,
+            });
         }
         if !BUILTINS.contains(&n) {
             if let Some(h) = OTHER_NAMES.iter().find(|o| o.0 == n) {

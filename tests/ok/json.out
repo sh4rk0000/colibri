@@ -1,0 +1,26 @@
+Zoé "x"
+ 12.5 true 7 3
+["user", "tags", "n"] ["name", "age", "ok"] 5 true false false false
+{"user": {"name": "Zoé \"x\"\n", "age": 12.5, "ok": true}, "tags": ["a", 2, null, [], {}], "n": 7}
+["a", 2, null, [], {}] null {"name": "Zoé \"x\"\n", "age": 12.5, "ok": true}
+text number null list object 
+true [1, 2] é😀
+{"name": "Zoé \"the\" \\ \t", "level": 3, "best": 0.1, "done": false, "items": ["a"], "scores": {"x": 1}, "places": {"4": 5}} true
+"a\nb" 3 2 0.3333333333333333 true {"a": [1.5]} "\u0000"
+this JSON is broken: it stops too early (line 1 of the JSON)
+this JSON is broken: a `,` or a `]` is missing (line 1 of the JSON)
+this JSON is broken: a value is missing, or a text without " " (line 1 of the JSON)
+this JSON is broken: a name between " " is missing (line 1 of the JSON)
+this JSON is broken: a `:` is missing after a name (line 1 of the JSON)
+this JSON is broken: a value is missing, or a text without " " (line 1 of the JSON)
+this JSON is broken: a text is never closed (line 1 of the JSON)
+this JSON is broken: there is something after the end (line 1 of the JSON)
+this JSON is broken: \ must be followed by one of " \ / b f n r t u (line 1 of the JSON)
+this JSON is broken: \u needs 4 digits after it (line 1 of the JSON)
+this JSON is broken: a value is missing, or a text without " " (line 1 of the JSON)
+this JSON is broken: a text goes on after the end of its line (line 1 of the JSON)
+this JSON is broken: too many levels (line 1 of the JSON)
+there is no "user.zzz" in this JSON
+"user.name" is not a number in this JSON, it is: text
+9
+[1] {1: 1} ["a"] {"a": 1} [1] {1: 1} [5, 2] {2: 1}

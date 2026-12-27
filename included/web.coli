@@ -1,0 +1,28 @@
+# Pages and files from the Internet.
+#
+#   import web
+#   print(web.get("https://example.com"))
+
+# The text of a page. `headers` is a map, like {"Accept": "application/json"}.
+func get(address, headers = {})
+    return ask_for(address, "", headers, "")
+
+# Sends a text, and gives the answer.
+func post(address, data, headers = {})
+    return ask_for(address, "POST", headers, "{data}")
+
+# For the services that also want PUT, PATCH or DELETE.
+func send(method, address, data = "", headers = {})
+    return ask_for(address, method, headers, "{data}")
+
+func ask_for(address, method, headers, data)
+    lines = ["{name}: {value}".replace("\n", " ") for name, value in headers]
+    return _web_run(address, method, lines.join("\n"), data)
+
+# Saves a page or a file on this computer.
+func download(address, file)
+    _web_run(address, "", "", "\0" + file)
+
+# Makes a text safe inside an address: "a b" becomes "a%20b".
+func encode(t)
+    return _web_encode("{t}")

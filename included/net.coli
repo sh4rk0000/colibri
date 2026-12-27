@@ -1,0 +1,120 @@
+# Talk to other computers: TCP (nothing gets lost, for messages) and UDP (faster, for games).
+#
+#   import net
+#   c = net.connect("example.com", 4000)
+#   c.send("hello")
+#   print(c.read())
+
+# ---------------------------------------------------------------- TCP
+# A message is a line of text: send() adds the end of the line, read() takes it away.
+
+thing Client
+    id = 0
+    open = true
+    news = ""                # with a server: "joined", "message" or "left"
+    text = ""                # the message
+    name = ""                # yours to use
+    host = ""
+
+    func send(message)
+        if open and not _net_send(id, "{message}\n")
+            open = false
+        return open
+
+    # Waits for the next message. "" when the other side left, or after `seconds`.
+    func read(seconds = -1.0)
+        text = ""
+        if open
+            text = _net_line(id, seconds)
+            open = _net_open(id)
+        return text
+
+    # The same without messages: exactly these letters, and what arrives as it comes.
+    func write(data)
+        if open and not _net_send(id, "{data}")
+            open = false
+        return open
+    func read_some(seconds = -1.0)
+        text = ""
+        if open
+            text = _net_some(id, seconds)
+            open = _net_open(id)
+        return text
+
+    func close()
+        if open or news != "left"
+            _net_close(id)
+        open = false
+
+func connect(host, port, seconds = 10.0)
+    c = _net_connect(host, port, seconds)
+    return Client(id = c, host = host)
+
+thing Server
+    id = 0
+    port = 0
+    clients = []
+
+    # Waits for something to happen, and gives the client it comes from: look at its `news`.
+    # After `seconds` without anything, the news is "".
+    func next(seconds = -1.0)
+        c = _net_next(id, seconds)
+        if c == -1
+            return Client(open = false)
+        news = _net_news(id)
+        if news == "joined"
+            new = Client(id = c, news = news, host = _net_host(c))
+            clients.add(new)
+            return new
+        for i, one in clients
+            if one.id == c
+                one.news = news
+                one.text = _net_text(id)
+                if news == "left"
+                    one.open = false
+                    clients.remove_at(i)
+                    _net_close(c)
+                return one
+        fail("this server lost a client")
+
+    func send_all(message)
+        for c in clients
+            c.send(message)
+
+    func close()
+        for c in clients
+            c.close()
+        clients.clear()
+        _net_close(id)
+
+# With only a port, everybody can come. For this computer only: server(4000, "127.0.0.1").
+func server(port, host = "")
+    s = _net_listen(host, port)
+    return Server(id = s, port = _net_port(s))
+
+# ---------------------------------------------------------------- UDP
+
+thing Packet
+    text = ""
+    host = ""
+    port = 0
+
+thing Udp
+    id = 0
+    port = 0
+
+    func send(host, port, data)
+        _udp_send(id, host, port, "{data}")
+
+    # Waits for the next packet. After `seconds` without anything, its text is "" and its port 0.
+    func read(seconds = -1.0)
+        t = _udp_read(id, seconds)
+        return Packet(t, _net_host(id), _net_port(id))
+
+    func close()
+        _net_close(id)
+
+# Give a port to be found by others. Without it, the system chooses one.
+func udp(port = 0, host = "")
+    u = _udp_open(host, port)
+    return Udp(id = u, port = _net_port(u))

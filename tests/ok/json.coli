@@ -1,0 +1,41 @@
+import json
+data = json.read("\{\"user\": \{\"name\": \"Zo\\u00e9 \\\"x\\\"\\n\", \"age\": 12.5, \"ok\": true\}, \"tags\": [\"a\", 2, null, [], \{\}], \"n\": -3e2, \"n\": 7\}")
+print(data.text("user.name"), data.number("user.age"), data.bool("user.ok"), data.number("n"), data.number("tags.1") + 1)
+print(data.keys(), data.keys("user"), len(data.items("tags")), data.has("tags.4"), data.has("tags.5"), data.has("user.x"), data.has("tags.x"))
+print(data.write())
+print(data.text("tags"), data.get("tags.2").kind, data.get("user").write())
+for t in data.items("tags")
+    write(t.kind, "")
+print()
+print(json.read(data.write()).write() == data.write(), json.read(" [1,\n2] ").write(), json.read("\"é\\ud83d\\ude00\"").text())
+thing Save
+    name = "Zoé \"the\" \\ \t"
+    level = 3
+    best = 0.1
+    done = false
+    items = ["a"]
+    scores = {"x": 1}
+    places = {4: 5}
+print(json.write(Save()), json.write([Save()]) == "[" + json.write(Save()) + "]")
+print(json.write("a\nb"), json.write(3), json.write(2.0), json.write(1 / 3), json.write(true), json.write({"a": [1.5]}), json.write("\0"))
+for bad in ["", "[1", "[1,]", "\{a: 1\}", "\{\"a\" 1\}", "tru", "\"a", "[1] 2", "\"\\x\"", "\"\\u12\"", "-", "[\"a\nb\"]", "[" * 1000]
+    try
+        json.read(bad)
+        print("??", bad)
+    catch e
+        print(e)
+try
+    print(data.number("user.zzz"))
+catch e
+    print(e)
+try
+    print(data.number("user.name"))
+catch e
+    print(e)
+json.save(args()[0] + "/s.json", Save(level = 9))
+print(json.load(args()[0] + "/s.json").number("level"))
+func f(x, l = [], m = {})
+    l.add(x)
+    m[x] = 1
+    return "{l} {m}"
+print(f(1), f("a"), f(1), f(2, [5]))

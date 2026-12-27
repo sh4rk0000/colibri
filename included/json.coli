@@ -1,0 +1,135 @@
+# JSON, the format of most services on the Internet.
+#
+#   import json
+#   data = json.read("{\"user\": {\"name\": \"Zoe\", \"age\": 12}}")
+#   print(data.text("user.name"), data.number("user.age"))
+#   print(json.write(["a", "b"]))
+
+thing Json
+    kind = "null"            # object, list, text, number, bool or null
+    value = ""
+    names = {}               # for an object: the place of each name
+    parts = []
+
+    # What is at a place like "user.name" or "friends.0.name". Nothing: this one.
+    func get(path = "")
+        found = look(path)
+        if found == -1
+            fail("there is no \"{path}\" in this JSON")
+        return follow(path)
+
+    func has(path)
+        return look(path) != -1
+
+    func text(path = "")
+        found = get(path)
+        if found.kind == "object" or found.kind == "list"
+            return found.write()
+        return found.value
+
+    func number(path = "")
+        found = get(path)
+        if not is_number(found.value)
+            fail("\"{path}\" is not a number in this JSON, it is: {found.kind}")
+        return to_number(found.value)
+
+    func bool(path = "")
+        return get(path).value == "true"
+
+    # The things of a list, or the values of an object.
+    func items(path = "")
+        return get(path).parts
+
+    # The names in an object.
+    func keys(path = "")
+        found = get(path)
+        out = []
+        if found.kind == "object"
+            for name in found.names
+                out.add(name)
+        return out
+
+    func write()
+        if kind == "text"
+            return _json_show(value)
+        if kind == "list"
+            return "[" + [p.write() for p in parts].join(", ") + "]"
+        if kind == "object"
+            return "\{" + [_json_show(name) + ": " + parts[i].write() for name, i in names].join(", ") + "\}"
+        return value
+
+    func look(path)
+        if path == ""
+            return 0
+        here = self
+        for name in path.split(".")
+            i = here.place(name)
+            if i == -1
+                return -1
+            here = here.parts[i]
+        return 0
+    func follow(path)
+        here = self
+        if path != ""
+            for name in path.split(".")
+                here = here.parts[here.place(name)]
+        return here
+    func place(name)
+        if kind == "object"
+            return names.get(name, -1)
+        if kind == "list" and is_number(name)
+            i = to_number(name)
+            if i == floor(i) and i >= 0 and i < len(parts)
+                return floor(i)
+        return -1
+
+func to_number(t)
+    return number(t)
+
+func read(source)
+    cut = _json_cut(source)
+    top = Json()
+    around = [top]           # the objects and lists we are in
+    name = ""
+    for i, t in cut
+        letter = t[0]
+        if letter == "k"
+            name = t[1 to len(t) - 1]
+        elif letter == "]"
+            around.pop()
+        else
+            new = Json(value = t[1 to len(t) - 1])
+            if i == 0
+                new = top
+                new.value = t[1 to len(t) - 1]
+            if letter == "s"
+                new.kind = "text"
+            elif letter == "n"
+                new.kind = "number"
+            elif letter == "b"
+                new.kind = "bool"
+            elif letter == "["
+                new.kind = "list"
+            elif letter == "\{"
+                new.kind = "object"
+            if i > 0
+                last = around[-1]
+                if last.kind == "object"
+                    if name in last.names          # twice the same name: the last one wins
+                        last.parts[last.names[name]] = new
+                    else
+                        last.names[name] = len(last.parts)
+                        last.parts.add(new)
+                else
+                    last.parts.add(new)
+            if letter == "[" or letter == "\{"
+                around.add(new)
+    return top
+
+func write(value)
+    return _json_show(value)
+
+func load(file)
+    return read(read_file(file))
+func save(file, value)
+    write_file(file, _json_show(value) + "\n")

@@ -143,6 +143,8 @@ pub struct Program {
     pub funcs: Vec<Rc<Func>>,
     pub things: Vec<Rc<Thing>>,
     pub main: Vec<Stmt>,
+    /// For each file: does it come with Colibri?
+    pub included: Vec<bool>,
 }
 
 // ------------------------------------------------------------------ tokens
@@ -446,6 +448,7 @@ pub struct Files {
     paths: Vec<PathBuf>,
     pub module_of: Vec<usize>,
     pub modules: Vec<Module>,
+    pub included: Vec<bool>,
 }
 
 pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
@@ -454,6 +457,7 @@ pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
     files.modules.push(Module::default());
     parse_file(files, path, &mut prog, &mut ids, Pos::default(), 0)?;
     crate::names::separate(files, &mut prog)?;
+    prog.included = files.included.clone();
     if let Some(t) = prog.things.iter().find(|t| prog.funcs.iter().any(|f| f.name == t.name)) {
         return err(t.at, format!("`{}` is both a thing and a function: rename one", t.name));
     }
@@ -463,9 +467,14 @@ pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
 /// The file of `import name`: next to this file, or in the folder `packages` here or higher.
 fn find_import(from: &Path, name: &str) -> Option<PathBuf> {
     let here = from.parent().unwrap_or(Path::new("")).join(format!("{name}.coli"));
-    if here.is_file() {
+    let itself = here.canonicalize().is_ok_and(|h| from.canonicalize().is_ok_and(|f| f == h)); // json.coli can import json
+    if here.is_file() && !itself {
         return Some(here);
     }
+    let ready = crate::included::find(Path::new(name)).map(|m| PathBuf::from(m.name));
+    ready.or_else(|| find_package(from, name)).or(itself.then_some(here))
+}
+fn find_package(from: &Path, name: &str) -> Option<PathBuf> {
     let base = Path::new(name).file_name()?;
     let inside = Path::new("packages").join(name).join(base).with_extension("coli");
     let full = from.canonicalize().ok()?;
@@ -475,7 +484,8 @@ fn find_import(from: &Path, name: &str) -> Option<PathBuf> {
 }
 
 fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32, from: Pos, module: usize) -> Res<()> {
-    let real = path.canonicalize().unwrap_or(path.to_path_buf());
+    let ready = crate::included::find(path); // web, json... are inside the compiler
+    let real = if ready.is_some() { path.to_path_buf() } else { path.canonicalize().unwrap_or(path.to_path_buf()) };
     if let Some(i) = files.paths.iter().position(|p| *p == real) {
         if files.module_of[i] != module {
             return err_hint(from, "this file is already there with `import`", "choose: `import` or `use`, not both");
@@ -483,7 +493,7 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
         return Ok(()); // already there
     }
     let name = path.display().to_string();
-    let bytes = match std::fs::read(path) {
+    let bytes = match ready.map_or_else(|| std::fs::read(path), |m| Ok(m.text.into())) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return err(from, format!("the file {name} doesn't exist")),
         Err(e) => return err(from, format!("can't read {name} ({e})")),
@@ -495,6 +505,7 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
     files.texts.push(src.clone());
     files.paths.push(real);
     files.module_of.push(module);
+    files.included.push(ready.is_some());
     let toks = Lexer { src: src.chars().collect(), i: 0, at: Pos { line: 1, col: 1, file }, depth: 0 }.tokens(false)?;
     let mut p = Parser { toks, i: 0, ids: *ids, depth: 0 };
     while *p.peek() != Tok::End {
@@ -709,11 +720,13 @@ impl Parser {
             if self.eat("=") {
                 let e = self.expr()?;
                 let simple = match &e.kind {
+                    Kind::List(v) => v.is_empty(),
+                    Kind::Map(v) => v.is_empty(),
                     Kind::Neg(x) => matches!(x.kind, Kind::Int(_) | Kind::Dec(_)),
                     k => matches!(k, Kind::Int(_) | Kind::Dec(_) | Kind::Text(_) | Kind::Bool(_)),
                 };
                 if !simple {
-                    return err(e.at, "a default value must be a simple number, text, true or false");
+                    return err(e.at, "a default value must be a simple number, text, true, false, [] or {}");
                 }
                 default = Some(e);
             } else if params.iter().any(|p| p.default.is_some()) {

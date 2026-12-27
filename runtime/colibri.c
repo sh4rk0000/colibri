@@ -104,6 +104,7 @@ static char try_text[1024];
 #define longjmp _longjmp
 #endif
 static const char *const *file_names;
+static int at_line; // the last call from the program to a file that comes with Colibri (those have no name here)
 
 COLD _Noreturn void fail(int line, const char *fmt, ...) {
     char msg[1024];
@@ -117,6 +118,7 @@ COLD _Noreturn void fail(int line, const char *fmt, ...) {
     }
     out_flush();
     char all[2100];
+    if (file_names && !file_names[line >> 20]) line = at_line;
     int file = line >> 20, n;
     line &= (1 << 20) - 1;
     if (!line) n = snprintf(all, sizeof all, "Error: %s\n", msg);

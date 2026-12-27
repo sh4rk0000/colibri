@@ -116,7 +116,9 @@ pub fn generate(c: &Checker, files: &[String]) -> String {
     for i in 0..c.insts.len() {
         g.function(i);
     }
-    let names: Vec<String> = files.iter().map(|f| format!("{:?}", f.replace('\\', "/"))).collect();
+    let included = c.program().included.clone();
+    let name = |(f, inside): (&String, bool)| if inside { "NULL".into() } else { format!("{:?}", f.replace('\\', "/")) };
+    let names: Vec<String> = files.iter().zip(included).map(name).collect();
     let _ = writeln!(head, "static const char *const all_files[] = {{{}}};", names.join(", "));
     format!(
         "{head}{}{}{}\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, __builtin_frame_address(0));\n    file_names = all_files;\n    root_start = &G;\n    root_words = sizeof G / sizeof(void *);\n    program();\n    before_exit();\n    return 0;\n}}\n",
@@ -1039,8 +1041,19 @@ impl Gen<'_> {
         for (k, v) in vals.iter().enumerate() {
             args.push(match v {
                 Some(v) => done[&v.id].clone(),
-                None => self.coerced(f.params[k].default.as_ref().unwrap(), &self.c.ty(&inst.args[k])),
+                None => {
+                    let t = self.c.ty(&inst.args[k]);
+                    match &t {
+                        Ty::List(x) => self.hold(&t, &format!("l{}_new(0)", kind_letter(x))),
+                        Ty::Map(a, b) => self.hold(&t, &format!("map_new({})", (!is_ptr(a) && !is_ptr(b)) as u8)),
+                        _ => self.coerced(f.params[k].default.as_ref().unwrap(), &t),
+                    }
+                }
             });
+        }
+        let included = &self.c.program().included;
+        if included[f.at.file as usize] && !included[e.at.file as usize] {
+            self.line(&format!("at_line = {};", e.at.code())); // where to show the errors
         }
         let s = format!("fn{i}({})", args.join(", "));
         match &inst.ret {
@@ -1101,6 +1114,29 @@ impl Gen<'_> {
             }
             self.line("out_end();");
             return None;
+        }
+        if let Some(f) = crate::included::native(n) {
+            let mut vals = vec![];
+            for (x, want) in a.list.iter().zip(f.takes.chars()) {
+                vals.push(match want {
+                    'i' => self.coerced(x, &Ty::Int),
+                    'd' => self.coerced(x, &Ty::Dec),
+                    'a' => {
+                        let t = self.ty_of(x);
+                        let v = self.expr(x);
+                        format!("{}, {}", to_val(&v, &t), self.desc(&t))
+                    }
+                    _ => self.expr(x),
+                });
+            }
+            vals.push(line.to_string());
+            let s = format!("{}({})", &n[1..], vals.join(", "));
+            if f.gives == ' ' {
+                self.line(&format!("{s};"));
+                return None;
+            }
+            let t = self.ty_of(e);
+            return Some(self.hold(&t, &s));
         }
         let types: Vec<Ty> = a.list.iter().map(|x| self.ty_of(x)).collect();
         let num = |g: &mut Self, i: usize, t: Ty| g.coerced(&a.list[i], &t);

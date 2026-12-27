@@ -1,0 +1,57 @@
+import net
+# one program plays the server and its clients
+s = net.server(0, "127.0.0.1")
+print(s.port > 0, len(s.clients), s.next(0.01).news == "")
+a = net.connect("127.0.0.1", s.port)
+b = net.connect("localhost", s.port)
+x = s.next()
+y = s.next()
+print(x.news, y.news, x.host, len(s.clients))
+a.send("hello é")
+one = s.next()
+print(one.news, one.text, one.open)
+one.name = "Zoe"
+one.send("hi {one.name}")
+print(a.read(), a.open)
+a.write("two\nlines\r\n\nlast")
+for i in 1 to 3
+    print("[{s.next().text}]")
+s.send_all("all")
+print(a.read(), b.read(), b.read(0.01) == "", b.open)
+a.close()
+last = s.next()
+print(last.news, last.text, last.name, last.open)
+last = s.next()
+print(last.news, last.text == "", last.name, last.open, len(s.clients), last.send("x"), a.read(), a.send("x"))
+big = "0123456789" * 20000
+b.send(big)
+print(s.next().text == big)
+s.clients[0].write("raw\0data")
+print(len(b.read_some()))
+s.send_all(5)
+s.close()
+print(b.read(), b.open)
+print(b.read() == "", b.open)
+try
+    net.connect("127.0.0.1", s.port)
+catch e
+    print(e.starts_with("nobody answers at"))
+try
+    net.server(70000)
+catch e
+    print(e)
+u = net.udp(0, "127.0.0.1")
+v = net.udp()
+v.send("127.0.0.1", u.port, "ping")
+p = u.read()
+print(p.text, p.host, p.port == v.port)
+u.send(p.host, p.port, 42)
+print(v.read(2).text, v.read(0.01).port)
+v.send("127.0.0.1", u.port, "")
+p = u.read(1)
+print(p.text == "", p.port == v.port)
+u.close()
+try
+    u.read()
+catch e
+    print(e)

@@ -2,6 +2,7 @@
 
 mod check;
 mod gen;
+mod included;
 mod names;
 mod packages;
 mod syntax;
@@ -79,7 +80,8 @@ fn load(file: &str) -> (check::Checker, syntax::Files) {
 }
 fn to_c(file: &str) -> String {
     let (c, files) = load(file);
-    format!("{RUNTIME}{}", gen::generate(&c, &files.names))
+    let more: String = included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name)).map(|m| m.c).collect();
+    format!("{RUNTIME}{more}{}", gen::generate(&c, &files.names))
 }
 
 /// Zig comes next to `coli`: in `zig/` or `toolchain/zig/`, here or in a parent folder.
@@ -158,7 +160,7 @@ fn compile(c: &str, target: Option<&str>, out: &Path) {
         cmd.args(extra.split_whitespace()); // for the tests of Colibri itself
     }
     if target.map_or(cfg!(windows), |t| t.contains("windows")) {
-        cmd.args(["-lshell32", "-Wl,--stack,67108864"]); // 64 MB, like rt_init expects
+        cmd.args(["-lshell32", "-lws2_32", "-Wl,--stack,67108864"]); // 64 MB, like rt_init expects
     } else {
         cmd.arg("-lm");
     }

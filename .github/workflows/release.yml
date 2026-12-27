@@ -4,10 +4,7 @@ on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
-
-env:
-  ZIG: 0.17.1
+  contents: read
 
 jobs:
   pack:
@@ -26,34 +23,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - name: Get Zig and check it
-        run: |
-          ext=tar.xz; [ "$RUNNER_OS" = Windows ] && ext=zip
-          file="zig-${{ matrix.zig }}-$ZIG.$ext"
-          curl -sSfL --retry 5 https://ziglang.org/download/index.json -o index.json
-          curl -sSfL --retry 5 "https://ziglang.org/download/$ZIG/$file" -o "$file"
-          py=python3; command -v python3 > /dev/null || py=python
-          want=$($py -c "import json; print(json.load(open('index.json'))['$ZIG']['${{ matrix.zig }}']['shasum'])")
-          echo "$want  $file" > sum.txt
-          if command -v sha256sum > /dev/null; then sha256sum -c sum.txt; else shasum -a 256 -c sum.txt; fi
-          mkdir -p toolchain
-          if [ "$ext" = zip ]; then 7z x "$file" -otoolchain > /dev/null; else tar -xJf "$file" -C toolchain; fi
-          mv "toolchain/zig-${{ matrix.zig }}-$ZIG" toolchain/zig
-      - run: rustup target add ${{ matrix.target }}
-      - run: cargo test --release --target ${{ matrix.target }}
+      - run: bash .github/show.sh bash .github/zig.sh ${{ matrix.zig }}
+      - run: bash .github/show.sh rustup target add ${{ matrix.target }}
+      - run: bash .github/show.sh cargo test --release --target ${{ matrix.target }}
         if: matrix.name != 'mac-intel'
-      - run: cargo build --release --target ${{ matrix.target }}
-      - name: Pack
-        run: |
-          mkdir colibri
-          cp target/${{ matrix.target }}/release/coli* colibri/ && rm -f colibri/*.d colibri/*.pdb
-          cp -r examples GUIDE.md GUIDE.fr.md LICENSE toolchain/zig colibri/
-          # the packed copy works alone, far from the sources (Apple chips can start the Intel one)
-          cp -r colibri "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try" && ./coli run examples/game.coli && cd -
-          # Alpine has no glibc: only a static program starts there
-          if [ "$RUNNER_OS" = Linux ]; then docker run --rm -v "$RUNNER_TEMP/try:/colibri" alpine /colibri/coli check /colibri/examples/game.coli; fi
-          if [ "$RUNNER_OS" = Windows ]; then 7z a "colibri-${{ matrix.name }}.zip" colibri > /dev/null
-          else tar -cJf "colibri-${{ matrix.name }}.tar.xz" colibri; fi
+      - run: bash .github/show.sh cargo build --release --target ${{ matrix.target }}
+      - run: bash .github/show.sh bash .github/pack.sh ${{ matrix.name }} ${{ matrix.target }}
       - uses: actions/upload-artifact@v7
         with:
           name: colibri-${{ matrix.name }}
@@ -61,6 +36,8 @@ jobs:
 
   publish:
     needs: pack
+    permissions:
+      contents: write # to make the release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

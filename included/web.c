@@ -150,20 +150,24 @@ static void web_address(Show *s, Text *t) { // spaces and accents
         else sh(s, b, (size_t)snprintf(b, sizeof b, "%%%02X", c));
     }
 }
-static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int line) {
+static Text *web_run(Text *address, Text *method, Text *headers, Text *data, Text *file, int line) {
     int shown = (int)(address->len > 200 ? 200 : address->len);
     if (!(address->len > 7 && !memcmp(address->data, "http://", 7)) && !(address->len > 8 && !memcmp(address->data, "https://", 8)))
         fail(line, "\"%.*s\" is not the address of a page (it must start with https://)", shown, address->data);
-    int file = data->len > 0 && !data->data[0]; // see web.download
-    if (!file && memchr(data->data, 0, (size_t)data->len)) fail(line, "this data has a letter number 0, it can't be sent");
+    for (int64_t i = 0; i < method->len; i++) { // a space or a new line would begin something else
+        char c = method->data[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-')) fail(line, "\"%.*s\" is not a method (try GET, POST, PUT, PATCH or DELETE)", (int)(method->len > 40 ? 40 : method->len), method->data);
+    }
+    if (memchr(data->data, 0, (size_t)data->len)) fail(line, "this data has a letter number 0, it can't be sent");
     Show in = {0}, out = {0}, err = {0}, url = {0};
     web_address(&url, address);
     SH(&in, "silent\nshow-error\nlocation\ngloboff\nmax-redirs = 10\nconnect-timeout = 20\nspeed-limit = 1\nspeed-time = 60\n"
             "proto = \"=http,https\"\nproto-redir = \"=http,https\"\nuser-agent = \"Colibri\"\nwrite-out = \"\\n%{http_code}\"\n");
     web_quote(&in, "url", url.p, (int64_t)url.len);
-    if (file) {
+    if (file->len) {
         SH(&in, "fail\n");
-        web_quote(&in, "output", data->data + 1, data->len - 1);
+        int out_of_here = file->len == 1 && file->data[0] == '-'; // for curl, that is not a file but the screen
+        web_quote(&in, "output", out_of_here ? "./-" : file->data, out_of_here ? 3 : file->len);
     } else if (method->len) {
         web_quote(&in, "request", method->data, method->len);
         if (data->len || !memcmp(method->data, "P", 1)) web_quote(&in, "data-raw", data->data, data->len);
@@ -171,7 +175,16 @@ static Text *web_run(Text *address, Text *method, Text *headers, Text *data, int
     for (const char *p = headers->data, *end = p + headers->len; p < end;) {
         const char *q = memchr(p, '\n', (size_t)(end - p));
         if (!q) q = end;
-        if (q > p && *p != '@') web_quote(&in, "header", p, q - p);
+        const char *v = memchr(p, ':', (size_t)(q - p));
+        // for curl, @ is the name of a file, and nothing after the : takes a header away
+        if (!v || v == p || *p == '@') fail(line, "\"%.*s\" can't be the name of a header (use letters, digits and -)", (int)(v ? v - p > 60 ? 60 : v - p : 0), p);
+        const char *w = v + 1;
+        while (w < q && *w == ' ') w++;
+        Show h = {0};
+        sh(&h, p, (size_t)((w == q ? v : q) - p));
+        if (w == q) SH(&h, ";");
+        web_quote(&in, "header", h.p, (int64_t)h.len);
+        free(h.p);
         p = q + 1;
     }
     int code = web_curl(&in, &out, &err);

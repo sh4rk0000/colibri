@@ -56,5 +56,26 @@ fn commands() {
     bad("build --windows", "which file?\nHint: coli build zoo.coli");
     bad("build zoo.coli --mak", "I don't know the option --mak\nHint: coli build game.coli --windows --linux --mac -o name");
     bad("tidy --chek zoo.coli", "I don't know the option --chek\nHint: coli tidy --check game.coli");
+
+    // a file with the name of a module: the closest name comes first
+    std::fs::write(dir.join("net.coli"), "x = 1\n").unwrap();
+    std::fs::write(dir.join("zoo.coli"), "import net\nnet.conect(\"a\", 1)\n").unwrap();
+    assert!(coli("check zoo.coli").1.contains("Hint: did you mean `net.connect`?"));
+    std::fs::write(dir.join("zoo.coli"), "import net\nnet.zzzzzz()\n").unwrap();
+    assert!(coli("check zoo.coli").1.contains("Hint: for your own file net.coli, write: import \"./net\""));
+
+    // letters that are not UTF-8
+    #[cfg(unix)]
+    {
+        let odd = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"\xffa.coli");
+        let o = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(odd).output().unwrap();
+        assert_eq!(String::from_utf8(o.stderr).unwrap(), "Error: \u{fffd}a.coli is not written in UTF-8\n");
+    }
+
+    // nobody reads what it says, like in `coli help | head -1`
+    let mut p = Command::new(env!("CARGO_BIN_EXE_coli")).arg("help").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    drop(p.stdout.take());
+    let o = p.wait_with_output().unwrap();
+    assert!(o.status.success() && o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
     std::fs::remove_dir_all(&dir).unwrap();
 }

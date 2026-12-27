@@ -5,6 +5,8 @@ tests/cross.py run     runs the ones made for this computer and compares their r
 import glob, os, platform, subprocess, sys, tempfile
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 dist = os.path.join(root, "dist")
+os.environ["COLIBRI_LANG"] = "en"
+os.environ.setdefault("COLIBRI_CACHE", os.path.abspath(os.path.join(root, "target", "tmp", "cache")))
 programs = sorted(glob.glob(os.path.join(root, "tests", "ok", "*.coli")))
 
 if sys.argv[1:] == ["build"]:

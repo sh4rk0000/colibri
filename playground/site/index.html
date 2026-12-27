@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Try Colibri</title>
+<title data-t="text">Try Colibri</title>
 <meta name="description" content="Colibri, an easy language that makes fast programs. Try it here, without installing anything.">
 <link rel="icon" href="icon.svg">
 <style>
@@ -15,6 +15,7 @@ header{display:flex;align-items:center;gap:12px;padding:10px 20px}
 header img{width:44px;height:44px}
 h1{margin:0;font-size:21px;letter-spacing:-.01em}
 nav{margin-left:auto;display:flex;gap:18px}
+header select{flex:none;height:32px;font-size:14px}
 a{color:var(--brand);text-underline-offset:3px}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;padding:0 20px 20px}
 section{display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -48,27 +49,29 @@ textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
   #name{position:absolute;opacity:0;pointer-events:none}
   .bar{padding-left:10px}select{flex:1;min-width:0;max-width:none}
 }
+@media (max-width:480px){nav{visibility:hidden;width:0}} /* a phone needs the room */
 @media (prefers-reduced-motion:reduce){#run:active{transform:none}}
 </style>
 <header>
   <img src="logo.svg" alt="">
-  <h1>Try Colibri</h1>
-  <nav><a href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
+  <h1 data-t="text">Try Colibri</h1>
+  <nav><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
+  <select id="language" data-t="aria-label" aria-label="Language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
 </header>
 <main>
-  <section aria-label="Program">
+  <section data-t="aria-label" aria-label="Program">
     <div class="bar">
-      <h2 id="name">Program</h2>
-      <select id="pick" aria-label="Examples"></select>
-      <button id="share">Copy link</button>
-      <button id="run" title="Ctrl + Enter">Run</button>
+      <h2 id="name" data-t="text">Program</h2>
+      <select id="pick" data-t="aria-label" aria-label="Examples"></select>
+      <button id="share" data-t="text">Copy link</button>
+      <button id="run" data-t="text title" title="Ctrl + Enter">Run</button>
     </div>
     <div class="edit"><div><pre id="look" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-labelledby="name"></textarea></div></div>
   </section>
-  <section aria-label="Result">
-    <div class="bar"><h2>Result</h2><span id="state" role="status" style="color:var(--soft);font-size:15px;padding-right:8px"></span></div>
-    <pre id="out" tabindex="0" aria-label="What the program shows"></pre>
-    <form id="ask" hidden><input id="answer" aria-label="Your answer" placeholder="Your answer" autocomplete="off"><button>Answer</button></form>
+  <section data-t="aria-label" aria-label="Result">
+    <div class="bar"><h2 data-t="text">Result</h2><span id="state" role="status" style="color:var(--soft);font-size:15px;padding-right:8px"></span></div>
+    <pre id="out" tabindex="0" data-t="aria-label" aria-label="What the program shows"></pre>
+    <form id="ask" hidden><input id="answer" data-t="aria-label placeholder" aria-label="Your answer" placeholder="Your answer" autocomplete="off"><button data-t="text">Answer</button></form>
   </section>
 </main>
 <script>
@@ -173,6 +176,43 @@ print("{place.text("name")}, {place.text("country")}: {now.number("current.tempe
 `,
 };
 const $ = id => document.getElementById(id), code = $("code"), out = $("out");
+
+// ---- languages: the page is written in English, and fr.txt (languages/fr.txt) has the French
+let language = "en", words = {}; // English -> translation
+const t = s => words[s] ?? s;
+/** The lines of an example that have a translation. */
+const example = k => EXAMPLES[k].split("\n").map(l => l.replace(/\S.*/, t)).join("\n");
+async function speak(name) {
+  const before = shown && code.value === example(shown);
+  words = {};
+  if (name !== "en") {
+    let key = "";
+    try {
+      for (const l of (await (await fetch(name + ".txt")).text()).split("\n")) l.startsWith("    ") ? words[key] = l.slice(4) : key = l;
+    } catch { name = "en"; }
+  }
+  language = $("language").value = document.documentElement.lang = name;
+  for (const e of document.querySelectorAll("[data-t]")) for (const what of e.dataset.t.split(" ")) {
+    const first = "first-" + what, now = what === "text" ? e.textContent : e.getAttribute(what);
+    if (!e.hasAttribute(first)) e.setAttribute(first, now);
+    const s = t(e.getAttribute(first));
+    what === "text" ? e.textContent = s : e.setAttribute(what, s);
+  }
+  $("pick").innerHTML = `<option value="" disabled selected>${t("Examples")}</option>` + Object.keys(EXAMPLES).map(k => `<option value="${k}">${t(k)}</option>`).join("");
+  if (before) put(example(shown));
+}
+$("language").onchange = e => {
+  if (busy) run();
+  out.textContent = $("state").textContent = "";
+  try { localStorage.setItem("language", e.target.value); } catch {}
+  speak(e.target.value);
+};
+function wanted() {
+  let list = [...navigator.languages || []];
+  try { list.unshift(localStorage.getItem("language") || ""); } catch {}
+  return list.map(l => l.slice(0, 2)).find(l => l === "en" || l === "fr") || "en";
+}
+
 const KEYS = new Set("if else elif while repeat for in func thing return break continue and or not true false global self try catch to step import use as parallel".split(" "));
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 function paint(t) {
@@ -211,20 +251,21 @@ function show(t) { // the program starts again after each answer: what was alrea
   const bad = t.indexOf("\x01");
   if (bad < 0) { seen += t.length; say("", t); } else { say("", t.slice(0, bad)); say("bad", t.slice(bad + 1)); }
 }
-function state(on, t) { busy = on; $("run").textContent = on ? "Stop" : "Run"; $("state").textContent = t; }
+function state(on, now) { busy = on; $("run").textContent = on ? t("Stop") : t("Run"); $("state").textContent = now; }
 function make() {
   worker = new Worker("worker.js");
   worker.onmessage = e => {
     if (e.data.out !== undefined) return show(e.data.out);
-    if (e.data.state === 2) { $("ask").hidden = false; $("answer").value = ""; $("answer").focus(); state(true, "waiting for you"); return; }
-    if (!out.textContent) say("note", "The program is finished. It showed nothing: use print(...)");
-    state(false, e.data.state ? "stopped by an error" : "finished");
+    if (e.data.state === 2) { $("ask").hidden = false; $("answer").value = ""; $("answer").focus(); state(true, t("waiting for you")); return; }
+    if (e.data.problem) say("bad", t("Error: {message}").replace("{message}", t(e.data.problem)) + "\n");
+    if (!out.textContent) say("note", t("The program is finished. It showed nothing: use print(...)"));
+    state(false, e.data.state ? t("stopped by an error") : t("finished"));
   };
-  worker.onerror = () => { say("bad", "This browser can't run Colibri."); state(false, ""); };
+  worker.onerror = () => { say("bad", t("This browser can't run Colibri.")); state(false, ""); };
 }
-function go() { skip = seen; state(true, "running"); worker.postMessage({ code: code.value, answers, seed }); }
+function go() { skip = seen; state(true, t("running")); worker.postMessage({ code: code.value, answers, seed, language }); }
 function run() {
-  if (busy) { worker.terminate(); make(); $("ask").hidden = true; say("note", "\nStopped."); return state(false, "stopped"); }
+  if (busy) { worker.terminate(); make(); $("ask").hidden = true; say("note", "\n" + t("Stopped.")); return state(false, t("stopped")); }
   out.textContent = ""; room = 0; answers = []; seen = 0; seed = Math.random();
   $("ask").hidden = true;
   go();
@@ -239,15 +280,16 @@ $("ask").onsubmit = e => {
   go();
 };
 const put = t => { code.value = t; look(); };
-$("pick").innerHTML = "<option value='' disabled selected>Examples</option>" + Object.keys(EXAMPLES).map(k => `<option>${k}</option>`).join("");
-$("pick").onchange = e => { if (busy) run(); put(EXAMPLES[e.target.value]); out.textContent = ""; $("state").textContent = ""; history.replaceState(null, "", location.pathname); };
+let shown = ""; // the example in the page
+$("pick").onchange = e => { if (busy) run(); put(example(shown = e.target.value)); out.textContent = ""; $("state").textContent = ""; history.replaceState(null, "", location.pathname); };
 $("share").onclick = async () => {
   history.replaceState(null, "", "#" + encodeURIComponent(code.value));
-  try { await navigator.clipboard.writeText(location.href); $("share").textContent = "Copied"; } catch { $("share").textContent = "It's in the address bar"; }
-  setTimeout(() => { $("share").textContent = "Copy link"; }, 1800);
+  try { await navigator.clipboard.writeText(location.href); $("share").textContent = t("Copied"); } catch { $("share").textContent = t("It's in the address bar"); }
+  setTimeout(() => { $("share").textContent = t("Copy link"); }, 1800);
 };
 let given = "";
 try { given = decodeURIComponent(location.hash.slice(1)); } catch {}
-put(given || EXAMPLES["First steps"]);
+if (given) put(given); else put(example(shown = "First steps"));
 make();
+speak(wanted());
 </script>

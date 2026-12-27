@@ -1366,6 +1366,10 @@ impl Checker {
                             let all: Vec<&str> = th.fields.iter().map(|f| f.0.as_str()).filter(|f| !hidden(&th.name, f)).collect();
                             let hint = match closest(n, all.iter().copied()) {
                                 Some(c) => format!("did you mean `{c}`?"),
+                                None if all.is_empty() => {
+                                    let own = th.methods.iter().filter(|m| !hidden(&th.name, &m.name)).map(|m| m.name.clone() + "()");
+                                    format!("it has: {}", own.collect::<Vec<_>>().join(", "))
+                                }
                                 None => format!("it has: {}", all.join(", ")),
                             };
                             return err_hint(e.at, format!("a {} has no `{n}`", th.name), hint);

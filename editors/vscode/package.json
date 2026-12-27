@@ -40,19 +40,41 @@
     "snippets": [{ "language": "colibri", "path": "./snippets.json" }],
     "commands": [
       { "command": "colibri.run", "title": "Run", "category": "Colibri", "icon": "$(play)" },
+      { "command": "colibri.step", "title": "Step by step", "category": "Colibri", "icon": "$(debug-alt)" },
       { "command": "colibri.build", "title": "Build for Windows, Linux and Mac", "category": "Colibri", "icon": "$(package)" }
     ],
     "keybindings": [{ "command": "colibri.run", "key": "f5", "when": "resourceLangId == colibri && !inDebugMode" }],
     "menus": {
       "editor/title/run": [
         { "command": "colibri.run", "when": "resourceLangId == colibri && !isInDiffEditor", "group": "1_run@1" },
-        { "command": "colibri.build", "when": "resourceLangId == colibri && !isInDiffEditor", "group": "1_run@2" }
+        { "command": "colibri.step", "when": "resourceLangId == colibri && !isInDiffEditor", "group": "1_run@2" },
+        { "command": "colibri.build", "when": "resourceLangId == colibri && !isInDiffEditor", "group": "1_run@3" }
       ],
       "commandPalette": [
         { "command": "colibri.run", "when": "resourceLangId == colibri" },
+        { "command": "colibri.step", "when": "resourceLangId == colibri" },
         { "command": "colibri.build", "when": "resourceLangId == colibri" }
       ]
     },
+    "breakpoints": [{ "language": "colibri" }],
+    "debuggers": [
+      {
+        "type": "colibri",
+        "label": "Colibri",
+        "languages": ["colibri"],
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": { "type": "string", "description": "The .coli file", "default": "${file}" },
+              "args": { "type": "array", "items": { "type": "string" }, "description": "What the program gets with args()", "default": [] },
+              "stopOnEntry": { "type": "boolean", "description": "Stop at the first line", "default": true }
+            }
+          }
+        },
+        "initialConfigurations": [{ "type": "colibri", "request": "launch", "name": "Colibri", "program": "${file}" }]
+      }
+    ],
     "taskDefinitions": [
       {
         "type": "colibri",
@@ -71,6 +93,11 @@
           "default": "",
           "scope": "machine",
           "description": "Where the program coli is, for example /Users/me/colibri/coli or C:\\colibri\\coli.exe. When it is empty, it is looked for in the PATH, then where the installer puts it."
+        },
+        "colibri.runAgainWhenSaved": {
+          "type": "boolean",
+          "default": false,
+          "description": "The program that you run starts again each time that you save one of its files (coli watch)."
         }
       }
     },

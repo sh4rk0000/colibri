@@ -3,7 +3,7 @@
 //! Only this computer can reach it, and only with the secret that is in its address: another web
 //! page can't use it. It stops by itself when its page is closed.
 
-use crate::{check, language, stop, syntax, tidy, tree};
+use crate::{check, language, stop, syntax, tidy, trace, tree};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -20,7 +20,7 @@ macro_rules! page {
 const PAGE: &[(&str, &[u8])] = page!(
     "index.html" "style.css"
     "js/main.js" "js/actions.js" "js/engine.js" "js/model.js" "js/catalog.js" "js/draw.js" "js/drag.js" "js/edit.js" "js/keys.js"
-    "js/palette.js" "js/text.js" "js/run.js" "js/stage.js" "js/projects.js" "js/tour.js" "js/ui.js"
+    "js/palette.js" "js/text.js" "js/run.js" "js/stage.js" "js/projects.js" "js/steps.js" "js/tour.js" "js/ui.js"
     "words/en.js" "words/fr.js"
     "start/en/hello.coli" "start/en/guess.coli" "start/en/flower.coli" "start/en/fruits.coli"
     "start/en/race.coli" "start/en/quiz.coli" "start/en/calculator.coli" "start/en/music.coli"
@@ -62,6 +62,11 @@ pub fn start(args: &[String]) {
             let text = std::fs::read_to_string(text).unwrap_or_else(|e| stop(&format!("Error: can't read the program ({e})")));
             let _ = TEXT.set((PathBuf::from(name), text));
             crate::run(name, &[]);
+        }
+    }
+    if let [go, name] = args {
+        if go == "--steps" {
+            return steps(name);
         }
     }
     let quiet = args.iter().any(|a| a == "--no-browser");
@@ -314,11 +319,34 @@ impl Server {
             "api/save" => save(name, ask.get("was"), &ask.text()),
             "api/read" => Ok(tree::read_page(&ask.text(), &say)),
             "api/write" => tree::write(&ask.text()),
+            "api/steps" => self.steps(name, &ask),
             "api/check" => Ok(check_text(name, ask.text(), &say)),
             path => return page(&mut c, path),
         };
         let out = result.unwrap_or_else(|e| json(&[("error", &say(&e))]));
         send(&mut c, "200", "application/json", out.as_bytes())
+    }
+
+    /// Some steps of a program (see trace.rs), from another process: a program can go wrong in many ways.
+    fn steps(&self, name: &str, ask: &Ask) -> Result<String, String> {
+        if !good_name(name) {
+            return Err(bad_name(name));
+        }
+        let start = |e: std::io::Error| format!("can't start the program ({e})");
+        let mut cmd = Command::new(std::env::current_exe().map_err(start)?);
+        cmd.args(["blocks", "--steps", name]);
+        if !ask.get("language").is_empty() {
+            cmd.env("COLIBRI_LANG", ask.get("language"));
+        }
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(start)?;
+        let mut input = child.stdin.take().unwrap();
+        let _ = input.write_all(&ask.body);
+        drop(input);
+        let out = child.wait_with_output().map_err(start)?;
+        if out.stdout.is_empty() {
+            return Err("this program can't be shown step by step".into()); // it needs too much memory, for example
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     fn files(&self) -> String {
@@ -459,6 +487,18 @@ fn listen(kind: &'static str, mut from: impl Read + Send + 'static, to: mpsc::Sy
     });
 }
 
+fn steps(name: &str) {
+    let all = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+    let Some((wanted, text)) = trace::Wanted::read(&all) else { return };
+    let path = PathBuf::from(name);
+    let mut files = syntax::Files::default();
+    files.ready.push((path.canonicalize().unwrap_or(path), text));
+    let out = match syntax::parse(&mut files, Path::new(name)).and_then(check::check) {
+        Ok(c) => trace::trace(&c, wanted, crate::step::disk),
+        Err(e) => tree::mistake(&files, &e, &language::say),
+    };
+    print!("{out}");
+}
 fn check_text(name: &str, text: String, say: &dyn Fn(&str) -> String) -> String {
     let name = if good_name(name) { name } else { "program.coli" };
     let path = PathBuf::from(name);

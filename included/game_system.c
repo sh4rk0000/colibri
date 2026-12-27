@@ -124,8 +124,20 @@ static void sys_open(const char *title, int line) {
     MultiByteToWideChar(CP_UTF8, 0, title, -1, t, 299);
     win = CreateWindowExW(0, L"Colibri", t, style, all.left + (all.right - all.left - out_w) / 2, all.top + (all.bottom - all.top - out_h) / 2, out_w, out_h, NULL, NULL, c.hInstance, NULL);
     if (!win) fail(line, "can't open a window");
+    if (watched.again) {
+        int *p = watched.place, sized = p[2] > 0;
+        SetWindowPos(win, NULL, p[0], p[1], p[2], p[3], SWP_NOZORDER | SWP_NOACTIVATE | (sized ? 0 : SWP_NOSIZE));
+        ShowWindow(win, SW_SHOWNOACTIVATE);
+        return;
+    }
     ShowWindow(win, SW_SHOW);
     SetForegroundWindow(win);
+}
+static int sys_place(int *place) {
+    RECT r;
+    if (IsIconic(win) || !GetWindowRect(win, &r)) return 0;
+    place[0] = r.left, place[1] = r.top, place[2] = r.right - r.left, place[3] = r.bottom - r.top;
+    return 1;
 }
 static void sys_events(void) {
     MSG m;
@@ -368,8 +380,18 @@ static void sys_open(const char *title, int line) {
     mac_colors = mac_space();
     mac_mode = SEND0(Id, mac_text("kCFRunLoopDefaultMode"), "retain");
     SEND0(void, mac_app, "finishLaunching");
-    SEND1(void, mac_window, "makeKeyAndOrderFront:", Id, NULL);
-    SEND1(void, mac_app, "activateIgnoringOtherApps:", bool, true);
+    if (watched.again) {
+        int *p = watched.place;
+        r = mac_rect(mac_window, "frame"); // a Mac counts from the bottom: the top left corner is what stays
+        if (p[2]) r.w = p[2], r.h = p[3];
+        r.x = p[0];
+        r.y = p[1] - r.h;
+        SEND(void, mac_window, "setFrame:display:", (Id, Id, MacRect, bool), r, true);
+        SEND0(void, mac_window, "orderFrontRegardless");
+    } else {
+        SEND1(void, mac_window, "makeKeyAndOrderFront:", Id, NULL);
+        SEND1(void, mac_app, "activateIgnoringOtherApps:", bool, true);
+    }
     mac_size();
     mac_pop(pool);
 }
@@ -501,6 +523,12 @@ static void sys_show(void) {
     mac_free_picture(picture);
     mac_free_provider(from);
     mac_pop(pool);
+}
+static int sys_place(int *place) {
+    if (SEND0(bool, mac_window, "isMiniaturized")) return 0;
+    MacRect r = mac_rect(mac_window, "frame");
+    place[0] = (int)r.x, place[1] = (int)(r.y + r.h), place[2] = (int)r.w, place[3] = (int)r.h;
+    return 1;
 }
 static void sys_close(void) { SEND0(void, mac_window, "close"); }
 extern void dispatch_apply_f(size_t n, void *queue, void *arg, void (*what)(void *arg, size_t i));
@@ -852,6 +880,7 @@ static int x_keyboard(void) { // what is written on the keys
 }
 static void x_hints(int fixed) {
     uint32_t w = (uint32_t)game.w, h = (uint32_t)game.h, hints[18] = {fixed ? 1 << 4 | 1 << 5 : 0, 0, 0, 0, 0, w, h, w, h};
+    if (watched.again) hints[0] |= 1 | 1 << 9, hints[17] = 10; // exactly at this place, without counting its borders
     x_property(x11.window, 40, 41, 32, hints, 18);
 }
 static void sys_open(const char *title, int line) {
@@ -899,6 +928,9 @@ static void sys_open(const char *title, int line) {
     x11.pen = base + 1;
     int left = (sw - game.w) / 2, top = (sh - game.h) / 2;
     uint32_t place = (uint32_t)(left > 0 ? left : 0) | (uint32_t)(top > 0 ? top : 0) << 16, room = (uint32_t)game.w | (uint32_t)game.h << 16;
+    int *old = watched.place;
+    if (watched.again) place = ((uint32_t)old[0] & 0xffff) | (uint32_t)old[1] << 16;
+    if (old[2]) room = (uint32_t)old[2] | (uint32_t)old[3] << 16;
     uint32_t wanted = 1 | 2 | 4 | 8 | 64 | 1u << 15 | 1u << 17 | 1u << 21; // keys, buttons, mouse, shown again, size, focus
     uint32_t make[] = {1 | 10 << 16 | (uint32_t)x11.depth << 8, x11.window, x11.root, place, room, 1u << 16, visual, 1 << 1 | 1 << 11, game.follow ? 0xffffff : 0, wanted};
     uint32_t pen[] = {55 | 4 << 16, x11.pen, x11.window, 0}, map[] = {8 | 2 << 16, x11.window};
@@ -914,8 +946,22 @@ static void sys_open(const char *title, int line) {
     x_property(x11.window, x_atom("WM_PROTOCOLS"), 4, 32, &x11.close_atom, 1);
     x_hints(!game.follow);
     if (!x_keyboard()) fail(line, "the screen doesn't know the keyboard");
+    uint32_t never = 0; // the user did nothing in this window: the keyboard stays where it is
+    if (watched.again) x_property(x11.window, x_atom("_NET_WM_USER_TIME"), 6, 32, &never, 1);
     if (!x_write(map, sizeof map)) fail(line, "can't open a window");
-    game_event_size(game.w, game.h);
+    if (old[2]) game_event_size(old[2], old[3]);
+    else game_event_size(game.w, game.h);
+}
+static int sys_place(int *place) {
+    uint32_t ask[4] = {40 | 4 << 16, x11.window, x11.root, 0};
+    size_t n;
+    uint8_t *a = x_write(ask, sizeof ask) ? x_answer(40, &n) : NULL;
+    if (!a) return 0;
+    int16_t at[2];
+    memcpy(at, a + 12, 4);
+    free(a);
+    place[0] = at[0], place[1] = at[1];
+    return 1;
 }
 static int x_key(int code) {
     int i = code - x11.first_key;

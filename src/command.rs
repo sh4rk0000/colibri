@@ -10,6 +10,9 @@ Colibri, the tiny fast language
 
   coli new hello            start a new program
   coli run game.coli        run a program
+  coli watch game.coli      the same, and it starts again each time that you save
+  coli step game.coli       run it line by line, and see its variables
+  coli speed game.coli      run it, then see which lines take the time
   coli check game.coli      look for mistakes without running
   coli tidy game.coli       put its spaces and empty lines in order (or a whole folder)
   coli build game.coli      make the programs for Windows, Linux and Mac
@@ -34,7 +37,7 @@ Other:
 
 The guide: https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md
 ";
-const COMMANDS: &[&str] = &["new", "run", "blocks", "check", "tidy", "build", "find", "add", "remove", "help", "version", "update", "uninstall"];
+const COMMANDS: &[&str] = &["new", "run", "watch", "step", "speed", "blocks", "check", "tidy", "build", "find", "add", "remove", "help", "version", "update", "uninstall"];
 
 fn hint(msg: String, hint: String) -> ! {
     stop(&format!("Error: {msg}\nHint: {hint}"))

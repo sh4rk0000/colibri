@@ -48,6 +48,14 @@ static struct {
     size_t copied_n;
     double next;
 } game;
+// `coli watch` (src/watch.rs) starts the program again and again: each window writes its place in a
+// file, and the next one opens there, without taking the keyboard.
+static struct {
+    const char *file;
+    int again;      // there was a window before this one
+    int place[4];   // x, y, width and height, as the system counts them
+    int wanted[2];  // the size that the program asked for
+} watched;
 
 #ifdef __wasm__
 PAGE(image) void page_image(double rest); // and not before `rest`, if nothing happens
@@ -246,6 +254,39 @@ static void game_play(void) {
     }
 }
 
+#ifdef __wasm__
+static void watch_open(void) {}
+static void watch_place(void) {}
+#else
+static int sys_place(int *place); // of the window now, 0: not known
+static void watch_open(void) {
+    int size[2];
+    watched.file = getenv("COLIBRI_WATCH");
+    FILE *f = watched.file ? fopen(watched.file, "r") : NULL;
+    if (!f) return;
+    int *p = watched.place;
+    watched.again = fscanf(f, "%*s %d %d %d %d %d %d", &p[0], &p[1], &p[2], &p[3], &size[0], &size[1]) == 6;
+    fclose(f);
+    if (!watched.again || !game.follow || size[0] != game.w || size[1] != game.h) p[2] = p[3] = 0; // the program chooses the size
+}
+static void watch_place(void) { // after an image
+    static int told;
+    int now[4] = {0, 0, game.win_w, game.win_h};
+    if (!watched.file || (told && game.image % 30) || (!game.hidden && !sys_place(now)) || (told && !memcmp(now, watched.place, sizeof now))) return;
+#ifdef _WIN32
+    int number = (int)GetCurrentProcessId();
+#else
+    int number = (int)getpid();
+#endif
+    FILE *f = fopen(watched.file, "w");
+    if (!f) return;
+    told = 1;
+    memcpy(watched.place, now, sizeof now);
+    fprintf(f, "%d %d %d %d %d %d %d\n", number, now[0], now[1], now[2], now[3], watched.wanted[0], watched.wanted[1]);
+    fclose(f);
+}
+#endif
+
 static void game_need(int line) {
     if (!game.open) fail(line, "open the window first: game.open(\"My game\")");
 }
@@ -258,10 +299,14 @@ static void game_open(Text *title, int64_t w, int64_t h, uint8_t follow, int lin
     game.h = (int)h;
     game.follow = follow;
     game.scale = game.base = 1;
+    watched.wanted[0] = game.w;
+    watched.wanted[1] = game.h;
+    watch_open();
     const char *hidden = getenv("COLIBRI_NO_WINDOW");
     if (hidden) {
         play_open(hidden, line);
-        game_event_size(game.w, game.h);
+        if (watched.place[2]) game_event_size(watched.place[2], watched.place[3]);
+        else game_event_size(game.w, game.h);
     } else sys_open(t, line);
     game_resize();
     game.open = 1;
@@ -289,6 +334,7 @@ static void pads_read(void) {
 static void game_shown(void) { // this image is finished
     out_flush();
     draw_now();
+    SPEED_IMAGE(0); // and not after: showing it can wait for the screen
     if (!game.hidden && !game.closed && !card_shown()) sys_show();
     memset(game.hit, 0, sizeof game.hit);
     memset(game.again, 0, sizeof game.again);
@@ -298,8 +344,10 @@ static void game_shown(void) { // this image is finished
     game.calm = game.news ? 0 : game.calm + 1;
     game.news = 0;
     game.image++;
+    if (!game.closed) watch_place();
 }
 static uint8_t game_next(int line) { // and here comes another one
+    SPEED_IMAGE(1);
     game.writing = 0;
     if (game.with_pads) pads_read();
     game_resize();

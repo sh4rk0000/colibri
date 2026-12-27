@@ -189,6 +189,7 @@ export default {
     badName: "Only letters, digits and _, starting with a letter", takenName: "This name is already taken", wordName: "This word belongs to the language",
     otherColor: "Another color", value: "Value", places: "Put here:", typed: "type here",
     textHelp: "The same program, in Colibri. You can change it here too.", textBad: "The blocks wait until this is right.",
+    steps: "Step by step", step: "Step {0}", back: "Back", nextStep: "Next step", pause: "Pause", goOn: "Go on", speed: "Speed", inFunction: "In {0}", mainProgram: "In the program", emptyList: "empty", far: "That is a lot of steps: press Run to see the end", stepWindow: "Step by step, the window of the program is not shown, and no key is down.",
     line: "Line {0}: ", makeIt: "Make the variable {0}", onBlock: "Here", hint: "Hint: ",
     ready: "Press Run to see what your program does.", running: "Running…", waiting: "Your turn: answer below", done: "Finished", stopped: "Stopped", failed: "Stopped by a mistake", nothingShown: "The program is finished. It showed nothing: try the block “show”.",
     answer: "Your answer", send: "Answer", window: "Your program opened its own window.",

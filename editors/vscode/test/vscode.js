@@ -130,6 +130,13 @@ const vscode = {
     showInformationMessage: async (m) => void vscode.messages.push(m),
     showWarningMessage: async (m) => void vscode.messages.push(m),
   },
+  DebugAdapterExecutable: holds("command", "args", "options"),
+  debug: {
+    breakpoints: [],
+    registerDebugAdapterDescriptorFactory: (_, f) => (vscode.providers.debugger = f),
+    registerDebugConfigurationProvider: (_, p) => (vscode.providers.launch = p),
+    startDebugging: async (_, config) => void vscode.started.push(config),
+  },
   commands: { registerCommand: (name, f) => (vscode.commandsMade[name] = f) },
   workspace: {
     isTrusted: true, textDocuments: [], workspaceFolders: undefined,

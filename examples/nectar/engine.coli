@@ -255,6 +255,8 @@ thing Weather
         return w
 
 # Triangles for the graphics card, see game.triangles
+two_triangles = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]        # a square
+
 thing Batch
     picture = ""
     light = false
@@ -568,9 +570,8 @@ thing View
             count += 1
             through = kind >= glass
             to = batch(texture, through, false)
-            to_card(to.corners, a, red, green, blue, curved, texture, through)
-            to_card(to.corners, b, red, green, blue, curved, texture, through)
-            to_card(to.corners, c, red, green, blue, curved, texture, through)
+            for k in 0 to 2
+                to_card(to.corners, a if k == 0 else b if k == 1 else c, red, green, blue, curved, texture, through)
             return
         t = room()
         triangles[t] = kind
@@ -669,9 +670,11 @@ thing View
 
     # Two triangles around a point, for a round picture.
     func square(to, x, y, r, z, color)
-        for corner in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]
-            for v in [x + corner[0] * r, y + corner[1] * r, z, color.x, color.y, color.z, 1.0, (corner[0] + 1) / 2, (corner[1] + 1) / 2]
-                to.add(v)
+        for c in two_triangles
+            plain_corner(to, x + (c[0] * 2 - 1) * r, y + (c[1] * 2 - 1) * r, z, color, c)
+    func plain_corner(to, x, y, z, color, place)
+        for v in [x, y, z, color.x, color.y, color.z, 1.0, place[0], place[1]]
+            to.add(v)
 
     # Paints everything in the window with the graphics card. (Without one, `game` does the same work.)
     func show()
@@ -681,16 +684,16 @@ thing View
         corners.clear()
         for j in 0 to steps - 1
             for i in 0 to steps - 1
-                for corner in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]
-                    c = rows[j + corner[1]][i + corner[0]]
-                    for v in [width * (i + corner[0]) / steps, height * (j + corner[1]) / steps, 0.0, c.x, c.y, c.z, 1.0, 0.0, 0.0]
-                        corners.add(v)
+                for c in two_triangles
+                    x = i + c[0]
+                    y = j + c[1]
+                    plain_corner(corners, width * x / steps, height * y / steps, 0.0, rows[y][x], c)
         game.clear()
         game.triangles(corners)
         if sun_power > 0
-            for y in [sun_y, sun_low]
+            for high in [sun_y, sun_low]
                 corners.clear()
-                square(corners, sun_x, y, sqrt(0.02) * focal, 0.0, weather.sunlight.times(sun_power * 1.5))
+                square(corners, sun_x, high, sqrt(0.02) * focal, 0.0, weather.sunlight.times(sun_power * 1.5))
                 game.triangles(corners, "sun", light = true)
         for b in filled
             if len(b.corners) > 0

@@ -351,7 +351,15 @@ static void metal_fill(Id t, int x, int y, int w, int h, const void *px, int row
 static int metal_make(void) {
     void *lib = dlopen("/System/Library/Frameworks/Metal.framework/Metal", RTLD_LAZY);
     Id (*first)(void) = lib ? (Id(*)(void))dlsym(lib, "MTLCreateSystemDefaultDevice") : NULL;
-    if (!first || !(metal.device = first()) || !(metal.queue = SEND0(Id, metal.device, "newCommandQueue"))) return 0;
+#ifdef __x86_64__ // a laptop with two cards: the small one is enough, and the battery lasts longer
+    Id (*every)(void) = lib ? (Id(*)(void))dlsym(lib, "MTLCopyAllDevices") : NULL, all = every ? every() : NULL;
+    for (unsigned long i = 0, n = all ? SEND0(unsigned long, all, "count") : 0; i < n && !metal.device; i++) {
+        Id d = SEND1(Id, all, "objectAtIndex:", unsigned long, i);
+        if (SEND0(bool, d, "isLowPower")) metal.device = SEND0(Id, d, "retain");
+    }
+    mac_free(&all);
+#endif
+    if (!first || (!metal.device && !(metal.device = first())) || !(metal.queue = SEND0(Id, metal.device, "newCommandQueue"))) return 0;
     Id bad = NULL, code = SEND(Id, metal.device, "newLibraryWithSource:options:error:", (Id, Id, Id, Id, Id *), mac_text(mac_shader), (Id)NULL, &bad);
     if (!code) return 0;
     for (int k = 0; k < 4; k++) {

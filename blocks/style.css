@@ -290,6 +290,7 @@ kbd{font:600 12px var(--round);color:var(--soft);padding:2px 6px;border-radius:7
   #side section{position:absolute;inset:0 8px 8px;z-index:6;display:none}
   [data-view=text] #text,[data-view=result] #result{display:flex}
   #enlarge{display:none}
+  .stepping[data-view=result] #work{bottom:54%}.stepping[data-view=result] #result{top:48%}.stepping .zoom{display:none}
   #palette{position:absolute;inset:auto 0 0;z-index:8;height:min(66%,460px);grid-template:auto auto 1fr/1fr;padding:10px 10px 0;background:var(--back);border-radius:22px 22px 0 0;box-shadow:0 -8px 30px #0b1f1c30;transform:translateY(105%);visibility:hidden;transition:transform .22s cubic-bezier(.2,.8,.3,1),visibility .22s}
   .sheet #palette{transform:none;visibility:visible}
   .find{grid-column:1;margin-bottom:6px}

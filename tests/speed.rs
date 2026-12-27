@@ -114,8 +114,8 @@ fn a_program_that_is_stopped_still_says_it() {
     let mut c = Command::new(env!("CARGO_BIN_EXE_coli"));
     let p = c.args(["speed", "a.coli"]).current_dir(&dir.0).env("COLIBRI_LANG", "en").process_group(0).stderr(std::process::Stdio::piped()).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_secs(4));
-    // like Ctrl+C: everybody in the terminal gets it
-    assert!(Command::new("kill").args(["-INT", "--", &format!("-{}", p.id())]).status().unwrap().success());
+    // like Ctrl+C, that everybody in the terminal gets. (INT itself is ignored under a shell script with &)
+    assert!(Command::new("kill").args(["-TERM", "--", &format!("-{}", p.id())]).status().unwrap().success());
     let report = String::from_utf8(p.wait_with_output().unwrap().stderr).unwrap();
     assert!(["line 2", "line 3", "line 4"].iter().map(|l| part(&report, l)).sum::<u32>() > 90, "{report}");
 }

@@ -2,7 +2,7 @@
 name: tests
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
 concurrency: # a new version replaces the tests of the one before
   group: ${{ github.ref }}
@@ -26,30 +26,35 @@ jobs:
           version: 0.17.1
       - name: Test
         shell: bash
-        run: | # what goes wrong is also shown on the page of the run
-          cargo test --release 2>&1 | tee log.txt || {
-            echo "::error::$(grep -v '^test .*ok$\|^$\|Compiling\|Running' log.txt | tail -60 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          }
+        run: bash .github/show.sh cargo test --release
       - name: A real window
         if: runner.os != 'Linux'
-        run: python tests/window.py
+        shell: bash
+        run: bash .github/show.sh python tests/window.py
+      - name: More programs for the tests (Linux)
+        if: runner.os == 'Linux'
+        run: bash .github/show.sh bash -ec 'sudo apt-get update -qq; sudo apt-get install -y -qq xvfb xdotool imagemagick fish zsh'
       - name: A real window (Linux)
         timeout-minutes: 8
         if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool imagemagick > /dev/null
-          xvfb-run -s "-screen 0 800x600x24" python3 tests/window.py 2>&1 | tee log.txt || {
-            echo "::error::$(tail -40 log.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          }
+        run: bash .github/show.sh xvfb-run -s "-screen 0 800x600x24" python3 tests/window.py
       - name: The installer
-        if: runner.os == 'Windows'
-        run: python tests/install.py
+        if: runner.os != 'Linux'
+        shell: bash
+        run: bash .github/show.sh python tests/install.py
       - name: The installer (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y -qq fish zsh > /dev/null && python3 tests/install.py
+        run: bash .github/show.sh python3 tests/install.py
+      - name: The Linux download, where there is no glibc # made like in release.yml
+        if: runner.os == 'Linux'
+        run: |
+          bash .github/show.sh bash -ec '
+            target=$(uname -m)-unknown-linux-musl
+            rustup target add $target
+            cargo build --release --target $target
+            zig=$(dirname "$(readlink -f "$(command -v zig)")")
+            docker run --rm -v "$PWD:/colibri" -v "$zig:/zig" -e COLIBRI_ZIG=/zig/zig -w /colibri alpine \
+              sh -ec "target/$target/release/coli version; target/$target/release/coli run examples/game.coli"'
 
   # programs made on Linux for every system...
   build:
@@ -60,11 +65,11 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-      - run: cargo build --release
-      - run: cargo test --release # the web page gives the same results
+      - run: bash .github/show.sh cargo build --release
+      - run: bash ../.github/show.sh cargo test --release # the web page gives the same results
         working-directory: playground
-      - run: python3 tests/cross.py build
-      - run: python3 tests/fuzz.py 200
+      - run: bash .github/show.sh python3 tests/cross.py build
+      - run: bash .github/show.sh python3 tests/fuzz.py 200
       - uses: actions/upload-artifact@v7
         with:
           name: programs
@@ -85,7 +90,8 @@ jobs:
         with:
           name: programs
           path: dist
-      - run: python tests/cross.py run
+      - run: bash .github/show.sh python tests/cross.py run
         if: runner.os == 'Windows'
-      - run: python3 tests/cross.py run
+        shell: bash
+      - run: bash .github/show.sh python3 tests/cross.py run
         if: runner.os != 'Windows'

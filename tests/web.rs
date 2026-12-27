@@ -660,6 +660,38 @@ fn curl(args: &[&str]) -> (i32, String) {
     (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
+/// What this curl says first to a site with https.
+fn first_message(how: &[&str]) -> Vec<u8> {
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut args: Vec<String> = ["-4", "-k"].iter().chain(how).map(|a| a.to_string()).collect();
+    args.push(format!("https://localhost:{}/", door.local_addr().unwrap().port()));
+    let visitor = std::thread::spawn(move || curl(&args.iter().map(|a| a.as_str()).collect::<Vec<_>>()));
+    let mut hello = vec![0; 5];
+    let mut c = door.accept().unwrap().0;
+    c.read_exact(&mut hello).unwrap();
+    hello.resize(5 + (hello[3] as usize) * 256 + hello[4] as usize, 0);
+    c.read_exact(&mut hello[5..]).unwrap();
+    drop(c);
+    visitor.join().unwrap();
+    hello
+}
+/// The certificate of a file, without its base64.
+fn certificate(file: &std::path::Path) -> Vec<u8> {
+    let text = std::fs::read_to_string(file).unwrap();
+    let letters = text.lines().filter(|l| !l.starts_with('-')).flat_map(|l| l.bytes()).filter(|b| *b != b'=');
+    let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
+    for b in letters {
+        let v = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".iter().position(|x| *x == b).unwrap();
+        bits = bits << 6 | v as u32;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    out
+}
+
 #[test]
 fn https() {
     let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); // a port that is free
@@ -720,16 +752,7 @@ fn https() {
     }
 
     // the first message of a real visitor, then the same with mistakes
-    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let to = format!("https://localhost:{}/", door.local_addr().unwrap().port());
-    let visitor = std::thread::spawn(move || curl(&["-4", "-k", &to]));
-    let mut hello = vec![0; 5];
-    let mut c = door.accept().unwrap().0;
-    c.read_exact(&mut hello).unwrap();
-    hello.resize(5 + (hello[3] as usize) * 256 + hello[4] as usize, 0);
-    c.read_exact(&mut hello[5..]).unwrap();
-    drop(c);
-    visitor.join().unwrap();
+    let hello = first_message(&[]);
     let mut x = 88172645463325252u64;
     let mut next = move || {
         x ^= x << 13;
@@ -797,19 +820,31 @@ fn https() {
     let mut port = String::new();
     BufReader::new(p.stdout.take().unwrap()).read_line(&mut port).unwrap();
     let address = format!("https://localhost:{}/", port.trim());
-    let uses = |dir: &std::path::Path| cfg!(windows) || curl(&["--cacert", dir.join("localhost.crt").to_str().unwrap(), &address]).0 == 0;
+    // The files are looked at when a visitor comes, every 5 seconds at most. With TLS 1.2 the certificate
+    // is not hidden, so it can be seen without asking curl, which is not the same on every system.
+    let hello = first_message(&["--tls-max", "1.2"]);
+    let (first, second) = (certificate(&dir.join("localhost.crt")), certificate(&dir2.join("localhost.crt")));
+    let uses = || {
+        let mut c = call(port.trim().parse().unwrap());
+        c.write_all(&hello).unwrap();
+        let _ = c.shutdown(std::net::Shutdown::Write);
+        let mut said = vec![];
+        let _ = c.read_to_end(&mut said);
+        let has = |crt: &[u8]| said.windows(crt.len()).any(|w| w == crt);
+        if has(&first) { "the first".into() } else if has(&second) { "the second".into() } else { format!("none, only {said:?}") }
+    };
     let wait = || std::thread::sleep(std::time::Duration::from_millis(5200));
-    assert!(uses(&dir));
+    assert_eq!(uses(), "the first");
     // a new certificate that is broken changes nothing, and it says so once; a good one is used at once
     std::fs::write(dir2.join("site.crt"), "-----BEGIN CERT").unwrap();
     for _ in 0..3 {
         wait();
-        assert!(uses(&dir));
+        assert_eq!(uses(), "the first");
     }
     pair(&dir2, "site");
     wait();
-    curl(&["-k", &address]);
-    assert!(uses(&dir2) && (cfg!(windows) || !uses(&dir)));
+    assert_eq!(uses(), "the second");
+    assert_eq!(curl(&["-k", &address]).1, "three GET /  0");
     curl(&["-k", &format!("{address}quit")]);
     let mut said = String::new();
     p.stderr.take().unwrap().read_to_string(&mut said).unwrap();

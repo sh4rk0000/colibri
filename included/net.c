@@ -1,4 +1,5 @@
 
+#ifndef __wasm__ // a web page can't open connections
 // ---------------------------------------------------------------- net
 #ifdef _WIN32
 #include <winsock2.h>
@@ -393,3 +394,4 @@ static Text *udp_read(int64_t i, double seconds, int line) {
         }
     }
 }
+#endif

@@ -61,6 +61,7 @@ static void sound_mix16(int16_t *out, int n) { // the same for the systems that 
         for (int i = 0; i < now * 2; i++) out[i] = (int16_t)(b[i] * 32767);
     }
 }
+#ifndef __wasm__
 static void sound_last(void) { // a program without a window lets its last sounds finish
     if (game.open) return;
     double left = 0;
@@ -70,11 +71,14 @@ static void sound_last(void) { // a program without a window lets its last sound
     sys_sound_lock(0);
     if (left > 0) wait_seconds(left + .15);
 }
+#endif
 static int sound_on(void) {
     static int state; // 1: it works, 2: there is no sound here
     if (!state) {
         state = !getenv("COLIBRI_NO_WINDOW") && sys_sound_start() ? 1 : 2;
+#ifndef __wasm__ // a page stays after its program
         if (state == 1) atexit(sound_last);
+#endif
     }
     return state == 1;
 }

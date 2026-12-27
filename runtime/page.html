@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TITLE</title>
+<style>
+html { background: #10141a; color: #dce3eb; font: 16px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+body { margin: 0; }
+#text, #line { max-width: 90ch; margin: 0 auto; padding: 24px 20px 0; }
+#text { white-space: pre-wrap; overflow-wrap: anywhere; }
+#text:empty { display: none; }
+#line { padding-top: 6px; }
+#line input { width: 100%; box-sizing: border-box; font: inherit; color: #fff; background: #1b222c; border: 1px solid #3b4756; border-radius: 6px; padding: 8px 10px; }
+#end { max-width: 90ch; margin: 0 auto; padding: 16px 20px 40px; }
+#end button { font: 15px system-ui, sans-serif; color: #04222b; background: #2ff0bb; border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer; }
+.red { color: #ff6b6b; } .green { color: #4ade80; } .yellow { color: #ffd93d; } .blue { color: #60a5fa; } .pink { color: #ff7ac6; }
+.cyan { color: #22d3ee; } .white { color: #fff; } .gray { color: #8b98a8; } .bold { font-weight: bold; }
+[hidden] { display: none !important; }
+/* a program with a window: the text stays behind it, and the errors come in front */
+.window { overflow: hidden; }
+.window #screen { position: fixed; inset: 0; margin: auto; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.window #text { position: fixed; left: 0; bottom: 0; max-height: 100%; overflow: hidden; margin: 0; padding: 12px; font-size: 13px; }
+.window #line { position: fixed; left: 0; right: 0; bottom: 16px; }
+.window #end { position: fixed; left: 0; right: 0; bottom: 24px; padding: 0; text-align: center; }
+.window #text .error { position: fixed; left: 8%; right: 8%; top: 20%; margin: auto; max-width: 70ch; padding: 20px; font-size: 16px; background: #1b222cf5; border: 1px solid #ff6b6b; border-radius: 10px; }
+#typist { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; }
+#keys button { position: fixed; min-width: 58px; height: 58px; padding: 0 12px; border: 1px solid #ffffff50; border-radius: 16px; background: #ffffff28; color: #fff; font: 20px system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#keys button.down { background: #ffffff70; }
+</style>
+<body>
+<canvas id="screen" tabindex="0" hidden></canvas>
+<pre id="text"></pre>
+<form id="line" hidden><input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your answer"></form>
+<div id="end" hidden><button>Start again</button></div>
+<input id="typist" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" tabindex="-1" aria-hidden="true" hidden>
+<div id="keys" hidden></div>
+FILES
+<script>
+SCRIPTS
+</script>

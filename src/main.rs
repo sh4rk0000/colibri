@@ -6,8 +6,10 @@ mod gen;
 mod included;
 mod names;
 mod packages;
+mod page;
 mod syntax;
 mod tidy;
+mod web;
 
 use command::{program, HELP};
 use std::collections::hash_map::DefaultHasher;
@@ -26,6 +28,9 @@ const TARGETS: &[(&str, &str, &str)] = &[
     ("--mac", "aarch64-macos", "-mac"),
     ("--mac", "x86_64-macos", "-mac-intel"),
 ];
+
+/// What a browser can run.
+const WEB: &str = "wasm32-wasi";
 
 fn stop(msg: &str) -> ! {
     eprintln!("{msg}");
@@ -108,10 +113,19 @@ fn json(text: &str) -> String {
     out + "\""
 }
 
-fn to_c(file: &str) -> String {
-    let (c, files) = load(file);
+/// The program in C, and what `make` needs to know about it.
+fn to_c(file: &str, web: bool) -> String {
+    to_c_with(file, web, |_| ()).0
+}
+fn to_c_with<T>(file: &str, web: bool, look: impl Fn(&check::Checker) -> T) -> (String, T) {
+    let (mut c, files) = load(file);
+    if web {
+        c = web::check(c).unwrap_or_else(|e| show_error(&files, &e));
+    }
+    let seen = look(&c);
     let more: String = included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name)).map(|m| m.c).collect();
-    gen::generate(&c, &files.names, &(RUNTIME.to_string() + &more))
+    let c = gen::generate(&c, &files.names, &(RUNTIME.to_string() + &more), web);
+    (c, seen)
 }
 
 /// Zig comes next to `coli`: in `zig/` or `toolchain/zig/`, here or in a parent folder.
@@ -189,7 +203,12 @@ fn compile(c: &str, target: Option<&str>, out: &Path) {
     if let Ok(extra) = std::env::var("COLIBRI_CFLAGS") {
         cmd.args(extra.split_whitespace()); // for the tests of Colibri itself
     }
-    if target.map_or(cfg!(windows), |t| t.contains("windows")) {
+    if target == Some(WEB) {
+        cmd.args(["-mexec-model=reactor", "-Wl,-z,stack-size=2097152"]); // twice what rt_init expects
+        if c.starts_with(web::TRIES) {
+            cmd.args(["-mllvm", "-wasm-enable-sjlj", "-mexception-handling"]);
+        }
+    } else if target.map_or(cfg!(windows), |t| t.contains("windows")) {
         cmd.args(["-lshell32", "-lws2_32", "-luser32", "-lgdi32", "-lwinmm", "-Wl,--stack,67108864"]); // 64 MB, like rt_init expects
     } else {
         cmd.arg("-lm");
@@ -226,7 +245,7 @@ fn compile(c: &str, target: Option<&str>, out: &Path) {
 }
 
 fn run(file: &str, args: &[String]) -> ! {
-    let c = to_c(file);
+    let c = to_c(file, false);
     let mut h = DefaultHasher::new();
     (&c, VERSION, std::env::var("COLIBRI_CFLAGS").ok()).hash(&mut h);
     let dir = cache_dir().join("run");
@@ -261,18 +280,29 @@ fn build(opts: &[String]) {
     let mut name = None;
     let mut file = None;
     let mut systems: Vec<&str> = vec![];
+    let (mut web, mut with) = (false, vec![]);
     let mut it = opts.iter();
     while let Some(o) = it.next() {
         match o.as_str() {
             "-o" => name = Some(it.next().unwrap_or_else(|| stop("Error: -o needs a name after it")).clone()),
             "--windows" | "--linux" | "--mac" => systems.push(o),
+            "--web" => web = true,
+            "--with" => with.push(it.next().unwrap_or_else(|| stop("Error: --with needs the name of a file or a folder")).clone()),
             f if !f.starts_with('-') && file.is_none() => file = Some(f),
-            _ => stop(&format!("Error: I don't know the option {o}\nHint: coli build game.coli --windows --linux --mac -o name")),
+            _ => stop(&format!("Error: I don't know the option {o}\nHint: coli build game.coli --windows --linux --mac --web -o name")),
         }
     }
     let file = &program(file, "build");
-    let c = to_c(file);
     let name = name.unwrap_or_else(|| Path::new(file).with_extension("").to_string_lossy().into_owned());
+    if web {
+        build_page(file, &name, &with);
+        if systems.is_empty() {
+            return;
+        }
+    } else if !with.is_empty() {
+        stop("Error: --with is only for --web: the other programs find their files on the computer");
+    }
+    let c = to_c(file, false);
     let picked: Vec<_> = TARGETS.iter().filter(|t| systems.is_empty() || systems.contains(&t.0)).collect();
     std::thread::scope(|s| {
         for t in picked {
@@ -285,6 +315,25 @@ fn build(opts: &[String]) {
             });
         }
     });
+}
+
+fn build_page(file: &str, name: &str, with: &[String]) {
+    let (c, files) = to_c_with(file, true, |c| page::files(c, Path::new(file), with));
+    let out = format!("{}.html", name.strip_suffix(".html").unwrap_or(name));
+    let code = cache_dir().join(format!("{}.wasm", std::process::id()));
+    compile(&c, Some(WEB), &code);
+    let title = Path::new(file).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let page = std::fs::read(&code).map(|b| page::make(&title, &b, &files));
+    let _ = std::fs::remove_file(&code);
+    if let Err(e) = page.and_then(|p| std::fs::write(&out, p)) {
+        stop(&format!("Error: can't write {out} ({e})"));
+    }
+    let size = std::fs::metadata(&out).map_or(0, |m| m.len() / 1024);
+    let names: Vec<&str> = files.inside.iter().map(|f| f.0.as_str()).collect();
+    println!("made {out} ({size} KB){}{}", if names.is_empty() { "" } else { " with " }, names.join(", "));
+    if !files.left_out.is_empty() {
+        println!("not inside, because the program writes it: {} (--with puts it in)", files.left_out.join(", "));
+    }
 }
 
 fn start() {
@@ -321,7 +370,8 @@ fn start() {
         Some("add") => packages::add(after),
         Some("remove") => packages::remove(after),
         Some(what @ ("update" | "uninstall")) => command::installer(what),
-        Some("c") => print!("{}", to_c(&file("c"))), // for people who work on Colibri
+        Some("c") if after.first().is_some_and(|a| a == "--web") => print!("{}", to_c(&program(after.get(1).map(|s| s.as_str()), "c"), true)),
+        Some("c") => print!("{}", to_c(&file("c"), false)), // for people who work on Colibri
         Some(f) if f.ends_with(".coli") => run(&program(Some(f), "run"), after),
         Some(x) => command::unknown(x),
     }

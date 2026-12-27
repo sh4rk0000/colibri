@@ -149,12 +149,11 @@ static ListP *json_cut(Text *t, int line) {
 static TLS int json_lost; // JSON has no infinity: it became null
 static void json_put(Show *s, const void *slot, const Type *t, int depth, int line) {
     char b[40];
-    Val v;
     if (t->kind == K_BOOL || t->kind == K_INT) {
         show(s, slot, t, 0);
         return;
     }
-    memcpy(&v, slot, 8);
+    Val v = slot_read(slot, t);
     if (depth > 500) {
         free(s->p);
         fail(line, "this value contains itself, it can't become JSON");

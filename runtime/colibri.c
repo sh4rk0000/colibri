@@ -6,7 +6,9 @@
 #endif
 #include <errno.h>
 #include <math.h>
+#if !defined __wasm__ || defined TRIES
 #include <setjmp.h>
+#endif
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -23,8 +25,10 @@
 #include <shellapi.h> // must come after windows.h
 #else
 #include <dirent.h>
+#ifndef __wasm__
 #include <sys/mman.h>
 #include <sys/resource.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -38,7 +42,10 @@
 // and its own errors. See the end of this file. Without it, nothing of this costs anything.
 #ifdef THREADS
 #define TLS _Thread_local
-#ifdef _WIN32
+#ifdef __wasm__ // one core, see the end
+#define out_lock() ((void)0)
+#define out_unlock() ((void)0)
+#elif defined _WIN32
 static SRWLOCK out_door = SRWLOCK_INIT;
 static void out_lock(void) { AcquireSRWLockExclusive(&out_door); }
 static void out_unlock(void) { ReleaseSRWLockExclusive(&out_door); }
@@ -52,6 +59,35 @@ static void out_unlock(void) { pthread_mutex_unlock(&out_door); }
 #define TLS
 #define out_lock() ((void)0)
 #define out_unlock() ((void)0)
+#endif
+
+#ifdef __wasm__
+// ---------------------------------------------------------------- a web page
+// `coli build --web`: the program is inside a page (see src/web.rs and runtime/web.js). Two things are different.
+//  - Nothing can wait there: the page must get its turn back. A function that waits writes what it
+//    needs in `pause_room` instead of its own stack, and says `pausing`: everybody returns, up to
+//    the page. Later the page starts the program again with `waking`: each function goes back to the
+//    line where it was. The compiler knows which functions can wait; the others stay as they are.
+//  - Nobody can read the local variables of a function. Memory is only cleaned at a POLL, that the
+//    compiler puts in the loops, and the pointers needed after it are also in `held`, on the stack.
+#define PAGE(name) __attribute__((import_module("page"), import_name(#name)))
+#define FOR_PAGE(name) __attribute__((export_name(#name)))
+PAGE(wait) void page_wait(double seconds);
+PAGE(zone) double page_zone(double time); // seconds between the time here and the one of London
+PAGE(ask) int page_ask(int now); // now: with a window of the browser. Gives 0 when nobody can answer
+static _Alignas(16) char pause_room[1 << 20];
+static char *pause_top = pause_room;
+static uint8_t pausing, waking;
+static int no_pause, no_clean; // more than 0: C code is in the middle of something
+static char *given;            // what the page brings: an answer, a page of the web...
+static size_t given_n;
+FOR_PAGE(room) char *page_room(size_t n) {
+    free(given);
+    given = malloc(n + 1);
+    given_n = given ? n : 0;
+    if (given) given[n] = 0;
+    return given;
+}
 #endif
 
 // ---------------------------------------------------------------- output
@@ -112,7 +148,13 @@ static void before_exit(void) {
 
 // try / catch: `fail` jumps back to the nearest try
 typedef struct Try {
+#if !defined __wasm__ || defined TRIES
     jmp_buf jump;
+#endif
+#ifdef __wasm__
+    char *top;
+    int no_pause, no_clean;
+#endif
     struct Try *prev;
 } Try;
 static TLS Try *try_top;
@@ -120,6 +162,13 @@ static TLS char try_text[1024];
 static TLS int try_line;
 #ifdef _WIN32
 #define TRY(b) _setjmp(b, NULL) // NULL: jump straight back, without Windows unwinding
+#elif defined __wasm__
+#ifdef TRIES
+__asm__(".globl __c_longjmp\n.tagtype __c_longjmp i32\n__c_longjmp:\n"); // the kind of exception that longjmp throws
+#define TRY(b) setjmp(b)
+#endif
+#define TRY_SET(y) (y.top = pause_top, y.no_pause = no_pause, y.no_clean = no_clean)
+#define TRY_BACK(y) (pause_top = y.top, no_pause = y.no_pause, no_clean = y.no_clean)
 #else
 #define TRY(b) _setjmp(b)
 #define longjmp _longjmp
@@ -138,7 +187,9 @@ COLD _Noreturn void fail(int line, const char *fmt, ...) {
     if (try_top) {
         memcpy(try_text, msg, sizeof msg);
         try_line = line;
+#if !defined __wasm__ || defined TRIES
         longjmp(try_top->jump, 1);
+#endif
     }
     out_flush();
     char all[2100];
@@ -165,6 +216,8 @@ typedef uintptr_t __attribute__((may_alias)) Word;
 #define SMALL_MAX 8192
 #define CLASSES 32
 #define CHUNK_BLOCKS 64
+#define ONE_MAX ((int64_t)1 << (sizeof(size_t) == 8 ? 46 : 30)) // bytes: more would not even fit in a size_t
+#define LIST_MAX (ONE_MAX >> (sizeof(size_t) == 8 ? 4 : 3))       // items
 
 typedef struct Block {
     struct Block *next;
@@ -195,6 +248,11 @@ static TLS Block ***pages; // each core only knows its own blocks
 #else
 static Block **pages[65536]; // address >> 32, then address >> 16
 #endif
+#ifdef __wasm__
+#define PAGE_TOP(a) 0 // 32 bits
+#else
+#define PAGE_TOP(a) ((a) >> 32)
+#endif
 static TLS size_t gc_since, gc_limit = (size_t)32 << 20;
 static TLS char *stack_base, *stack_limit;
 static TLS void *root_start;
@@ -216,6 +274,10 @@ static void *os_alloc(size_t n) { // n is a multiple of BLOCK, result is aligned
     void *p = VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!p) out_of_memory();
     return p;
+#elif defined __wasm__
+    void *p = aligned_alloc(BLOCK, n);
+    if (!p) out_of_memory();
+    return p;
 #else
     char *p = mmap(NULL, n + BLOCK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (p == MAP_FAILED) out_of_memory();
@@ -229,6 +291,9 @@ static void os_free(void *p, size_t n) {
 #ifdef _WIN32
     (void)n;
     VirtualFree(p, 0, MEM_RELEASE);
+#elif defined __wasm__
+    (void)n;
+    free(p);
 #else
     munmap(p, n);
 #endif
@@ -236,14 +301,14 @@ static void os_free(void *p, size_t n) {
 
 static void page_set(void *start, size_t n, Block *b) {
     for (uintptr_t a = (uintptr_t)start; n; a += BLOCK, n -= BLOCK) {
-        Block ***top = &pages[(a >> 32) & 0xffff];
+        Block ***top = &pages[PAGE_TOP(a) & 0xffff];
         if (!*top && !(*top = calloc(65536, sizeof(Block *)))) out_of_memory();
         (*top)[(a >> 16) & 0xffff] = b;
     }
 }
 INLINE Block *page_get(uintptr_t a) {
-    if (a >> 48) return NULL;
-    Block **t = pages[a >> 32];
+    if (PAGE_TOP(a) >> 16) return NULL;
+    Block **t = pages[PAGE_TOP(a)];
     return t ? t[(a >> 16) & 0xffff] : NULL;
 }
 
@@ -327,6 +392,9 @@ static __attribute__((noinline)) void mark_all(void) {
     char *sp = (char *)((uintptr_t)__builtin_frame_address(0) & ~(uintptr_t)7);
     mark_range(root_start, root_words);
     mark_range(sp, (size_t)(stack_base - sp) / sizeof(Word));
+#ifdef __wasm__
+    mark_range(pause_room, (size_t)(pause_top - pause_room) / sizeof(Word));
+#endif
     // a short queue gives the prefetched memory time to arrive
     Todo queue[16] = {{0}};
     for (unsigned i = 0, idle = 0; idle < 16; i = (i + 1) & 15) {
@@ -346,7 +414,9 @@ static __attribute__((noinline)) void gc_collect(void) {
             if (b->mask) b->cur->alloc[b->group] &= ~b->mask;
             b->mask = 0;
         }
+#ifndef __wasm__
     __builtin_unwind_init(); // push every register on the stack
+#endif
     void (*volatile mark)(void) = mark_all;
     mark();
     size_t live = 0;
@@ -420,10 +490,12 @@ static __attribute__((noinline)) void *gc_refill(Bin *b, int atomic) {
             b->cur = b->cur->next;
             b->group = -1;
         }
+#ifndef __wasm__
         if (gc_since > gc_limit) {
             gc_collect();
             if (b->cur) continue;
         }
+#endif
         Block *k = block_new();
         k->size = b->size;
         k->inverse = ((1ull << 32) + b->size - 1) / b->size;
@@ -438,8 +510,10 @@ static __attribute__((noinline)) void *gc_refill(Bin *b, int atomic) {
     }
 }
 static __attribute__((noinline)) void *gc_large(size_t n, int atomic) {
-    if (n > ((size_t)1 << 46)) out_of_memory();
+    if (n > (size_t)ONE_MAX * 2 + 64) out_of_memory(); // a growing text takes twice its size
+#ifndef __wasm__
     if (gc_since > gc_limit) gc_collect();
+#endif
     size_t total = (n + HEADER + BLOCK - 1) & ~(BLOCK - 1);
     Block *k;
     if (total == BLOCK) k = block_new();
@@ -461,7 +535,7 @@ static __attribute__((noinline)) void *gc_large(size_t n, int atomic) {
     return (char *)k + HEADER;
 }
 INLINE void *gc_alloc(size_t n, int atomic) {
-#ifdef GC_TORTURE
+#if defined GC_TORTURE && !defined __wasm__
     static TLS int turn;
     if (++turn % GC_TORTURE == 0) gc_collect();
 #endif
@@ -487,9 +561,29 @@ static void gc_init(void) {
         }
 }
 
+#ifdef __wasm__
+#ifdef GC_TORTURE
+#define POLL() if (!no_clean) gc_collect()
+#else
+#define POLL() if (unlikely(gc_since > gc_limit) && !no_clean) gc_collect()
+#endif
+// `deep` stands for the stack of the browser, that nobody can measure.
+#define STACK_CHECK(line, room)                                                   \
+    volatile char deep[room];                                                     \
+    deep[0] = 0;                                                                  \
+    if (unlikely((char *)deep < stack_limit)) fail(line, "a function calls itself too many times without stopping")
+INLINE void *pause_frame(size_t n, int line) {
+    char *f = pause_top;
+    n = (n + 15) & ~(size_t)15;
+    if (unlikely(n > (size_t)(pause_room + sizeof pause_room - f))) fail(line, "a function calls itself too many times without stopping");
+    pause_top = f + n;
+    return f;
+}
+#else
 #define STACK_CHECK(line)                                                         \
     if (unlikely((char *)__builtin_frame_address(0) < stack_limit))               \
     fail(line, "a function calls itself too many times without stopping")
+#endif
 
 // A loop on several cores can read everything, but only change what it made itself.
 #ifdef THREADS
@@ -521,6 +615,9 @@ INLINE int64_t i_sub(int64_t a, int64_t b, int line) {
 }
 INLINE int64_t i_mul(int64_t a, int64_t b, int line) {
     long long r;
+#ifdef __wasm__ // no instruction there tells that a product is too big: the small ones first
+    if (likely((uint64_t)a + 0x80000000u < 0x100000000ull && (uint64_t)b + 0x80000000u < 0x100000000ull)) return a * b;
+#endif
     if (unlikely(__builtin_mul_overflow(a, b, &r))) fail_big(line);
     return r;
 }
@@ -627,6 +724,7 @@ static Text t_ascii[128];
 static char t_ascii_data[128];
 
 INLINE Text *t_alloc(int64_t len, char **data) {
+    if (sizeof(size_t) < 8 && unlikely(len > ONE_MAX)) out_of_memory();
     Text *t = gc_alloc(sizeof(Text) + (size_t)len, 1);
     t->len = len;
     t->chars = -1;
@@ -666,6 +764,7 @@ static Text *t_concat(Text *a, Text *b) {
         t->chars = chars;
         return t;
     }
+    if (unlikely(n > ONE_MAX)) out_of_memory();
     Buf *buf = a->buf;
     if (!(buf && MINE(buf) && a->data + a->len == buf->data + buf->used && buf->used + b->len <= buf->cap)) {
         buf = gc_alloc(sizeof(Buf) + (size_t)n * 2, 1);
@@ -780,7 +879,7 @@ static uint8_t t_ends(Text *t, Text *x) { return x->len <= t->len && !memcmp(t->
 static Text *t_repeat(Text *t, int64_t n) {
     if (n <= 0 || !t->len) return &t_empty;
     int64_t total;
-    if (__builtin_mul_overflow(t->len, n, &total) || total > (1ll << 46)) out_of_memory();
+    if (__builtin_mul_overflow(t->len, n, &total) || total > ONE_MAX) out_of_memory();
     char *d;
     Text *r = t_alloc(total, &d);
     for (int64_t i = 0; i < n; i++) memcpy(d + i * t->len, t->data, (size_t)t->len);
@@ -958,7 +1057,7 @@ static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth);
         T *data;                                                                  \
     } List##N;                                                                    \
     INLINE List##N *l##N##_new(int64_t cap) {                                     \
-        if (cap > (1ll << 42)) out_of_memory();                                   \
+        if (cap > LIST_MAX) out_of_memory();                                      \
         size_t bytes = (size_t)cap * sizeof(T);                                   \
         T *data = bytes > 64 ? gc_alloc(bytes, ATOMIC) : NULL;                    \
         List##N *l = gc_alloc(sizeof *l + (bytes > 64 ? 0 : bytes), 0);           \
@@ -970,6 +1069,7 @@ static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth);
     }                                                                             \
     static __attribute__((noinline)) void l##N##_grow(List##N *l) {               \
         int64_t cap = l->cap ? l->cap * 2 : 4;                                    \
+        if (cap > LIST_MAX) out_of_memory();                                      \
         T *data = gc_alloc((size_t)cap * sizeof(T), ATOMIC);                      \
         if (l->len) memcpy(data, l->data, (size_t)l->len * sizeof(T));            \
         l->data = data;                                                           \
@@ -1156,7 +1256,7 @@ static void sort_by(ListP *l, size_t off, int kind) {
         char *p = l->data[i];
         s[i].p = p;
         s[i].key.i = 0;
-        memcpy(&s[i].key, p + off, kind == K_BOOL ? 1 : 8);
+        memcpy(&s[i].key, p + off, kind == K_BOOL ? 1 : kind == K_TEXT ? sizeof(void *) : 8);
     }
     if (kind == K_DEC) sort_KF(s, l->len);
     else if (kind == K_TEXT) sort_KT(s, l->len);
@@ -1207,13 +1307,13 @@ static int64_t range_count_I(int64_t a, int64_t b, int64_t step, int line) {
     if (step > 0 ? a > b : a < b) return 0;
     uint64_t gap = step > 0 ? (uint64_t)b - (uint64_t)a : (uint64_t)a - (uint64_t)b;
     uint64_t n = gap / (step > 0 ? (uint64_t)step : 0 - (uint64_t)step);
-    if (n >= 1ull << 42) out_of_memory();
+    if (n >= (uint64_t)LIST_MAX) out_of_memory();
     return (int64_t)n + 1;
 }
 static int64_t range_count_F(double a, double b, double step, int line) {
     if (step == 0) fail(line, "step can't be zero");
     double n = floor((b - a) / step + 1e-9);
-    if (n > 4e12) out_of_memory();
+    if (n >= (double)LIST_MAX) out_of_memory();
     return n >= 0 ? (int64_t)n + 1 : 0;
 }
 static ListP *t_split(Text *t, Text *sep, int line) {
@@ -1310,7 +1410,7 @@ INLINE Entry *map_find(Map *m, Val k, uint32_t h, int text) {
 static __attribute__((noinline)) void map_resize(Map *m) {
     int64_t cap = 8;
     while (cap < m->len * 2) cap *= 2; // also squeezes out removed items
-    if (cap > (1ll << 31)) out_of_memory();
+    if (cap > (sizeof(size_t) == 8 ? 1ll << 31 : 1ll << 25)) out_of_memory();
     Entry *items = gc_alloc((size_t)cap * sizeof(Entry), (int)m->atomic);
     int64_t n = 0, slots = cap * 2;
     uint32_t *index = gc_alloc((size_t)slots * 4, 1);
@@ -1386,23 +1486,27 @@ static void sh(Show *s, const char *p, size_t n) {
     if (!n) return;
     if (s->len + n > s->cap) {
         s->cap = (s->len + n) * 2 + 64;
-        s->p = realloc(s->p, s->cap);
+        s->p = s->cap > s->len + n ? realloc(s->p, s->cap) : NULL;
         if (!s->p) out_of_memory();
     }
     memcpy(s->p + s->len, p, n);
     s->len += n;
 }
 #define SH(s, lit) sh(s, lit, sizeof lit - 1)
-INLINE size_t slot_size(const Type *t) { return t->kind == K_BOOL ? 1 : 8; }
+INLINE size_t slot_size(const Type *t) { return t->kind == K_BOOL ? 1 : t->kind >= K_TEXT ? sizeof(void *) : 8; }
+INLINE Val slot_read(const void *slot, const Type *t) {
+    Val v = {0};
+    memcpy(&v, slot, slot_size(t));
+    return v;
+}
 static void show(Show *s, const void *slot, const Type *t, int depth) {
     char b[40];
-    Val v;
     if (t->kind == K_BOOL) {
         if (*(const uint8_t *)slot) SH(s, "true");
         else SH(s, "false");
         return;
     }
-    memcpy(&v, slot, 8);
+    Val v = slot_read(slot, t);
     if (depth > 8 && t->kind >= K_LIST) {
         SH(s, "...");
         return;
@@ -1457,9 +1561,7 @@ static void show(Show *s, const void *slot, const Type *t, int depth) {
 }
 static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth) {
     if (t->kind == K_BOOL) return *(const uint8_t *)a == *(const uint8_t *)b;
-    Val x, y;
-    memcpy(&x, a, 8);
-    memcpy(&y, b, 8);
+    Val x = slot_read(a, t), y = slot_read(b, t);
     if (t->kind == K_DEC) return x.f == y.f;
     if (x.i == y.i) return 1;
     if (depth > 200) return 0;
@@ -1536,6 +1638,19 @@ static void out_any(void *p, const Type *t) {
 // ---------------------------------------------------------------- the outside world
 
 static Text *ask(Text *prompt, int line_number) {
+#ifdef __wasm__
+    if (!waking) {
+        if (prompt) out_text(prompt);
+        out_flush();
+        if (!page_ask(no_pause)) fail(line_number, "there is nobody to answer: the input is closed");
+        if (!no_pause) {
+            pausing = 1;
+            return NULL;
+        }
+    }
+    waking = 0;
+    return t_new(given, given_n);
+#endif
     if (prompt) out_text(prompt);
     out_flush();
     char *line = NULL;
@@ -1740,6 +1855,9 @@ static Text *date_text(void) {
     time_t t = time(NULL);
 #ifdef _WIN32
     struct tm *l = localtime(&t); // one for each thread here
+#elif defined __wasm__
+    t += (time_t)page_zone((double)t);
+    struct tm room, *l = gmtime_r(&t, &room);
 #else
     struct tm room, *l = localtime_r(&t, &room);
 #endif
@@ -1752,7 +1870,15 @@ static void wait_seconds(double s) {
     out_unlock();
     if (!(s > 0)) return;
     if (s > 1e9) s = 1e9;
-#ifdef _WIN32
+#ifdef __wasm__
+    if (waking) waking = 0;
+    else if (no_pause) {
+        for (double end = now_seconds() + s; now_seconds() < end;) {}
+    } else {
+        page_wait(s);
+        pausing = 1;
+    }
+#elif defined _WIN32
     for (double ms = s * 1000; ms > 0; ms -= 1e6) Sleep((DWORD)(ms > 1e6 ? 1e6 : ms));
 #else
     struct timespec t = {(time_t)s, (long)((s - floor(s)) * 1e9)};
@@ -1796,6 +1922,17 @@ static void rt_init(int argc, char **argv, void *base) {
         }
     }
     uint64_t seed = GetTickCount64() ^ ((uint64_t)GetCurrentProcessId() << 32);
+#elif defined __wasm__
+    stack = 1u << 20;
+    out_tty = 1; // the page shows the colors
+    uint64_t seed = 0;
+    getentropy(&seed, sizeof seed);
+    argc = 1; // the page gives the arguments, one after the other
+    for (size_t i = 0; i < given_n; i++) argc += !given[i];
+    argv = calloc((size_t)argc + 1, sizeof *argv);
+    char *next = given;
+    for (int i = 1; argv && i < argc; i++, next += strlen(next) + 1) argv[i] = next;
+    given = NULL;
 #else
     struct rlimit r;
     if (!getrlimit(RLIMIT_STACK, &r) && r.rlim_cur != RLIM_INFINITY && r.rlim_cur < ((size_t)64 << 20)) stack = (size_t)r.rlim_cur;
@@ -1844,7 +1981,7 @@ typedef struct {
     size_t since;
 #ifdef _WIN32
     HANDLE thread;
-#else
+#elif !defined __wasm__
     pthread_t thread;
 #endif
 } Worker;
@@ -1876,12 +2013,16 @@ static __attribute__((noinline)) void worker_turns(Job *j) {
 }
 #ifdef _WIN32
 static DWORD WINAPI worker_main(void *p) {
+#elif defined __wasm__
+static __attribute__((noinline)) void worker_main(Worker *p) {
 #else
 static void *worker_main(void *p) {
 #endif
     Worker *w = p;
     stack_base = (char *)((uintptr_t)__builtin_frame_address(0) & ~(uintptr_t)7);
+#ifndef __wasm__
     stack_limit = stack_base - (WORKER_STACK - (512u << 10));
+#endif
     gc_limit = (size_t)32 << 20;
     in_parallel = 1;
     gc_init();
@@ -1894,8 +2035,28 @@ static void *worker_main(void *p) {
     for (int i = 0; i < 65536; i++) free(pages[i]);
     free(pages);
     free(mark_stack);
+#ifndef __wasm__
     return 0;
+#endif
 }
+#ifdef __wasm__ // no threads there: the only core puts what it knows aside, and does the work of a worker
+#define ASIDE(x) __typeof__(x) x##_aside; memcpy(&x##_aside, &x, sizeof x); memset(&x, 0, sizeof x)
+#define AGAIN(x) memcpy(&x, &x##_aside, sizeof x)
+static void worker_here(Worker *w) {
+    ASIDE(bins); ASIDE(larges); ASIDE(free_blocks); ASIDE(pages); ASIDE(gc_since); ASIDE(gc_limit); ASIDE(stack_base);
+    ASIDE(root_start); ASIDE(root_words); ASIDE(mark_stack); ASIDE(mark_len); ASIDE(mark_cap); ASIDE(try_top); ASIDE(at_line); ASIDE(rng); ASIDE(in_parallel);
+    char *top = pause_top;
+    int clean = no_clean;
+    no_pause++;
+    no_clean = 0;
+    worker_main(w);
+    no_pause--;
+    no_clean = clean;
+    pause_top = top;
+    AGAIN(bins); AGAIN(larges); AGAIN(free_blocks); AGAIN(pages); AGAIN(gc_since); AGAIN(gc_limit); AGAIN(stack_base);
+    AGAIN(root_start); AGAIN(root_words); AGAIN(mark_stack); AGAIN(mark_len); AGAIN(mark_cap); AGAIN(try_top); AGAIN(at_line); AGAIN(rng); AGAIN(in_parallel);
+}
+#endif
 static void worker_join(Worker *w) { // its memory becomes ours
     for (int a = 0; a < 2; a++)
         for (int c = 0; c < CLASSES; c++) {
@@ -1922,6 +2083,9 @@ static void worker_join(Worker *w) { // its memory becomes ours
     }
     gc_since += w->since;
 }
+#ifdef __wasm__
+static int core_count(void) { return 1; }
+#else
 static int core_count(void) {
     const char *e = getenv("COLIBRI_CORES");
     int n = e ? atoi(e) : 0;
@@ -1934,6 +2098,7 @@ static int core_count(void) {
     }
     return n < 1 ? 1 : n > 256 ? 256 : n;
 }
+#endif
 // Runs every turn. The results are in j->out, and only the kept ones count.
 static void parallel(Job *j, void *mine) {
     j->bad = INT64_MAX;
@@ -1956,6 +2121,8 @@ static void parallel(Job *j, void *mine) {
 #ifdef _WIN32
         w[i].thread = CreateThread(NULL, WORKER_STACK, worker_main, &w[i], STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
         if (!w[i].thread) break;
+#elif defined __wasm__
+        worker_here(&w[i]);
 #else
         pthread_attr_t a;
         pthread_attr_init(&a);
@@ -1974,7 +2141,7 @@ static void parallel(Job *j, void *mine) {
 #ifdef _WIN32
         WaitForSingleObject(w[i].thread, INFINITE);
         CloseHandle(w[i].thread);
-#else
+#elif !defined __wasm__
         pthread_join(w[i].thread, NULL);
 #endif
     }

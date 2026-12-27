@@ -19,7 +19,11 @@ static CONDITION_VARIABLE store_news = CONDITION_VARIABLE_INIT;
 #else
 #include <fcntl.h>
 #include <pthread.h>
+#ifdef __wasm__
+#define flock(f, how) 0 // nobody else can open the files of a page
+#else
 #include <sys/file.h>
+#endif
 typedef int Disk;
 #define NO_DISK (-1)
 static pthread_mutex_t store_door = PTHREAD_MUTEX_INITIALIZER;
@@ -784,7 +788,7 @@ static void reader_value(Reader *r, void *slot, const Type *t) {
     }
     }
     r->depth--;
-    memcpy(slot, &v, 8);
+    memcpy(slot, &v, slot_size(t));
 }
 // Puts what is under a name in the list `box`, instead of the value it has: that one says the kind.
 static void store_read(int64_t i, Val values, const Type *t, Text *name, Val box, const Type *kind, int line) {

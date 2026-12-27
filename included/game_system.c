@@ -255,7 +255,7 @@ static int sys_sound_start(void) {
     return t != NULL;
 }
 
-#else
+#elif !defined __wasm__
 // ---------------------------------------------------------------- game: Mac and Linux
 #include <pthread.h>
 static pthread_mutex_t sound_door = PTHREAD_MUTEX_INITIALIZER;
@@ -585,6 +585,80 @@ static int sys_sound_start(void) {
     } call = {(void *)mac_need, NULL};
     void *card = find(NULL, what);
     return card && !make(card, &unit) && !set(unit, 8, 1, 0, &form, sizeof form) && !set(unit, 23, 1, 0, &call, sizeof call) && !ready(unit) && !start(unit);
+}
+
+#elif defined __wasm__
+// ---------------------------------------------------------------- game: a web page
+// The other half is in runtime/page.js: it calls the functions `page_...` between two images.
+
+PAGE(open) void page_open(const char *title, size_t n, int w, int h, int follow); // calls page_size
+PAGE(show) void page_show(const uint32_t *px, int w, int h);
+PAGE(close) void page_close(void);
+PAGE(full) void page_full(int on);
+PAGE(copy) void page_copy(const char *text, size_t n);
+PAGE(paste) int page_paste(void); // puts it in `given`. 0: nothing
+PAGE(sound) void page_sound(void); // from now on, the page calls page_mix
+
+FOR_PAGE(size) void page_size(int w, int h, double base) {
+    game.base = base;
+    game_event_size(w, h);
+}
+FOR_PAGE(key) void page_key(int k, int down, int shortcut) {
+    game.shortcut = (uint8_t)shortcut;
+    game_event_key(k, down);
+}
+FOR_PAGE(text) void page_text(void) { game_event_text(given); }
+FOR_PAGE(mouse) void page_mouse(double x, double y) { game_event_mouse(x, y); }
+FOR_PAGE(button) void page_button(int which, int down) { game_event_button(which, down); }
+FOR_PAGE(wheel) void page_wheel(double notches) { game_event_wheel(notches); }
+FOR_PAGE(away) void page_away(void) { game_event_away(); }
+FOR_PAGE(pad) void page_pad(int player, int here, uint32_t down, double x, double y, double x2, double y2) {
+    game.raw[player] = (Pad){.here = here, .down = down, .stick = {x, y, x2, y2}};
+}
+FOR_PAGE(asked) uint64_t page_asked(void) { return asked; }
+FOR_PAGE(typing) int page_typing(void) { return game.typing; }
+FOR_PAGE(writing) int page_writing(void) { return game.writing; }
+FOR_PAGE(mix) float *page_mix(int n) { // 1024 pairs at most
+    static float b[2048];
+    sound_mix(b, n);
+    return b;
+}
+
+static void sys_open(const char *title, int line) {
+    (void)line;
+    page_open(title, strlen(title), game.w, game.h, game.follow);
+}
+static void sys_show(void) { // red comes first in a page
+    static uint32_t *b;
+    static size_t room;
+    size_t n = (size_t)game.pw * (size_t)game.ph;
+    if (n > room) {
+        free(b);
+        if (!(b = malloc((room = n) * 4))) out_of_memory();
+    }
+    for (size_t i = 0; i < n; i++) {
+        uint32_t c = game.px[i];
+        b[i] = 0xff000000u | (c & 0xff00) | (c >> 16 & 0xff) | (c & 0xff) << 16;
+    }
+    page_show(b, game.pw, game.ph);
+}
+static void sys_events(void) {}
+static void sys_wait(double most) { (void)most; }
+static void sys_close(void) { page_close(); }
+static void sys_full_screen(int on) { page_full(on); }
+static void sys_copy(const char *text, size_t n) { page_copy(text, n); }
+static char *sys_paste(size_t *n) {
+    if (!page_paste()) return NULL;
+    char *b = given;
+    *n = given_n;
+    given = NULL;
+    return b;
+}
+static void sys_pads(void) {} // the page brings them
+static void sys_sound_lock(int on) { (void)on; }
+static int sys_sound_start(void) {
+    page_sound();
+    return 1;
 }
 
 #elif !defined _WIN32

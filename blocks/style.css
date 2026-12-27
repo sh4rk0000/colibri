@@ -58,12 +58,15 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:348px minmax(0,1fr) 
 .rest i{background:none;color:var(--soft);box-shadow:inset 0 0 0 1.5px var(--line)}
 #shelf{overflow:auto;overscroll-behavior:contain;background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:14px 12px 40px;font-size:13.5px;scrollbar-width:thin;touch-action:pan-y}
 #shelf hr{border:0;border-top:1.5px solid var(--line);margin:6px 0 14px;width:100%}
-.example{width:max-content;max-width:none;margin-bottom:11px;border-radius:10px;cursor:grab;transition:transform .13s}
+/* here a long block goes on two lines, so that all of it can be read */
+.example{width:fit-content;max-width:100%;margin-bottom:11px;border-radius:10px;cursor:grab;transition:transform .13s}
 .example:hover{transform:translateX(3px)}
 .example *{pointer-events:none}
 .example .list>.hint{display:none}
 .example .mid .list{background:var(--card);min-height:1.9em}
 .example .plus{display:none}
+.example .bar,.example .value,.example .slot.join{flex-wrap:wrap;row-gap:.22em}.example .bar,.example .slot{white-space:normal}
+.example .mid{width:auto}.example .mid>.list{min-width:0}.example .row{min-width:0}
 .soft{color:var(--soft)}
 .quiet,.make{display:flex;align-items:center;gap:6px;height:36px;padding:0 12px 0 8px;border-radius:11px;font-weight:600;font-size:14px;color:var(--soft);margin-bottom:12px}
 .quiet .icon,.make .icon{width:18px;height:18px}
@@ -185,6 +188,16 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:348px minmax(0,1fr) 
 #ask input,.popup input:not([type=color]){flex:1;min-width:0;height:42px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--back);outline:none}
 #ask input:focus,.popup input:focus{border-color:var(--brand)}
 .main{height:42px;padding:0 16px;border-radius:12px;background:var(--brand);color:var(--on);font-weight:700}
+/* the window of a program: `playing` gives it more room, and `big` nearly all the page */
+#side.playing{grid-template-rows:minmax(0,1fr) minmax(0,1.15fr)}
+#stage{flex:none;display:flex;justify-content:center;background:var(--back)}#stage[hidden]{display:none}
+#screen{display:block;outline:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#stage:focus-within{box-shadow:0 0 0 2.5px var(--brand);z-index:1}
+#state{margin-left:auto}#enlarge{width:32px;height:32px;margin-right:-8px}
+#side .head~#out{min-height:3em}
+.big #result{position:fixed!important;inset:66px 12px 12px;z-index:25;box-shadow:var(--shadow)}
+#typist{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px}
+#keys button{position:fixed;z-index:30;min-width:58px;height:58px;padding:0 12px;border-radius:16px;background:var(--card);border:1.5px solid var(--line);font-size:20px;opacity:.88;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}#keys button.down{background:var(--hit)}
 .stage{height:100%;display:grid;place-content:center;justify-items:center;gap:9px;padding:8px;font-family:var(--round);text-align:center;white-space:normal}
 .stage p{color:var(--soft);max-width:300px}.stage code{padding:7px 14px;border-radius:10px;background:var(--hit);font:600 15px var(--mono)}
 .stage .button{display:inline-grid;place-items:center;height:42px;padding:0 18px;border-radius:12px;background:var(--brand);color:var(--on);font-weight:700;text-decoration:none}
@@ -258,6 +271,7 @@ kbd{font:600 12px var(--round);color:var(--soft);padding:2px 6px;border-radius:7
   #side{display:contents}
   #side section{position:absolute;inset:0 8px 8px;z-index:6;display:none}
   [data-view=text] #text,[data-view=result] #result{display:flex}
+  #enlarge{display:none}
   #palette{position:absolute;inset:auto 0 0;z-index:8;height:min(66%,460px);grid-template:auto auto 1fr/1fr;padding:10px 10px 0;background:var(--back);border-radius:22px 22px 0 0;box-shadow:0 -8px 30px #0b1f1c30;transform:translateY(105%);visibility:hidden;transition:transform .22s cubic-bezier(.2,.8,.3,1),visibility .22s}
   .sheet #palette{transform:none;visibility:visible}
   .find{grid-column:1;margin-bottom:6px}

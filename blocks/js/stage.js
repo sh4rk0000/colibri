@@ -1,11 +1,71 @@
-// Where a program with a window runs when the page is on the web. The day Colibri draws games in a
-// page, it is `place` that starts them in `box`; until then it says how to run them for real.
+// The window of a program with `game` or `ui`, when the page is on the web. The interpreter runs away
+// from the page (../worker.js), and ../window.js shows its window here, above what it writes. With
+// `coli blocks` none of this is used: programs open real windows.
 
-import { el, t } from "./ui.js";
+import { $, el, t } from "./ui.js";
 
-export function place(box) {
+/** The program must stop at each image to hear the keys: only new browsers can stop WebAssembly. */
+export const canPlay = !!WebAssembly.Suspending;
+
+/** What an older browser shows instead of the window. */
+export function sorry(box) {
   box.append(el("div.stage", {},
     el("div.screen", { "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("img", { src: "../icon.svg", alt: "", width: 84, height: 84 })),
     el("h3", {}, t("noWindow")), el("p", {}, t("noWindowHelp")), el("code", {}, "coli blocks"),
     el("a.button", { href: "https://github.com/sh4rk0000/colibri#start", target: "_blank", rel: "noopener" }, t("getColibri"))));
+}
+
+let view = null; // one for ever: it listens to the keys of the whole page
+let send = () => {}, last = {};
+async function make() {
+  await new Promise((go, no) => document.head.append(el("script", { src: "../window.js", onload: go, onerror: no })));
+  view = makeWindow({
+    screen: $("screen"), typist: $("typist"), keys: $("keys"),
+    room: () => [$("result").clientWidth, Math.max($("result").clientHeight - 42 - 64, 120)], // the title above, some text below
+    mine: () => [$("screen"), $("typist")].includes(document.activeElement),
+    call: new Proxy({}, { get: (_, call) => (...args) => send(call, args) }),
+    state: () => last,
+    grow: () => document.body.classList.contains("big"),
+    wake() {}, // what happens wakes the worker
+  });
+  $("enlarge").onclick = () => enlarge();
+}
+function enlarge(on = !document.body.classList.contains("big")) {
+  document.body.classList.toggle("big", on);
+  $("enlarge").title = $("enlarge").ariaLabel = t(on ? "smaller" : "bigger");
+  $("enlarge").setAttribute("aria-pressed", String(on));
+  dispatchEvent(new Event("resize"));
+  if (on) $("screen").focus({ preventScroll: true });
+}
+
+/** Before a program. */
+export async function ready() {
+  if (!view) await make();
+  hide();
+}
+/** `tell(call, args)` gives the keys, the mouse... to the program that starts. */
+export function connect(tell) { send = tell; }
+export function happened(m) {
+  if (m.open) {
+    $("side").classList.add("playing");
+    $("stage").hidden = $("enlarge").hidden = false;
+    enlarge(document.body.classList.contains("big"));
+    view.open(...m.open);
+  }
+  if (m.show) view.show(...m.show);
+  if (m.after) { last = m.after; view.after(); }
+  if (m.hear) view.sound(), view.hear(m.hear);
+  if (m.copy !== undefined) view.copy(m.copy);
+  if (m.full !== undefined) view.full(m.full);
+  if (m.close) hide();
+}
+/** The program is finished: its last image stays. */
+export function stop() {
+  send = () => {};
+  view?.stop();
+}
+export function hide() {
+  $("stage").hidden = $("enlarge").hidden = true;
+  $("side").classList.remove("playing");
+  document.body.classList.remove("big");
 }

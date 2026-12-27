@@ -5,7 +5,7 @@ import { onComputer } from "./engine.js";
 import { click } from "./edit.js";
 import * as M from "./model.js";
 import { $, el, icon, t } from "./ui.js";
-import { place as stage } from "./stage.js";
+import * as stage from "./stage.js";
 
 const MOST = 60000; // only the end of a very long result is kept
 
@@ -28,6 +28,7 @@ export class Result {
   }
   clear() {
     this.room = 0;
+    stage.hide();
     $("out").replaceChildren(el("div.calm", {}, el("img", { src: "../icon.svg", alt: "", width: 72, height: 72 }), el("p", {}, t("ready"))));
     this.fresh = true;
     this.state("");
@@ -51,13 +52,15 @@ export class Result {
     this.clear();
     const { engine, store } = this.app, check = await engine.check(text, name);
     if (check.mistake) return this.mistake(check.mistake, true);
-    let window = false, asks = false;
-    M.each(store.root, n => { window ||= n.kind === "method" && ["game.open", "ui.open"].includes(`${n.args[0].text}.${n.text}`); asks ||= n.kind === "call" && n.text === "ask"; });
-    if (window && !onComputer) {
+    const window = /^\s*import\b.*\b(game|ui)\b/m.test(text), inPage = window && !onComputer;
+    let asks = false;
+    M.each(store.root, n => { asks ||= n.kind === "call" && n.text === "ask"; });
+    if (inPage && !stage.canPlay) {
       this.fresh = false;
       $("out").replaceChildren();
-      return stage($("out"), text, this);
+      return stage.sorry($("out"));
     }
+    if (inPage) await stage.ready();
     this.fresh = true;
     $("out").replaceChildren();
     let bad = "";
@@ -65,6 +68,7 @@ export class Result {
       out: x => this.say("", x),
       bad: x => { bad += x; this.say("bad", x); },
       ask: () => this.wait(),
+      window: m => stage.happened(m),
       lost: () => { this.end(); this.say("bad", t(onComputer ? "lost" : "noBrowser") + "\n"); this.state(""); },
       end: code => {
         this.end();
@@ -73,9 +77,10 @@ export class Result {
         this.state(t(code ? "failed" : "done"), code ? "bad" : "good");
       },
     }, name);
+    if (inPage) stage.connect(this.going.tell);
     this.app.running(true);
     this.state(t("running"));
-    if (window) this.say("note", t("window") + "\n");
+    if (window && onComputer) this.say("note", t("window") + "\n");
     if (asks && onComputer) this.wait(); // there, nobody says when it waits
   }
   wait() {
@@ -85,6 +90,7 @@ export class Result {
   }
   end() {
     this.going = null;
+    stage.stop();
     $("ask").hidden = true;
     this.app.running(false);
   }

@@ -42,13 +42,14 @@ async function web() {
 function play(code, language, on) {
   const answers = [], seed = Math.random();
   let seen = 0, skip = 0, worker = new Worker("../worker.js");
-  const go = () => { skip = seen; worker.postMessage({ code, answers, seed, language }); };
+  const go = () => { skip = seen; worker.postMessage({ code, answers, seed, language, dots: Math.min(devicePixelRatio || 1, 2) }); };
   worker.onmessage = ({ data }) => {
     if (data.out !== undefined) {
       const n = Math.min(skip, data.out.length), t = data.out.slice(n), bad = t.indexOf("\x01");
       skip -= n;
       if (bad < 0) { seen += t.length; on.out(t); } else { on.out(t.slice(0, bad)); on.bad(t.slice(bad + 1)); }
-    } else if (data.state === 2) on.ask();
+    } else if (data.state === undefined) on.window(data);
+    else if (data.state === 2) on.ask();
     else {
       if (data.problem) on.bad(data.problem + "\n");
       worker.terminate();
@@ -57,7 +58,7 @@ function play(code, language, on) {
   };
   worker.onerror = () => on.lost();
   go();
-  return { type(t) { answers.push(t); go(); }, stop() { worker.terminate(); } };
+  return { type(t) { answers.push(t); go(); }, tell(call, args) { worker.postMessage({ call, args }); }, stop() { worker.terminate(); } };
 }
 
 // ---- on the computer

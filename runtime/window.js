@@ -8,17 +8,18 @@
 //   call                    size, key, text, mouse, button, wheel, away, pad: see game_system.c
 //   mix(n)                  the next n pairs of numbers of the sound. Without it, somebody calls `hear`
 //   state()                 {typing, writing, asked}
+//   grow()                  the window may be bigger than what the program asked for (it can be missing)
 //   wake(soon)              something happened. `soon`: with the next image is enough
 "use strict";
 
-function makeWindow({ screen, typist, keys, room, mine, call, mix, state, wake }) {
+function makeWindow({ screen, typist, keys, room, mine, call, mix, state, wake, grow }) {
     const touch = matchMedia("(pointer: coarse)").matches;
     let size = null; // {w, h, follow}: what the program asked for
     let dots = 1;    // real points for one of the page
     const pen = screen.getContext("2d", { alpha: false });
     const focus = e => e.focus({ preventScroll: true });
     function layout() {
-        const big = touch || document.fullscreenElement;
+        const big = touch || document.fullscreenElement || (grow && grow());
         let [w, h] = room();
         dots = Math.min(devicePixelRatio || 1, 2);
         if (size.follow) {

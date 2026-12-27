@@ -56,10 +56,10 @@ find_system() {
 # get file: from the newest release, to $new
 get() {
     if [ "$from" = "$github" ]; then only='=https'; else only='=http'; fi
-    set -- "$1" -q -fL --proto "$only" --retry 3 --connect-timeout 20 --speed-limit 1000 --speed-time 60 -o "$new/$1" "$from/$1"
+    set -- "$1" -fL --proto "$only" --retry 3 --connect-timeout 20 --speed-limit 1000 --speed-time 60 -o "$new/$1" "$from/$1"
     file=$1
     shift
-    if [ -t 2 ] && [ "$file" != SHA256SUMS ]; then curl --progress-bar "$@"; else curl -sS "$@" 2> /dev/null; fi
+    if [ -t 2 ] && [ "$file" != SHA256SUMS ]; then curl -q --progress-bar "$@"; else curl -q -sS "$@" 2> /dev/null; fi
     code=$?
     case $code in
         0) ;;

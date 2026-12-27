@@ -652,7 +652,11 @@ static __attribute__((noinline)) int64_t t_count(Text *t) {
     return n;
 }
 INLINE int64_t t_len(Text *t) {
+#ifdef THREADS
     int64_t n = __atomic_load_n(&t->chars, __ATOMIC_RELAXED);
+#else
+    int64_t n = t->chars;
+#endif
     return n >= 0 ? n : t_count(t);
 }
 static Text *t_concat(Text *a, Text *b) {
@@ -736,13 +740,23 @@ static __attribute__((noinline)) int64_t index_slow(int64_t i, int64_t len, int 
     fail(line, "there is no %s number %lld: this %s has %lld (numbers go from 0 to %lld)", item, (long long)i, what,
          (long long)len, (long long)len - 1);
 }
-static Text *t_at(Text *t, int64_t i, int line) {
+static __attribute__((noinline)) Text *t_at_slow(Text *t, int64_t i, int line) {
     int64_t n = t_len(t);
     if (unlikely((uint64_t)i >= (uint64_t)n)) i = index_slow(i, n, line, "text", "letter");
     if (n == t->len) return &t_ascii[(unsigned char)t->data[i] & 127];
     int64_t p = t_offset(t, i), e = p + 1;
     while (e < t->len && (t->data[e] & 0xC0) == 0x80) e++;
     return t_new(t->data + p, (size_t)(e - p));
+}
+INLINE Text *t_at(Text *t, int64_t i, int line) {
+    int64_t n = t_len(t);
+    if (likely((uint64_t)i < (uint64_t)n && n == t->len)) return &t_ascii[(unsigned char)t->data[i] & 127];
+    return t_at_slow(t, i, line);
+}
+INLINE int t_at_cmp(Text *t, int64_t i, int b, int line) { // t[i] compared with one byte
+    int64_t n = t_len(t);
+    if (likely((uint64_t)i < (uint64_t)n && n == t->len)) return (unsigned char)t->data[i] - b;
+    return t_cmp_letter(t_at_slow(t, i, line), b);
 }
 static __attribute__((noinline)) Text *t_next_long(Text *t, int64_t *pos) {
     int64_t p = *pos, e = p + 1;

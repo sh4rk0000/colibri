@@ -40,6 +40,8 @@ struct Gen<'a> {
     near: HashMap<usize, bool>,
     /// The main variables that each function uses, itself or by calling others.
     uses: Vec<HashSet<usize>>,
+    /// In `for c in text`: the C variable with the first byte of `c`.
+    letters: HashMap<VarRef, String>,
     /// The program has a `try`: after an error, somebody may still look at the main variables.
     tries: bool,
     /// The limits of the whole numbers: always, for the variables at this line, and for the
@@ -105,6 +107,17 @@ fn slot_place(v: &str, t: &Ty) -> String {
     };
     format!("{v}.{f}")
 }
+fn sign(op: Op) -> &'static str {
+    match op {
+        Op::Eq => "==",
+        Op::Ne => "!=",
+        Op::Lt => "<",
+        Op::Le => "<=",
+        Op::Gt => ">",
+        Op::Ge => ">=",
+        _ => unreachable!(),
+    }
+}
 fn c_text(s: &str) -> String {
     let mut lit = String::from("\"");
     for b in s.bytes() {
@@ -143,6 +156,7 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str) -> String {
         movers: movers(c),
         near: HashMap::new(),
         uses: uses(c),
+        letters: HashMap::new(),
         tries: false,
         owner: None,
         ranges: Ranges::new(c),
@@ -765,9 +779,12 @@ impl Gen<'_> {
                 self.line(&format!("if ({s} == 0) fail({line}, \"step can't be zero\");"));
                 self.line(&format!("double n{k} = floor(({z} - {a}) / {s} + 1e-9);"));
                 self.line(&format!("for (int64_t {k} = 0; (double){k} <= n{k}; {k}++) {{"));
+                self.enter_loop(lines(b), None);
+                let inside = self.now.clone();
                 self.loop_var(names[0].1, &format!("({a} + (double){k} * {s})"), &Ty::Dec, line);
                 self.turn(b);
                 self.line("}");
+                self.after_loop(inside);
                 return;
             }
             let a = self.coerced(from, &Ty::Int);
@@ -794,6 +811,9 @@ impl Gen<'_> {
                 if !sums.is_empty() && turns > FEW {
                     tests.push(format!("{a} <= {z} && (uint64_t){z} - (uint64_t){a} < {FEW}"));
                     turns = FEW;
+                }
+                if lists.is_empty() && by.is_none() && rz.1 == i64::MAX {
+                    tests.push(format!("{z} < INT64_MAX"));
                 }
                 self.sum_tests(&sums, &mut tests);
                 self.line(&format!("if ({}) {{", tests.join(" && ")));
@@ -898,7 +918,18 @@ impl Gen<'_> {
                 if names.len() == 2 {
                     self.loop_var(names[0].1, &k, &Ty::Int, line);
                 }
+                self.line(&format!("uint8_t b{k} = (uint8_t){v}->data[p{k}];"));
                 self.loop_var(last, &format!("t_next({v}, &p{k})"), &Ty::Text, line);
+                let mut same = true;
+                let vars = &self.c.insts[self.inst].vars;
+                walk(lines(b), &mut |n| match n {
+                    Node::Stmt(Stmt { kind: Do::Assign(l, _), .. }) => same &= l.iter().all(|t| vars.get(&t.id) != vars.get(&last)),
+                    Node::Stmt(Stmt { kind: Do::Change(t, ..), .. }) => same &= vars.get(&t.id) != vars.get(&last),
+                    _ => {}
+                });
+                if same {
+                    self.letters.insert(vars[&last], format!("b{k}"));
+                }
             }
             Ty::Map(kt, vt) => {
                 self.line(&format!("for (int64_t {k} = 0, n{k} = {v}->used; {k} < n{k} && {k} < {v}->used; {k}++) {{"));
@@ -912,6 +943,7 @@ impl Gen<'_> {
         }
         self.turn(b);
         self.line("}");
+        self.letters.remove(&self.c.insts[self.inst].vars[&last]);
         self.after_loop(inside);
     }
     /// A loop over a list that keeps its size.
@@ -1032,6 +1064,9 @@ impl Gen<'_> {
     /// How many turns a loop can make, if there is a limit.
     fn turns(&self, list: &Expr, limits: &dyn Fn(&Expr) -> Range) -> i128 {
         let Kind::Range(a, z, step) = &list.kind else { return ranges::SIZE.1 as i128 };
+        if step.as_ref().is_some_and(|s| !self.whole(s)) {
+            return FAR; // `0 to 1 step 0.001`
+        }
         let (ra, rz) = (limits(a), limits(z));
         let most = ra.1.max(rz.1) as i128 - ra.0.min(rz.0) as i128 + 1;
         // `max(x - 1, 0) to min(x + 1, n)` makes 3 turns at most, whatever x is
@@ -1073,7 +1108,6 @@ impl Gen<'_> {
     /// For each variable changed by these lines: how far it goes down and up in `turns` turns.
     /// None when it gets any other value.
     fn growth(&self, body: &[Stmt], turns: Option<i128>, grows: &mut HashMap<VarRef, Option<(i128, i128)>>) {
-        const FAR: i128 = 1 << 80; // more than any whole number
         let vars = &self.c.insts[self.inst].vars;
         let times = |n: i128| n.saturating_mul(turns.unwrap_or(FAR)).clamp(-FAR, FAR);
         let own = |id: u32| vars.get(&id).and_then(|v| self.own_var(*v));
@@ -1481,6 +1515,11 @@ impl Gen<'_> {
             }
             Kind::In(a, b) => {
                 let at = self.ty_of(a);
+                if let (Some(c), Kind::Text(s)) = (self.letter(a), &b.kind) {
+                    if s.is_ascii() {
+                        return Some(self.hold(&Ty::Bool, &format!("memchr({}, {c}, {}) != NULL", c_text(s), s.len())));
+                    }
+                }
                 let x = self.expr(a);
                 if let Kind::Range(p, q, _) = &b.kind {
                     let p = self.expr(p);
@@ -1508,15 +1547,13 @@ impl Gen<'_> {
             }
             Kind::Bin(op, a, b) => {
                 let (at, bt) = (self.ty_of(a), self.ty_of(b));
+                if let Some(s) = self.compare_letter(*op, a, b, line) {
+                    return Some(self.hold(&Ty::Bool, &s));
+                }
                 let x = self.expr(a);
                 let y = self.expr(b);
                 let c = match op {
-                    Op::Eq => "==",
-                    Op::Ne => "!=",
-                    Op::Lt => "<",
-                    Op::Le => "<=",
-                    Op::Gt => ">",
-                    Op::Ge => ">=",
+                    Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => sign(*op),
                     _ => return Some(self.math(*op, &x, &at, &y, &bt, [self.range(a), self.range(b)], line).0),
                 };
                 let not = if *op == Op::Ne { "!" } else { "" };
@@ -1591,6 +1628,33 @@ impl Gen<'_> {
         })
     }
 
+    /// See `letters`.
+    fn letter(&self, e: &Expr) -> Option<&String> {
+        self.letters.get(self.c.insts[self.inst].vars.get(&e.id).filter(|_| matches!(e.kind, Kind::Name(_)))?)
+    }
+    /// `c == "+"` in `for c in text`, and `text[i] == "+"`: only one byte to compare.
+    fn compare_letter(&mut self, op: Op, a: &Expr, b: &Expr, line: u32) -> Option<String> {
+        let one = |e: &Expr| if let Kind::Text(s) = &e.kind { Some(s.as_bytes()[0]).filter(|b| s.len() == 1 && *b < 128) } else { None };
+        if !matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
+            return None;
+        }
+        let (e, byte, first) = match (&a.kind, &b.kind) {
+            (_, Kind::Text(s)) if s.len() == 1 => (a, one(b)?, true),
+            (Kind::Text(s), _) if s.len() == 1 => (b, one(a)?, false),
+            _ => return None,
+        };
+        let v = match &e.kind {
+            Kind::Name(_) => format!("(int){} - {byte}", self.letter(e)?),
+            Kind::Index(t, i) if self.ty_of(t) == Ty::Text && !matches!(i.kind, Kind::Range(..)) => {
+                let t = self.expr(t);
+                let i = self.coerced(i, &Ty::Int);
+                format!("t_at_cmp({t}, {i}, {byte}, {line})")
+            }
+            _ => return None,
+        };
+        Some(if first { format!("{v} {} 0", sign(op)) } else { format!("0 {} {v}", sign(op)) })
+    }
+
     /// The turns become a C function of their own, that every core calls for a part of the list.
     fn parallel(&mut self, e: &Expr) -> String {
         let Kind::Each(value, names, list, test) = &e.kind else { unreachable!() };
@@ -1654,6 +1718,7 @@ impl Gen<'_> {
         let outside = std::mem::take(&mut self.out);
         let around = std::mem::take(&mut self.around);
         let fast = std::mem::take(&mut self.fast);
+        let letters = std::mem::take(&mut self.letters);
         let (jumps, was) = (std::mem::replace(&mut self.jumps, false), std::mem::replace(&mut self.in_parallel, true));
         self.line(&format!("static void turns{n}(Job *job, int64_t from, int64_t to, void *mine, int64_t *at) {{"));
         for (ty, name, _) in &seen {
@@ -1678,6 +1743,7 @@ impl Gen<'_> {
         let body = std::mem::replace(&mut self.out, outside);
         self.around = around;
         self.fast = fast;
+        self.letters = letters;
         self.jumps = jumps;
         self.in_parallel = was;
         let room: String = seen.iter().map(|(t, n, _)| format!("    {t}{n};\n")).collect();
@@ -2099,6 +2165,8 @@ const MOVE: [&str; 4] = ["sort", "sort_by", "reverse", "shuffle"];
 /// See `safe_sums`: a loop with few turns, and a number that isn't huge.
 const FEW: i128 = 1 << 40;
 const HUGE: i64 = 1 << 62;
+/// More than any whole number.
+const FAR: i128 = 1 << 80;
 
 /// What a loop changes, to know what stays the same.
 struct Still<'a> {

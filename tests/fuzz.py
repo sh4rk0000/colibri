@@ -123,7 +123,8 @@ class Gen:
         out += self.block(d - 1, ind + 1)
         if self.r.random() < .15:
             t = self.bool(0); w = self.r.choice(["break", "continue"])
-            out.insert(self.r.choice([len(out)] + [1 + len(first)]), (pad + f"if {t}\n{pad}    {w}", pad + f"if {t}:\n{pad}    {w}"))
+            at = self.r.choice([len(out), 1 + len(first)])
+            out[at:at] = [(pad + f"if {t}", pad + f"if {t}:"), (pad + "    " + w,) * 2]
         self.loops -= 1
         for k, v in names: self.vars[k].remove(v)
         return out
@@ -145,7 +146,7 @@ class Gen:
             x = r.choice(self.vars["int"])
             out = [(pad + f"for {v} in {max(0, -k)} to len({g}) - 1 - {max(0, k)}", pad + f"for {v} in range({max(0, -k)}, len({g}) - {max(0, k)}):")]
             out += [("    " + a, "    " + b) for a, b in self.loop(min(d, 1), ind, pad + f"for {w} in 0 to {n}", pad + f"for {w} in range(0, {n} + 1):", [("int", v), ("int", w)],
-                [r.choice([f"{g}[{v}][{w}] = ({g}[{v}][{w}] + {g}[{y}][{w}] * 3) % 1009", f"{x} += {g}[{y}][{w}]", f"{x} += 1", f"if {g}[{v}][{w}] > 50: {x} -= 1" if False else f"{x} -= {g}[{v}][{w}] % 7"])])]
+                [r.choice([f"{g}[{v}][{w}] = ({g}[{v}][{w}] + {g}[{y}][{w}] * 3) % 1009", f"{x} += {g}[{y}][{w}]", f"{x} += 1", f"{x} -= {g}[{v}][{w}] % 7"])])]
             return out
         l = self.list() if r.random() < .3 else r.choice(self.vars["list"])
         if "(" in l: l = "l0"
@@ -160,11 +161,10 @@ class Gen:
         first = []
         x = r.choice(self.vars["int"])
         if at:
-            first = [r.choice([f"{l}[{at}] = ({l}[{at}] * 3 + {x}) % 1009", f"{x} += {l}[{at}]", f"if {l}[{at}] > 20: {x} += 1"])]
-            if first[0].startswith("if"): first = [f"{x} += (1 if {l}[{at}] > 20 else 0)"]
+            first = [r.choice([f"{l}[{at}] = ({l}[{at}] * 3 + {x}) % 1009", f"{x} += {l}[{at}]", f"{x} += (1 if {l}[{at}] > 20 else 0)"])]
         elif r.random() < .5: first = [f"{x} {r.choice(['+=', '-='])} {r.choice([1, 3, v])}"]
         step = "" if s == 1 and r.random() < .8 else f" step {s}"
-        return self.loop(d, ind, pad + f"for {v} in {a} to {z}{step}", pad + f"for {v} in range({a}, {z} + {1 if s > 0 else -1}, {s}):", [("int", v)], first)
+        return self.loop(d, ind, pad + f"for {v} in {a} to {z}{step}", pad + f"for {v} in upto({a}, {z}{', ' + str(s) if step else ''}):", [("int", v)], first)
     def block(self, d, ind):
         r, out = self.r, []
         pad = "    " * ind
@@ -191,12 +191,12 @@ class Gen:
                 both(f"{l}[{a} % len({l})] = {e} % 1000")
             elif c == 6:
                 l = self.list(); w = r.choice(["sort()", "reverse()", "pop()", "insert(0, 7)"])
-                if w == "pop()": out.append((pad + f"if len({l}) > 1\n{pad}    {l}.pop()", pad + f"if len({l}) > 1:\n{pad}    {l}.pop()"))
+                if w == "pop()": out.append((pad + f"if len({l}) > 1", pad + f"if len({l}) > 1:")); both(f"    {l}.pop()")
                 else: both(f"{l}.{w}")
             elif c == 12:
                 l = r.choice(self.vars["list"]); self.n += 1; v = f"it{self.n}"
                 self.vars["int"].append(v)
-                both(f"{l} = [{self.int(1)} % 1000 for {v} in {l} if {self.bool(0)}] + [{r.randrange(9)}]")
+                both(f"{l} = [{self.still(self.int, 1)} % 1000 for {v} in {l} if {self.bool(0)}] + [{r.randrange(9)}]")
                 self.vars["int"].remove(v)
             elif c == 13 and d:
                 out.append((pad + "try", pad + "try:")); out += self.block(d - 1, ind + 1)
@@ -212,7 +212,6 @@ class Gen:
             elif c == 16 and d and self.loops < 3:
                 self.n += 1; w = f"it{self.n}"; l = r.choice(self.vars["list"]); x = r.choice(self.vars["int"])
                 both(f"{w} = 0")
-                both(f"{w} = 0") if False else None
                 t = f"{w} < len({l}) and {w} < 25"
                 self.vars["int"].append(w)
                 out += self.loop(d, ind, pad + f"while {t}", pad + f"while {t}:", [], [f"{w} += {r.choice([1, 1, 2])}", f"{x} = ({x} + {l}[{w} - 1]) % 5003" if not x.startswith("it") else "gi = 1"])
@@ -233,7 +232,6 @@ class Gen:
                     l = r.choice(self.vars["list"])
                     # `for` over the list itself, that only its own lines can change
                     out.append((pad + f"for {v} in {l}", pad + f"for {v} in {l}:"))
-                    both(f"    if {v} % 2 == 0" + "") if False else None
                     both(f"    {x} += {r.choice(['1', '3', v])}"); both(f"    gd = (gd + {v}) % 100.0")
             elif c == 18:
                 k = r.choice(["list", "grid", "thing"]); a, b = r.choice(self.vars[k]), r.choice(self.vars[k])
@@ -319,6 +317,9 @@ def sum(l):
     n = 0
     for x in l: n = fits(n + x)
     return n
+def upto(a, z, s=0):
+    if not s and z == 2**63 - 1: raise OverflowError
+    return range(a, z - 1 if s < 0 else z + 1, s or 1)
 def same(a, b): return (float(a), float(b)) if float in (type(a), type(b)) else (a, b)
 class Like(ast.NodeTransformer):
     def call(self, f, *a): return ast.Call(ast.Name(f, ast.Load()), list(a), [])
@@ -354,7 +355,7 @@ def compare(i):
         inside = lambda s: "    global gi, gd, gl, gg, gp\n" + "".join(f"    {l}\n" for l in s.split("\n"))
         a, b = f"func main()\n{inside(a)}main()\n", f"def main():\n{inside(b)}main()\n"
     a = head[0] + MAIN + a
-    b = "PROGRAM = " + repr(head[1] + "\n" + MAIN + b) + "\n" + PYTHON
+    b = "PROGRAM = " + ascii(head[1] + "\n" + MAIN + b) + "\n" + PYTHON
     f = os.path.join(tmp, f"g{i}")
     open(f + ".coli", "w").write(a); open(f + ".py", "w").write(b)
     env = dict(os.environ, COLIBRI_CFLAGS=r.choice(["", "-DGC_TORTURE=7 -fsanitize=undefined -fno-sanitize-recover=all"]))

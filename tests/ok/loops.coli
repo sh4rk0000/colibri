@@ -1,0 +1,205 @@
+# lists that change, or that have two names, in loops where the checks are done once
+
+grid = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+func add_up(g)
+    total = 0
+    for y in 0 to len(g) - 1
+        for x in 0 to len(g[y]) - 1
+            total += g[y][x]
+    return total
+none = grid[5 to 9]
+print(add_up(grid), add_up(none), add_up([[], [1], []]))
+
+# above and below, and lines of different sizes
+func stairs(g)
+    n = 0
+    for y in 1 to len(g) - 2
+        for x in 0 to 2
+            if g[y - 1][x] < g[y][x] and g[y][x] < g[y + 1][x]
+                n += 1
+    return n
+print(stairs(grid))
+try
+    print(stairs([[1, 2, 3], [4, 5], [7, 8, 9]]))
+catch e
+    print(e)
+try
+    for x in 0 to 3
+        write(grid[1][x], "")
+catch e
+    print(e)
+print()
+for x in -1 to 1
+    write(grid[-1][x], "")
+print()
+
+# the line is replaced inside the loop
+for x in 0 to 2
+    if x == 1
+        grid[0] = [50, 60, 70]
+    write(grid[0][x], "")
+print()
+for x in 0 to 1
+    grid.reverse()
+    write(grid[0][x], "")
+print()
+
+# two names for the same list
+a = [1, 2, 3, 4]
+b = a
+for i in 1 to 3
+    b[i] = a[i - 1] + b[i]
+print(a, b)
+same = [[0, 0]] * 3
+for x in 0 to 1
+    same[0][x] += 1
+    same[1][x] += same[2][x]
+print(same)
+
+# the size changes
+l = [1, 2, 3, 4, 5]
+try
+    for i in 0 to 4
+        l.pop()
+        write(l[i], "")
+catch e
+    print(e)
+func shrink(list)
+    if len(list) > 2
+        list.pop()
+    return len(list)
+l = [1, 2, 3, 4, 5]
+try
+    for i in 0 to 4
+        write(l[i] + shrink(l), "")
+catch e
+    print(e)
+for x in l
+    l.add(x)
+print(l)
+i = 0
+while i < len(l)
+    if l[i] == 2
+        l.remove_at(i)
+    else
+        i += 1
+print(l)
+
+# things: two names for the same one, lists inside
+thing Bag
+    items = [1, 2, 3]
+    size = 3
+    weight = 0.5
+
+    func heavy(k)
+        n = 0
+        for i in 0 to size - 1
+            if items[i] >= k
+                n += 1
+            weight += 0.5
+        return n
+    func cut()
+        for i in 0 to 2
+            write(items[i], "")
+            items = [9, 8, 7]
+        print()
+    func shorter()
+        for i in 0 to size - 1
+            size -= 1
+            write(items[i], size, "")
+        print()
+
+p = Bag()
+q = p
+for i in 0 to 2
+    p.items[i] += q.items[i]
+    q.weight += p.weight
+print(p, q == p)
+print(p.heavy(4), p.weight)
+p.cut()
+q.shorter()
+for i in 0 to 1
+    q.items = [i, i + 10]
+    write(p.items[i], "")
+print()
+bags = [Bag(), Bag()]
+for k in 0 to 2
+    bags[1].items[k] = bags[0].items[k] * 10
+    bags[0] = bags[1]
+print(bags[0].items, bags[0] == bags[1])
+
+# steps
+l = [0] * 10
+for i in 0 to 9 step 3
+    l[i] = i
+for i in 9 to 0 step -4
+    l[i] += 100
+print(l)
+try
+    for i in 0 to 12 step 5
+        l[i] = 1
+catch e
+    print(e)
+print(l)
+
+# main variables that functions use, in loops
+score = 0
+level = 1
+names = ["a"]
+func add_score(n)
+    global score
+    score += n
+func show()
+    print(score, level, names)
+for i in 1 to 5
+    level += i
+    names.add("{level}")
+show()
+for i in 1 to 3
+    add_score(level)
+    level += 1
+show()
+func climb(to)
+    global level, score
+    while true
+        level += 1
+        score -= 1
+        if level >= to
+            return score
+print(climb(30))
+show()
+func stops()
+    global level
+    for i in 1 to 10
+        level += 100
+        if i == 3
+            x = names[1000]
+try
+    stops()
+catch e
+    print(e)
+show()
+for i in 1 to 3
+    if i == 2
+        break
+    level = i
+show()
+for w in names
+    level += 1
+    names = ["b", "c"]
+show()
+
+# in a parallel
+func column(g, x)
+    total = 0
+    for y in 0 to len(g) - 1
+        for k in x to x
+            total += g[y][k]
+    return total
+square = [[y * x for x in 0 to 4] for y in 0 to 4]
+print(parallel [column(square, x) for x in 0 to 4])
+print(parallel [square[y][y] + level for y in 0 to 4])
+try
+    print(parallel [column(square, x) for x in 0 to 5])
+catch e
+    print(e)

@@ -97,10 +97,10 @@ mod page {
         fn wait(seconds: f64);
         /// These two leave their answer with `room`; below 0: there is none.
         fn date() -> i32;
-        /// For `game`: a text or the colors that the next function takes, then the function. Below 0: `room`
+        /// For `game`: a text or the list that the next function takes, then the function. Below 0: `room`
         /// has the error, else it has the texts that it gives, with a letter number 0 after each one.
         fn game_text(k: usize, p: *const u8, n: usize);
-        fn game_colors(p: *const i64, n: usize);
+        fn game_list(p: *const i64, n: usize);
         fn game(name: *const u8, n: usize, numbers: *const f64, count: usize, gives: u32) -> i32;
         fn game_number() -> f64;
         /// Shows the image, and comes back for the next one: 1, or 0 when the window is closed.
@@ -156,8 +156,8 @@ mod page {
                 for (k, t) in a.texts.iter().enumerate() {
                     game_text(k, t.as_ptr(), t.len());
                 }
-                if name == "pixels" {
-                    game_colors(a.colors.as_ptr(), a.colors.len());
+                if let Some(list) = &a.list {
+                    game_list(list.as_ptr(), list.len());
                 }
                 if game(name.as_ptr(), name.len(), a.numbers.as_ptr(), a.numbers.len(), a.gives as u32) < 0 {
                     return Err(taken());

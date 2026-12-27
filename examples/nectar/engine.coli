@@ -20,6 +20,11 @@
 #                  last thing drawn at each point is, so the closest one always wins.
 #   3. sky():      paints the points where nothing was drawn.
 # The picture is cut in bands, and the cores of the computer share them.
+#
+# With `view.card = true`, step 1 is the same, but the graphics card fills the triangles, with all the
+# points of the screen: call view.show() instead of game.picture(view.picture(), ...). The sizes of the
+# view must then be those of the window.
+import game
 
 near = 0.2                    # closer than this, nothing is drawn
 band_height = 20
@@ -249,12 +254,21 @@ thing Weather
         w.fog_end = fog_end + (b.fog_end - fog_end) * t
         return w
 
+# Triangles for the graphics card, see game.triangles
+two_triangles = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]        # a square
+
+thing Batch
+    picture = ""
+    light = false
+    corners = [0.0]
+
 thing View
     width = 480
     height = 300
     weather = Weather()
     zoom = 1.0                          # bigger: closer
     cores = true                        # use every core of the computer
+    card = false                        # the graphics card fills the triangles: use show()
     mirror = false                      # draw() makes the reflection in the water, at y = 0
     count = 0                           # triangles in this picture
 
@@ -269,6 +283,9 @@ thing View
     see_through = [[0]]
     textures = [[1.0]]
     texture_sizes = [1]
+    brightest = [1.0]                   # the highest number in each texture
+    filled = []                         # for the card: a Batch for each texture, then those we see through
+    clear_ones = []
 
     # The points of the mesh that is being drawn, seen from the camera
     cx = [0.0]
@@ -305,6 +322,9 @@ thing View
     func texture(size, values)
         textures.add(values)
         texture_sizes.add(size)
+        most = max(values)
+        brightest.add(most)
+        game.make_picture("texture {len(textures) - 1}", [floor(v / most * 255) * 65793 for v in values], size, size)
         return len(textures) - 1
 
     # Another number of points, for slower or faster computers.
@@ -332,6 +352,9 @@ thing View
             list.clear()
         for list in see_through
             list.clear()
+        for b in filled
+            b.corners.clear()
+        clear_ones.clear()
         focal = width * 0.75 * zoom
         w = weather
         sun = w.sun.unit()
@@ -543,6 +566,13 @@ thing View
         high = max(max(sy[a], sy[b]), sy[c])
         if high < 0 or low >= height or max(max(sx[a], sx[b]), sx[c]) < 0 or min(min(sx[a], sx[b]), sx[c]) >= width
             return
+        if card
+            count += 1
+            through = kind >= glass
+            to = batch(texture, through, false)
+            for k in 0 to 2
+                to_card(to.corners, a if k == 0 else b if k == 1 else c, red, green, blue, curved, texture, through)
+            return
         t = room()
         triangles[t] = kind
         triangles[t + 1] = texture
@@ -570,6 +600,36 @@ thing View
         triangles[t + 7] = pu[p] * w
         triangles[t + 8] = pv[p] * w
 
+    # The same for the graphics card. Solid triangles can come in any order, not the others.
+    func batch(texture, through, light)
+        if not through
+            while len(filled) < len(textures) + 1
+                filled.add(Batch("" if len(filled) == 0 else "texture {len(filled) - 1}", corners = [0.0]))
+                filled[-1].corners.clear()
+            return filled[texture + 1]
+        name = "glow" if light else "texture {texture}" if texture >= 0 else ""
+        if len(clear_ones) == 0 or clear_ones[-1].picture != name or clear_ones[-1].light != light
+            clear_ones.add(Batch(name, light, [0.0]))
+            clear_ones[-1].corners.clear()
+        return clear_ones[-1]
+    func to_card(to, p, red, green, blue, curved, texture, through)
+        if curved
+            red = red * lit_r[p] + spot[p]
+            green = green * lit_g[p] + spot[p]
+            blue = blue * lit_b[p] + spot[p]
+        k = keep[p]
+        bright = brightest[texture] if texture >= 0 else 1.0
+        size = texture_sizes[texture] if texture >= 0 else 1
+        to.add(sx[p])
+        to.add(sy[p])
+        to.add(cz[p])
+        to.add(min(red * k + fog_r[p], 255.0) * bright)
+        to.add(min(green * k + fog_g[p], 255.0) * bright)
+        to.add(min(blue * k + fog_b[p], 255.0) * bright)
+        to.add(po[p] * k if through else 1.0)
+        to.add(pu[p] / size)
+        to.add(pv[p] / size)
+
     func room()                         # for one more triangle
         t = count * triangle_size
         count += 1
@@ -594,6 +654,9 @@ thing View
         r = max(size / z * focal, 0.8)
         if x + r < 0 or x - r > width or y + r < 0 or y - r > height
             return
+        if card
+            square(batch(-1, true, true).corners, x, y, r, z, color.times(strength))
+            return
         t = room()
         triangles[t] = light
         triangles[t + 3] = x
@@ -604,6 +667,39 @@ thing View
         triangles[t + 8] = color.y * strength
         triangles[t + 9] = color.z * strength
         share(t, y - r, y + r, true)
+
+    # Two triangles around a point, for a round picture.
+    func square(to, x, y, r, z, color)
+        for c in two_triangles
+            plain_corner(to, x + (c[0] * 2 - 1) * r, y + (c[1] * 2 - 1) * r, z, color, c)
+    func plain_corner(to, x, y, z, color, place)
+        for v in [x, y, z, color.x, color.y, color.z, 1.0, place[0], place[1]]
+            to.add(v)
+
+    # Paints everything in the window with the graphics card. (Without one, `game` does the same work.)
+    func show()
+        steps = 32                      # the sky is a grid, and the colors change between its points
+        rows = [[sky_color(self, width * i / steps, height * j / steps) for i in 0 to steps] for j in 0 to steps]
+        corners = [0.0]
+        corners.clear()
+        for j in 0 to steps - 1
+            for i in 0 to steps - 1
+                for c in two_triangles
+                    x = i + c[0]
+                    y = j + c[1]
+                    plain_corner(corners, width * x / steps, height * y / steps, 0.0, rows[y][x], c)
+        game.clear()
+        game.triangles(corners)
+        if sun_power > 0
+            for high in [sun_y, sun_low]
+                corners.clear()
+                square(corners, sun_x, high, sqrt(0.02) * focal, 0.0, weather.sunlight.times(sun_power * 1.5))
+                game.triangles(corners, "sun", light = true)
+        for b in filled
+            if len(b.corners) > 0
+                game.triangles(b.corners, b.picture)
+        for b in clear_ones
+            game.triangles(b.corners, b.picture, b.light)
 
     # Paints everything, and gives the list of colors for game.picture().
     func picture()
@@ -621,6 +717,15 @@ thing View
 func view(width, height)
     v = View()
     v.resize(width, height)
+    glow = []                           # two round lights for the card, like in disc() and sky()
+    sun = []
+    for y in 0 to 63
+        for x in 0 to 63
+            d = ((x - 31.5) ** 2 + (y - 31.5) ** 2) / 1024
+            glow.add(floor(max(1 - d, 0.0) ** 2 * 255) * 65793)
+            sun.add(floor(max(min(0.0012 / (d * 0.02 + 0.0001), 1.5) * (1 - d) / 1.5, 0.0) * 255) * 65793)
+    game.make_picture("glow", glow, 64, 64)
+    game.make_picture("sun", sun, 64, 64)
     return v
 
 # ---------------------------------------------------------------- painting
@@ -641,6 +746,16 @@ func band(view, number)
         else
             triangle(view, pixels, depth, t, top, bottom)
     return pixels
+
+# The color of the sky at one point, without the middle of the sun.
+func sky_color(view, x, y)
+    up = view.slope + x * view.slope_x + y * view.slope_y
+    k = floor(min(abs(up) * 360, 256.0))
+    dx = (x - view.sun_x) / view.focal
+    dy = (y - (view.sun_y if up > 0 else view.sun_low)) / view.focal
+    g = view.sun_power * 0.05 / (0.1 + dx * dx + dy * dy)
+    sun = view.weather.sunlight
+    return Vec(min(view.sky_r[k] + sun.x * g, 255.0), min(view.sky_g[k] + sun.y * g, 255.0), min(view.sky_b[k] + sun.z * g, 255.0))
 
 func sky(view, pixels, depth, top, bottom)
     red = view.sky_r

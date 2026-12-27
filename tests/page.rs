@@ -137,7 +137,7 @@ for i in 1 to 2\n    try\n        print(deep(1, [1, 2]))\n    catch e\n        p
         for name in ["flappy", "calculator", "nectar/nectar"] {
             assert!(build(&[&format!("examples/{name}.coli"), "-o", page.to_str().unwrap()], "").unwrap().0);
             assert_eq!(play(engine().unwrap(), &page, "20", &[]).trim(), "", "{name}");
-            assert!(std::fs::metadata(&page).unwrap().len() < 500_000);
+            assert!(std::fs::metadata(&page).unwrap().len() < 520_000);
         }
     }
     std::fs::remove_dir_all(dir).unwrap();

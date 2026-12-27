@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 const PAGE: &str = include_str!("../runtime/page.html");
 const SCRIPTS: [&str; 3] = [include_str!("../runtime/web.js"), include_str!("../runtime/window.js"), include_str!("../runtime/page.js")];
+const CARD: &str = include_str!("../runtime/card.js"); // only for a program with `game`
 
 fn base64(b: &[u8]) -> String {
     const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -107,5 +108,6 @@ pub fn make(title: &str, code: &[u8], files: &Files) -> String {
         let b = std::fs::read(path).unwrap_or_else(|e| stop(&format!("Error: can't read {} ({e})", path.display())));
         data += &format!("\n<script type=\"text/plain\" data-file=\"{}\">{}</script>", safe(name), base64(&b));
     }
-    PAGE.replacen("TITLE", &safe(title), 1).replacen("{};\nSCRIPTS", &(crate::language::for_pages() + ";\n" + &SCRIPTS.concat()), 1).replacen("FILES\n", &(data + "\n"), 1)
+    let card = if code.windows(10).any(|w| w == b"card_start") { CARD } else { "" };
+    PAGE.replacen("TITLE", &safe(title), 1).replacen("{};\nSCRIPTS", &(crate::language::for_pages() + ";\n" + card + &SCRIPTS.concat()), 1).replacen("FILES\n", &(data + "\n"), 1)
 }

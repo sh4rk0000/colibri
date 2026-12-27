@@ -1,0 +1,96 @@
+# used by tests/card.rs: draws with everything, and prints the color of all the points.
+# Arguments: the number of the scene, and the folder of the pictures.
+import game
+
+scene = number(args()[0])
+folder = args()[1] + "/"
+colors = ["red", "#00ff0080", "blue", "#ffffff40", "orange"]
+
+func corner(x, y, far, color, opacity, u = 0.0, v = 0.0)
+    return [x * 1.0, y, far] + color + [opacity * 1.0, u, v]
+
+func shapes()
+    game.clear("#123456")
+    for i in 0 to 9
+        game.rect(5 + i * 24, 5, 20, 20 + i * 4, colors[i % 5], i * 1.5)
+        game.circle(12 + i * 23.7, 90.3, 2 + i * 1.7, colors[i % 5])
+        game.line(20, 180, 20 + cos(i * 0.17) * 200, 180 - sin(i * 0.17) * 70, colors[i % 5], 0.5 + i)
+    game.rect(-50, 150, 100, 200, "yellow", 30)
+    game.circle(240, 900, 750, "#ff00ff80")
+    game.line(-100000, -100000, 100000, 100000, "green", 1)
+    game.line(200, 150, 200, 150, "white", 20)
+
+func words()
+    game.clear("#203040")
+    game.text("The quick brown fox jumps over", 4, 4, "white", 12)
+    game.text("Héllo Wörld! ça œuvre €", 4.3, 25.6, "#ff880090", 18)
+    game.text("Big\nBg", 5, 40, "cyan", 60)
+    game.text("W", 150, -90, "#ff000080", 300)
+    for i in 0 to 60                    # more letters than the card can keep
+        game.text("Aa@{i}", i * 7 % 160, 100 + i % 50, "#ffffff30", 20 + i * 1.3)
+    game.text("O", -300, -300, "#00ff0040", 900)        # and bigger ones
+
+func pictures()
+    game.clear("#405060")
+    game.make_picture("dots", [i * 7919 % 256 * 65793 for i in 0 to 62], 9, 7)
+    for i in 0 to 4
+        game.image(folder + "alpha.png", 5 + i * 45, 5, 3 + i, flip = i % 2 == 1, smooth = i > 1)
+        game.image(folder + "photo.png", 5 + i * 50, 70, 0.4, turn = i * 37)
+        game.image("dots", 5 + i * 48.5, 130, 3.3, columns = 3, part = i, smooth = i % 2 == 0)
+        game.image(folder + "photo.png", 5 + i * 45, 160, 0.3 / (i + 1), flip = true)
+
+func triangles()
+    game.clear("#102030")
+    white = [255.0, 255, 255]
+    ground = [300.0, 300, 300]          # brighter than white: only the picture makes it darker
+    near = corner(0, 200, 1, ground, 1, 0, 4) + corner(240, 200, 1, ground, 1, 2, 4)
+    game.triangles(near + corner(150, 60, 9, ground, 1, 1, 0), folder + "photo.png")
+    boxes = []
+    for i in 0 to 40
+        r = [(i * 7919 + j * 104729 + 13 * i * j) % 1000 / 1000 for j in 0 to 11]
+        for k in 0 to 2
+            boxes += corner(r[k] * 260 - 10, r[k + 3] * 220 - 10, 2 + r[k + 6] * 9, [r[k + 9] * 255, r[k] * 255, r[k + 3] * 255], 1)
+    game.triangles(boxes)
+    game.triangles(corner(20, 20, 3, white, 0.8) + corner(200, 40, 9, [255.0, 0, 0], 0.2) + corner(60, 190, 5, white, 0.5))
+    game.triangles(corner(120, 20, 3, [255.0, 120, 0], 1) + corner(230, 120, 3, [0.0, 0, 0], 1) + corner(60, 120, 3, [0.0, 0, 90], 1), light = true)
+    game.triangles(corner(10, 150, 0, white, 1) + corner(60, 150, 0, [0.0, 0, 255], 1) + corner(10, 195, 0, white, 0))
+    game.triangles(corner(100, 10, 0 - 1, white, 1) + corner(200, 10, 5, white, 1) + corner(100, 190, 5, white, 1))
+    game.text("over", 150, 160)
+
+func over()                             # nothing is cleared, and the program looks at what it draws
+    game.clear("black")
+    next()
+    for i in 0 to 30
+        if game.pixel(i * 7, 100) != "#ffffff"
+            game.circle(i * 7 + 10, 100, 9, "white" if i % 2 == 0 else "#ff000080")
+    next()
+    game.rect(20, 20, 200, 160, "#0000ff60", 20)
+    next()
+    game.circle(120, 100, 50, "#00ff0060")
+
+func stretched()
+    game.picture([i % 80 * 3 + i // 80 * 262144 for i in 0 to 80 * 50 - 1], 80, 50)
+    game.rect(100, 80, 50, 50, "#ffffff80")
+
+func next()
+    if not game.running()
+        quit()
+
+game.open("card", 240, 200)
+next()
+next()                                  # now it has the size that the test wants
+print(game.has_card())
+if scene == 0
+    shapes()
+elif scene == 1
+    words()
+elif scene == 2
+    pictures()
+elif scene == 3
+    triangles()
+elif scene == 4
+    over()
+else
+    stretched()
+for y in 0 to 199
+    print([game.pixel(x, y) for x in 0 to 239].join(" "))

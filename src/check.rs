@@ -1881,6 +1881,11 @@ impl Checker {
                             return err_hint(x.at, "this must be a list of whole numbers", "floor(...) turns a decimal number into a whole one");
                         }
                     }
+                    'D' => {
+                        if !self.give(&Ty::List(Box::new(Ty::Dec)), &t, x.at) {
+                            return err(x.at, "this must be a list of numbers");
+                        }
+                    }
                     _ => {
                         if self.has_function(&t, &mut HashSet::new()) {
                             return err(x.at, "there is a function in it, and a function can't be saved");

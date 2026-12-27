@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------- game: what is the same everywhere
-// Everything is drawn in memory, then the system only shows the result. This file, game_pictures.c
-// and game_sound.c never talk to the system: game_system.c does, with the functions `sys_...` below,
-// and it tells what happens with the functions `game_event_...`.
+// This file, game_pictures.c, game_sound.c and game_paint.c never talk to the system: game_system.c
+// does, with the functions `sys_...` below, and it tells what happens with the functions
+// `game_event_...`. game_card.c talks to the graphics card.
 
 enum { KEYS = 52, PADS = 4 };
 static const char *const key_names[KEYS] = {
@@ -30,7 +30,7 @@ static struct {
     int new_w, new_h;    // what it becomes with the next image
     int pw, ph, px_x, px_y; // the real size of the drawing, and its place in the window
     int x0, y0, x1, y1;  // only this part can change (see game_clip)
-    uint32_t *px;        // blue, green, red, nothing
+    uint32_t *px;        // blue, green, red, nothing. Old while the graphics card draws: see draw_here
     uint8_t down[KEYS], hit[KEYS], again[KEYS], shortcut; // shortcut: the key for "copy" is down
     int mouse_x, mouse_y;
     uint8_t button[3], click[3]; // left, right, middle
@@ -56,14 +56,27 @@ static uint64_t asked; // the keys that the program looks at, one bit for each: 
 static void sys_open(const char *title, int line); // sets game.base, and says the size with game_event_size
 static void sys_events(void);
 static void sys_wait(double most); // until something happens
-static void sys_show(void);
+static void sys_show(void); // game.px, in the window
 static void sys_close(void);
 static void sys_full_screen(int on);
 static void sys_pads(void); // fills game.raw
 static void sys_copy(const char *text, size_t n);
 static char *sys_paste(size_t *n);   // for free(), or NULL
+static void sys_share(void (*what)(size_t band), size_t n); // calls it for 0 to n - 1, with all the cores
 static int sys_sound_start(void);    // from now on, calls sound_mix from another thread. 0: no sound here
 static void sys_sound_lock(int on);
+static void draw_now(void);   // paints what is in the list
+static void draw_here(void);  // the same, and the result is in game.px
+static void draw_new(void);   // another image starts
+// The graphics card: see game_card.c
+typedef struct Picture Picture;
+static void card_start(int calm); // calm: the window rests most of the time, and doesn't need it
+static void card_next(void);  // between two images: it may be ready now
+static int card_shown(void);  // shows the image. 0: there is no card, or it is gone
+static void card_stop(void);
+static int card_draw(void);   // draws the list. 0: there is no card, or it is gone
+static void card_forget(Picture *p); // it changes
+static void card_read(void);  // game.px becomes what the card has drawn
 
 static int key_of_letter(uint32_t c) {
     if (c >= 'a' && c <= 'z') return (int)c - 'a';
@@ -147,6 +160,7 @@ static void game_clip(double x, double y, double w, double h, int line);
 // Between two images: the drawing takes the new size of the window, and keeps what it shows.
 static void game_resize(void) {
     if (game.new_w == game.win_w && game.new_h == game.win_h) return;
+    if (game.px) draw_here();
     int pw = game.win_w = game.new_w, ph = game.win_h = game.new_h, old_w = game.pw, old_h = game.ph;
     if (game.follow) {
         game.scale = game.base;
@@ -274,7 +288,8 @@ static void pads_read(void) {
 }
 static void game_shown(void) { // this image is finished
     out_flush();
-    if (!game.hidden && !game.closed) sys_show();
+    draw_now();
+    if (!game.hidden && !game.closed && !card_shown()) sys_show();
     memset(game.hit, 0, sizeof game.hit);
     memset(game.again, 0, sizeof game.again);
     memset(game.click, 0, sizeof game.click);
@@ -288,12 +303,14 @@ static uint8_t game_next(int line) { // and here comes another one
     game.writing = 0;
     if (game.with_pads) pads_read();
     game_resize();
+    draw_new();
     game_clip(0, 0, game.w, game.h, line);
     return !game.closed;
 }
 // Shows the image. `rest`: when nothing happens, wait for that many seconds instead of 1/60.
 static uint8_t game_running(double rest, int line) {
     game_need(line);
+    card_start(rest > 0);
 #ifdef __wasm__
     if (waking) {
         waking = 0;
@@ -327,6 +344,8 @@ static uint8_t game_running(double rest, int line) {
 }
 static void game_close(int line) {
     game_need(line);
+    draw_here();
+    card_stop();
     if (!game.hidden && !game.closed) sys_close();
     game.closed = 1;
 }
@@ -340,6 +359,62 @@ static int64_t game_size(uint8_t wide, int line) {
 }
 
 // ---------------------------------------------------------------- game: drawing
+// The functions below only write in a list what there is to paint. At the end of the image, or when
+// the program asks for the color of a point, the graphics card paints it (see game_card.c). Without
+// a card it is done here: the image is cut in bands, that the cores share.
+
+enum { CLEAR, PIXELS, BOX, CIRCLE, LINE, LETTER, IMAGE, TRIANGLES };
+enum { FLAT, SOLID, THROUGH }; // triangles: one over the other, or with distances. We see through the last ones
+enum { CORNER = 9 };           // x, y, 1 / distance, red, green, blue, opacity, and the place in the picture
+typedef struct Drawn Drawn;
+static void picture_check(ListI *l, int64_t w, int64_t h, int line);
+typedef struct Op Op;
+struct Op {
+    void (*paint)(const Op *o, int y0, int y1); // by the processor: only these rows
+    int kind, x0, y0, x1, y1; // the points that it can change
+    uint32_t rgb;
+    int a; // 0 to 255
+    union {
+        struct {
+            double left, top, right, bottom, r;
+        } rect;
+        struct {
+            double x, y, r;
+        } circle;
+        struct {
+            double ax, ay, bx, by, r;
+        } line;
+        struct {
+            Drawn *d;
+            int x, y; // the top left corner
+        } letter;
+        struct {
+            const uint32_t *px;
+            int w, h;
+        } pixels;
+        struct {
+            Picture *p;
+            int from_x, from_y, w, h; // the part of the picture
+            double left, top, wide, high, co, si;
+            uint8_t turned, flip, smooth;
+        } image;
+        struct {
+            Picture *p;
+            size_t first, n; // corners
+            int how;
+        } triangles;
+    };
+};
+static struct {
+    Op *list;
+    int n, max;
+    float *corners;
+    size_t corners_n, corners_max;
+    uint32_t *pixels; // of game.picture
+    size_t pixels_max;
+    double points; // to paint
+    int deep;       // the distances of this image: 0 none, 1 start now, 2 there are some
+} ops;
 
 typedef struct {
     uint32_t rgb;
@@ -377,6 +452,7 @@ INLINE void game_blend(uint32_t *p, uint32_t rgb, int a) { // a: 0 to 255
 static double game_limit(double v) { return v < -1e6 ? -1e6 : v > 1e6 ? 1e6 : v == v ? v : 0; } // what is so far is never seen
 static int cut_x(double v) { return v < game.x0 ? game.x0 : v > game.x1 ? game.x1 : (int)v; }
 static int cut_y(double v) { return v < game.y0 ? game.y0 : v > game.y1 ? game.y1 : (int)v; }
+INLINE int in_range(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
 INLINE uint32_t *game_at(int x, int y) { return &game.px[(size_t)y * (size_t)game.pw + (size_t)x]; }
 static void game_clip(double x, double y, double w, double h, int line) {
     game_need(line);
@@ -387,10 +463,57 @@ static void game_clip(double x, double y, double w, double h, int line) {
     game.x0 = x0, game.x1 = x1 < x0 ? x0 : x1, game.y0 = y0, game.y1 = y1 < y0 ? y0 : y1;
 }
 
+static void fill(uint32_t *row, int from, int end, uint32_t rgb, int a) {
+    if (a >= 255)
+        for (int i = from; i < end; i++) row[i] = rgb;
+    else
+        for (int i = from; i < end; i++) game_blend(&row[i], rgb, a);
+}
+// One more thing to paint between these points, or NULL when nobody would see it.
+static Op *op_new(int kind, void (*paint)(const Op *o, int y0, int y1), int x0, int y0, int x1, int y1, Paint c) {
+    if (x0 >= x1 || y0 >= y1) return NULL;
+    if (ops.n == 1 << 16) draw_now(); // the program never shows its image: don't fill the memory
+    if (ops.n == ops.max) {
+        ops.max = ops.max * 2 + 256;
+        if (!(ops.list = realloc(ops.list, (size_t)ops.max * sizeof(Op)))) out_of_memory();
+    }
+    Op *o = &ops.list[ops.n++];
+    *o = (Op){.paint = paint, .kind = kind, .x0 = x0, .y0 = y0, .x1 = x1, .y1 = y1, .rgb = c.rgb, .a = c.a};
+    ops.points += (double)(x1 - x0) * (y1 - y0);
+    return o;
+}
+static Op *op_all(int kind, void (*paint)(const Op *o, int y0, int y1), Paint c) { // it hides all that was drawn before
+    ops.n = 0;
+    ops.points = 0;
+    ops.corners_n = 0;
+    ops.deep = 0;
+    return op_new(kind, paint, 0, 0, game.pw, game.ph, c);
+}
+
+static void clear_paint(const Op *o, int y0, int y1) { fill(game.px, y0 * game.pw, y1 * game.pw, o->rgb, 255); }
 static void game_clear(Text *paint, int line) {
     game_need(line);
-    uint32_t c = game_paint(paint, line).rgb;
-    for (size_t i = 0, n = (size_t)game.pw * (size_t)game.ph; i < n; i++) game.px[i] = c;
+    op_all(CLEAR, clear_paint, (Paint){game_paint(paint, line).rgb, 255});
+}
+static void rect_paint(const Op *o, int y0, int y1) {
+    double left = o->rect.left, right = o->rect.right, r = o->rect.r;
+    for (int j = y0; j < y1; j++) {
+        double dy = r - fmin(j + .5 - o->rect.top, o->rect.bottom - j - .5); // more than 0: this row has two round corners
+        uint32_t *row = game_at(0, j);
+        int from = o->x0, end = o->x1;
+        if (dy > 0) {
+            for (int side = 0; side < 2; side++) {
+                int a = side ? in_range((int)floor(right - r), o->x0, o->x1) : o->x0, b = side ? o->x1 : in_range((int)ceil(left + r), o->x0, o->x1);
+                if (side) end = a = a > from ? a : from;
+                else from = b;
+                for (int i = a; i < b; i++) {
+                    double dx = r - fmin(i + .5 - left, right - i - .5), k = dx > 0 ? r - sqrt(dx * dx + dy * dy) + .5 : 1;
+                    if (k > 0) game_blend(&row[i], o->rgb, k >= 1 ? o->a : (int)(k * o->a));
+                }
+            }
+        }
+        fill(row, from, end, o->rgb, o->a);
+    }
 }
 static void game_rect(double x, double y, double w, double h, Text *paint, double round, int line) {
     game_need(line);
@@ -399,39 +522,54 @@ static void game_rect(double x, double y, double w, double h, Text *paint, doubl
     x = game_limit(x) * s, y = game_limit(y) * s, w = game_limit(w) * s, h = game_limit(h) * s;
     double left = floor(x + .5), right = floor(x + w + .5), top = floor(y + .5), bottom = floor(y + h + .5);
     double r = fmin(game_limit(round) * s, fmin(right - left, bottom - top) / 2);
-    int x0 = cut_x(left), x1 = cut_x(right), y0 = cut_y(top), y1 = cut_y(bottom);
-    for (int j = y0; j < y1; j++) {
-        double dy = r - fmin(j + .5 - top, bottom - j - .5); // more than 0: this row has two round corners
-        uint32_t *row = game_at(0, j);
-        if (dy <= 0 && c.a == 255)
-            for (int i = x0; i < x1; i++) row[i] = c.rgb;
-        else if (dy <= 0)
-            for (int i = x0; i < x1; i++) game_blend(&row[i], c.rgb, c.a);
+    Op *o = op_new(BOX, rect_paint, cut_x(left), cut_y(top), cut_x(right), cut_y(bottom), c);
+    if (o) o->rect.left = left, o->rect.top = top, o->rect.right = right, o->rect.bottom = bottom, o->rect.r = r;
+}
+static void pixels_paint(const Op *o, int y0, int y1) {
+    int w = o->pixels.w, h = o->pixels.h;
+    for (int y = y0, before = -1; y < y1; y++) {
+        uint32_t *to = game_at(0, y);
+        int row = (int)((int64_t)y * h / game.ph);
+        const uint32_t *from = o->pixels.px + (size_t)row * (size_t)w;
+        uint64_t step = ((uint64_t)w << 32) / (uint64_t)game.pw, at = step / 2; // the middle of each point
+        if (row == before) memcpy(to, to - game.pw, (size_t)game.pw * 4);
         else
-            for (int i = x0; i < x1; i++) {
-                double dx = r - fmin(i + .5 - left, right - i - .5), k = dx > 0 ? r - sqrt(dx * dx + dy * dy) + .5 : 1;
-                if (k > 0) game_blend(&row[i], c.rgb, k >= 1 ? c.a : (int)(k * c.a));
-            }
+            for (int x = 0; x < game.pw; x++, at += step) to[x] = from[at >> 32];
+        before = row;
     }
 }
 // A whole picture made by the program, stretched to the window.
 static void game_pixels(ListI *l, int64_t w, int64_t h, int line) {
     game_need(line);
-    if (w < 1 || h < 1 || w > 8192 || h > 8192) fail(line, "a picture can't have the size %lld x %lld", (long long)w, (long long)h);
-    if (l->len != w * h)
-        fail(line, "a picture of %lld x %lld needs %lld colors, but this list has %lld", (long long)w, (long long)h, (long long)(w * h), (long long)l->len);
-    for (int y = 0, before = -1; y < game.ph; y++) {
-        uint32_t *to = game.px + (size_t)y * (size_t)game.pw;
-        int row = (int)((int64_t)y * h / game.ph);
-        if (row == before) memcpy(to, to - game.pw, (size_t)game.pw * 4);
-        else {
-            const int64_t *from = l->data + (int64_t)row * w;
-            uint64_t step = ((uint64_t)w << 32) / (uint64_t)game.pw, at = step / 2; // the middle of each point
-            for (int x = 0; x < game.pw; x++, at += step) to[x] = (uint32_t)from[at >> 32] & 0xffffff;
-        }
-        before = row;
+    picture_check(l, w, h, line);
+    if (ops.pixels_max < (size_t)l->len) {
+        free(ops.pixels);
+        ops.pixels_max = 0;
+        if (!(ops.pixels = malloc((size_t)l->len * 4))) out_of_memory();
+        ops.pixels_max = (size_t)l->len;
     }
+    for (int64_t i = 0; i < l->len; i++) ops.pixels[i] = (uint32_t)l->data[i] & 0xffffff;
+    Op *o = op_all(PIXELS, pixels_paint, (Paint){0, 255});
+    o->pixels.px = ops.pixels, o->pixels.w = (int)w, o->pixels.h = (int)h;
     KEEP(l);
+}
+static void circle_paint(const Op *o, int y0, int y1) {
+    double x = o->circle.x, y = o->circle.y, r = o->circle.r;
+    for (int j = y0; j < y1; j++) {
+        double dy = j + .5 - y, away = (r + 1) * (r + 1) - dy * dy, close_to = (r - 1) * (r - 1) - dy * dy;
+        if (away <= 0) continue;
+        double half = sqrt(away), full = r > 1 && close_to > 0 ? sqrt(close_to) : -1;
+        int x0 = in_range((int)floor(x - half), o->x0, o->x1), x1 = in_range((int)ceil(x + half), o->x0, o->x1);
+        int from = full > 0 ? in_range((int)ceil(x - full), x0, x1) : x1, end = full > 0 ? in_range((int)floor(x + full), from, x1) : x1;
+        uint32_t *row = game_at(0, j);
+        for (int i = x0; i < x1; i++) {
+            if (i == from) i = end; // the middle has no soft edge
+            if (i == x1) break;
+            double dx = i + .5 - x, k = r - sqrt(dx * dx + dy * dy) + .5;
+            if (k > 0) game_blend(&row[i], o->rgb, k >= 1 ? o->a : (int)(k * o->a));
+        }
+        if (from < end) fill(row, from, end, o->rgb, o->a);
+    }
 }
 static void game_circle(double x, double y, double r, Text *paint, int line) {
     game_need(line);
@@ -439,17 +577,8 @@ static void game_circle(double x, double y, double r, Text *paint, int line) {
     double s = game.scale;
     x = game_limit(x) * s, y = game_limit(y) * s, r = game_limit(r) * s;
     if (r <= 0) return;
-    int y0 = cut_y(floor(y - r - 1)), y1 = cut_y(ceil(y + r + 1));
-    for (int j = y0; j < y1; j++) {
-        double dy = j + .5 - y, away = (r + 1) * (r + 1) - dy * dy, close_to = (r - 1) * (r - 1) - dy * dy;
-        if (away <= 0) continue;
-        double half = sqrt(away), full = r > 1 && close_to > 0 ? sqrt(close_to) : -1;
-        int x0 = cut_x(floor(x - half)), x1 = cut_x(ceil(x + half));
-        for (int i = x0; i < x1; i++) {
-            double dx = fabs(i + .5 - x), k = dx < full ? 1 : r - sqrt(dx * dx + dy * dy) + .5; // soft edge
-            if (k > 0) game_blend(game_at(i, j), c.rgb, k >= 1 ? c.a : (int)(k * c.a));
-        }
-    }
+    Op *o = op_new(CIRCLE, circle_paint, cut_x(floor(x - r - 1)), cut_y(floor(y - r - 1)), cut_x(ceil(x + r + 1)), cut_y(ceil(y + r + 1)), c);
+    if (o) o->circle.x = x, o->circle.y = y, o->circle.r = r;
 }
 // The distance from a point to a line that goes from a to b.
 INLINE double game_far(double x, double y, double ax, double ay, double bx, double by) {
@@ -459,13 +588,8 @@ INLINE double game_far(double x, double y, double ax, double ay, double bx, doub
     dy = y - ay - t * dy;
     return sqrt(dx * dx + dy * dy);
 }
-static void game_line(double ax, double ay, double bx, double by, Text *paint, double thick, int line) {
-    game_need(line);
-    Paint c = game_paint(paint, line);
-    double s = game.scale, r = game_limit(thick) * s / 2;
-    ax = game_limit(ax) * s, ay = game_limit(ay) * s, bx = game_limit(bx) * s, by = game_limit(by) * s;
-    if (r <= 0) return;
-    int y0 = cut_y(floor(fmin(ay, by) - r - 1)), y1 = cut_y(ceil(fmax(ay, by) + r + 1));
+static void line_paint(const Op *o, int y0, int y1) {
+    double ax = o->line.ax, ay = o->line.ay, bx = o->line.bx, by = o->line.by, r = o->line.r;
     for (int j = y0; j < y1; j++) {
         // the part of this row that is near the line
         double lo = fmin(ax, bx), hi = fmax(ax, bx), dy = by - ay;
@@ -474,16 +598,27 @@ static void game_line(double ax, double ay, double bx, double by, Text *paint, d
             lo = fmax(lo, m - more);
             hi = fmin(hi, m + more);
         }
-        int x0 = cut_x(floor(lo - r - 1)), x1 = cut_x(ceil(hi + r + 1));
+        double left = floor(lo - r - 1), right = ceil(hi + r + 1);
+        int x0 = left > o->x0 ? (int)fmin(left, o->x1) : o->x0, x1 = right < o->x1 ? (int)fmax(right, x0) : o->x1;
         for (int i = x0; i < x1; i++) {
             double k = r - game_far(i + .5, j + .5, ax, ay, bx, by) + .5;
-            if (k > 0) game_blend(game_at(i, j), c.rgb, k >= 1 ? c.a : (int)(k * c.a));
+            if (k > 0) game_blend(game_at(i, j), o->rgb, k >= 1 ? o->a : (int)(k * o->a));
         }
     }
+}
+static void game_line(double ax, double ay, double bx, double by, Text *paint, double thick, int line) {
+    game_need(line);
+    Paint c = game_paint(paint, line);
+    double s = game.scale, r = game_limit(thick) * s / 2;
+    ax = game_limit(ax) * s, ay = game_limit(ay) * s, bx = game_limit(bx) * s, by = game_limit(by) * s;
+    if (r <= 0) return;
+    Op *o = op_new(LINE, line_paint, cut_x(floor(fmin(ax, bx) - r - 1)), cut_y(floor(fmin(ay, by) - r - 1)), cut_x(ceil(fmax(ax, bx) + r + 1)), cut_y(ceil(fmax(ay, by) + r + 1)), c);
+    if (o) o->line.ax = ax, o->line.ay = ay, o->line.bx = bx, o->line.by = by, o->line.r = r;
 }
 static Text *game_pixel(double x, double y, int line) {
     game_need(line);
     char b[16] = "#000000";
+    draw_here();
     if (x >= 0 && y >= 0 && x < game.w && y < game.h)
         snprintf(b, sizeof b, "#%06x", (unsigned)(*game_at((int)((floor(x) + .5) * game.scale), (int)((floor(y) + .5) * game.scale)) & 0xffffff));
     return t_new(b, 7);
@@ -639,35 +774,42 @@ static double game_text_width(Text *t, double size, int line) {
     return most;
 }
 // A letter ready to be painted. They are kept, because the same ones come back in each image.
-typedef struct {
+struct Drawn {
     double u; // its size
     int c, step; // step: 0 to 3 quarters of a point to the right
     int x, y, w, h;
     uint8_t *a; // how much of each point is covered
-} Drawn;
+    int card_x, card_y, card_age; // its place in the graphics card, see card_letter
+};
 static Drawn glyph_draw(int c, double u, int step) {
     Glyph g = glyph_read(c);
     double r = fmax(u * .85, .55), dx = step / 4.0;
-    Drawn d = {u, c, step, (int)floor(-r - 1), (int)floor(-6 * u - r - 1), 0, 0, NULL};
+    Drawn d = {.u = u, .c = c, .step = step, .x = (int)floor(-r - 1), .y = (int)floor(-6 * u - r - 1)};
     d.w = (int)ceil(dx + g.w * u + r + 1) - d.x;
     d.h = (int)ceil(16 * u + r + 1) - d.y;
     if (!(d.a = calloc((size_t)d.w * (size_t)d.h, 1))) out_of_memory();
-    for (int j = 0; j < d.h; j++) {
-        Seg close_to[160]; // only the lines of the pen that this row can touch
-        int n = 0;
-        double y = d.y + j + .5;
-        for (int k = 0; k < g.n; k++) {
-            Seg q = {(float)(dx + g.s[k].ax * u), (float)(g.s[k].ay * u), (float)(dx + g.s[k].bx * u), (float)(g.s[k].by * u)};
-            if (fminf(q.ay, q.by) - r - 1 < y && fmaxf(q.ay, q.by) + r + 1 > y) close_to[n++] = q;
-        }
-        for (int i = 0; n && i < d.w; i++) {
-            double best = 1e9;
-            for (int k = 0; k < n; k++) best = fmin(best, game_far(d.x + i + .5, y, close_to[k].ax, close_to[k].ay, close_to[k].bx, close_to[k].by));
-            double k = r - best + .5;
-            if (k > 0) d.a[(size_t)j * (size_t)d.w + (size_t)i] = k >= 1 ? 255 : (uint8_t)(k * 255);
-        }
+    for (int n = 0; n < g.n; n++) {
+        Seg q = {(float)(dx + g.s[n].ax * u), (float)(g.s[n].ay * u), (float)(dx + g.s[n].bx * u), (float)(g.s[n].by * u)};
+        // only the points that this line of the pen can touch
+        int x0 = in_range((int)floor(fminf(q.ax, q.bx) - r - 1) - d.x, 0, d.w), x1 = in_range((int)ceil(fmaxf(q.ax, q.bx) + r + 1) - d.x, 0, d.w);
+        int y0 = in_range((int)floor(fminf(q.ay, q.by) - r - 1) - d.y, 0, d.h), y1 = in_range((int)ceil(fmaxf(q.ay, q.by) + r + 1) - d.y, 0, d.h);
+        for (int j = y0; j < y1; j++)
+            for (int i = x0; i < x1; i++) {
+                double k = r - game_far(d.x + i + .5, d.y + j + .5, q.ax, q.ay, q.bx, q.by) + .5;
+                uint8_t *to = &d.a[(size_t)j * (size_t)d.w + (size_t)i], v = k <= 0 ? 0 : k >= 1 ? 255 : (uint8_t)(k * 255);
+                if (v > *to) *to = v;
+            }
     }
     return d;
+}
+static void letter_paint(const Op *o, int y0, int y1) {
+    const Drawn *d = o->letter.d;
+    for (int j = y0; j < y1; j++) {
+        const uint8_t *from = d->a + (size_t)(j - o->letter.y) * (size_t)d->w - o->letter.x;
+        uint32_t *row = game_at(0, j);
+        for (int i = o->x0; i < o->x1; i++)
+            if (from[i]) game_blend(&row[i], o->rgb, from[i] * o->a / 255);
+    }
 }
 static void game_text(Text *t, double x, double y, Text *paint, double size, int line) {
     enum { KEPT = 4096 };
@@ -691,32 +833,25 @@ static void game_text(Text *t, double x, double y, Text *paint, double size, int
         double w = glyph_width(g) * u, at = floor(x * 4 + .5) / 4;
         x += w + 3 * u;
         if (g == ' ' || g == '\t' || at + w + 2 * u + 2 < game.x0 || at - 2 * u - 2 > game.x1 || y + 18 * u + 2 < game.y0 || y - 8 * u - 2 > game.y1) continue;
-        int step = (int)((at - floor(at)) * 4), big = u > 8;
-        Drawn d;
-        if (big) d = glyph_draw(g, u, step);
-        else {
-            uint64_t bits;
-            memcpy(&bits, &u, 8);
-            size_t k = (size_t)((bits ^ (uint64_t)(g * 4 + step) << 32 ^ bits >> 29) * 0x9E3779B97F4A7C15ull >> 52) % KEPT;
-            while (kept[k].a && !(kept[k].u == u && kept[k].c == g && kept[k].step == step)) k = (k + 1) % KEPT;
-            if (!kept[k].a) {
-                if (count > KEPT / 2 || bytes > (size_t)16 << 20) { // full: start again
-                    for (int i = 0; i < KEPT; i++) free(kept[i].a), kept[i].a = NULL;
-                    count = 0, bytes = 0;
-                }
-                kept[k] = glyph_draw(g, u, step);
-                count++;
-                bytes += (size_t)kept[k].w * (size_t)kept[k].h;
+        int step = (int)((at - floor(at)) * 4);
+        uint64_t bits;
+        memcpy(&bits, &u, 8);
+        size_t k = (size_t)((bits ^ (uint64_t)(g * 4 + step) << 32 ^ bits >> 29) * 0x9E3779B97F4A7C15ull >> 52) % KEPT;
+        while (kept[k].a && !(kept[k].u == u && kept[k].c == g && kept[k].step == step)) k = (k + 1) % KEPT;
+        if (!kept[k].a) {
+            if (count > KEPT / 2 || bytes > (size_t)16 << 20) { // full: start again
+                draw_now();
+                for (int i = 0; i < KEPT; i++) free(kept[i].a), kept[i].a = NULL;
+                count = 0, bytes = 0;
             }
-            d = kept[k];
+            kept[k] = glyph_draw(g, u, step);
+            count++;
+            bytes += (size_t)kept[k].w * (size_t)kept[k].h;
         }
-        int x0 = (int)floor(at) + d.x, y0 = (int)y + d.y;
-        for (int j = cut_y(y0); j < cut_y(y0 + d.h); j++)
-            for (int i = cut_x(x0); i < cut_x(x0 + d.w); i++) {
-                int k = d.a[(size_t)(j - y0) * (size_t)d.w + (size_t)(i - x0)];
-                if (k) game_blend(game_at(i, j), c.rgb, k * c.a / 255);
-            }
-        if (big) free(d.a);
+        Drawn *d = &kept[k];
+        int x0 = (int)floor(at) + d->x, y0 = (int)y + d->y;
+        Op *o = op_new(LETTER, letter_paint, cut_x(x0), cut_y(y0), cut_x(x0 + d->w), cut_y(y0 + d->h), c);
+        if (o) o->letter.d = d, o->letter.x = x0, o->letter.y = y0;
     }
 }
 

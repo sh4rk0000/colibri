@@ -39,7 +39,7 @@ const page = {
     }
   },
   game_text(k, p, n) { if (game) { const at = game.call.set_text(k, n); game.bytes(at, n).set(memory().subarray(p, p + n)); } },
-  game_colors(p, n) { if (game) { const at = game.call.set_pixels(n); game.bytes(at, n * 8).set(memory().subarray(p, p + n * 8)); } },
+  game_list(p, n) { if (game) { const at = game.call.set_pixels(n); game.bytes(at, n * 8).set(memory().subarray(p, p + n * 8)); } },
   game(p, n, numbers, count, gives) {
     if (!game) { give("this browser is too old to show a window here: it needs Chrome or Edge 137, Firefox 153, Safari 27, or a newer one"); return -1; }
     const c = game.call;
@@ -70,6 +70,8 @@ const host = {
     copy(at, n) { clip = game.text(at, n); postMessage({ copy: clip }); },
     paste: () => (game.give(clip), 1),
     sound: () => { sound = sound || setInterval(play, 20); },
+    // no graphics card here: the processor draws
+    ...Object.fromEntries(["start", "picture", "forget", "letter", "begin", "run", "read", "write", "show"].map(n => ["card_" + n, () => 0])),
   },
 };
 function play() {

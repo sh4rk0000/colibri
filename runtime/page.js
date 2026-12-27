@@ -209,6 +209,7 @@
             copy: (at, n) => win.copy(program.text(at, n)),
             paste: () => (program.give(win.paste()), 1),
             sound: () => win.sound(),
+            ...(window.makeCard ? makeCard({ bytes: (at, n) => program.bytes(at, n), text: (at, n) => program.text(at, n), paint: win.paint }) : {}),
         },
     };
     machine(bytesOf($("program").textContent), files, host).then(

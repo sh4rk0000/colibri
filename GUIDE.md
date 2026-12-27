@@ -253,6 +253,142 @@ A package is a program like yours: it can read and delete files. Only add those 
 
 **Make yours:** put `hello.coli` in a GitHub project named `hello` (or `coli-hello`). That's all: `coli add you/hello`. If it needs other packages, leave its `packages.txt` next to it.
 
+## Use every core of the computer
+
+Put `parallel` in front of a one-line list, and all the cores share the work. The results come back in the right order.
+
+```python coli
+func work(n)
+    total = 0
+    for i in 1 to n
+        total += i % 7
+    return total
+
+results = parallel [work(n * 1000) for n in 1 to 100]
+print(sum(results))
+```
+
+It is worth it when each turn takes some time, or waits for the Internet: `pages = parallel [web.get(a) for a in addresses]`.
+
+Inside, a function can read everything, but only change what it made itself. Give the result with `return`. Colibri checks it, so the cores can never disturb each other.
+
+## The Internet: `web`
+
+```python
+import web
+
+page = web.get("https://example.com")
+answer = web.post("https://example.com/form", "name=Zoe")
+web.download("https://example.com/cat.png", "cat.png")
+secret = web.get("https://example.com/me", {"Authorization": "Bearer 1234"})
+print(web.encode("two words"))          # safe inside an address: two%20words
+```
+
+A page that doesn't answer is an error, that `try` can catch. `web` uses the program `curl`, that Windows, Mac and most Linux systems have.
+
+## JSON: `json`
+
+```python coli
+import json
+
+data = json.read("\{\"name\": \"Zoe\", \"friends\": [\{\"name\": \"Max\", \"age\": 12\}]\}")
+print(data.text("name"), data.number("friends.0.age"))
+for friend in data.items("friends")
+    print(friend.text("name"))
+if data.has("email")
+    print(data.text("email"))
+
+thing Save
+    level = 3
+    items = ["sword"]
+print(json.write(Save()))               # any value, also lists, maps and things
+```
+
+| | |
+|---|---|
+| `json.read(text)` `json.load(file)` | from a text, from a file |
+| `text(place)` `number(place)` `bool(place)` | a value, at a place like `"friends.0.name"` |
+| `items(place)` `keys(place)` | all that is in a list, the names in an object |
+| `has(place)` `get(place)` | is it there, this part only |
+| `json.write(x)` `json.save(file, x)` | to a text, to a file |
+
+## Other computers: `net`
+
+A message is a line of text. The server waits for the next news, from anybody:
+
+```python
+import net
+
+server = net.server(4000)
+repeat
+    client = server.next()
+    if client.news == "joined"
+        client.send("Welcome!")
+    elif client.news == "message"
+        server.send_all("somebody says {client.text}")
+    elif client.news == "left"
+        print("bye")
+```
+
+```python
+import net
+
+c = net.connect("192.168.1.20", 4000)
+c.send("hello")
+print(c.read())
+c.close()
+```
+
+| | |
+|---|---|
+| `c.send(text)` `c.read()` | one message |
+| `c.write(text)` `c.read_some()` | exactly these letters, for other protocols |
+| `c.read(0.5)` `server.next(0.5)` | wait for half a second at most: then the text, or the `news`, is `""` |
+| `c.open` `c.host` `c.name` | still there? its address, and a name that you choose |
+| `server.clients` `server.send_all(text)` | everybody |
+| `net.server(4000, "127.0.0.1")` | for this computer only |
+
+UDP is faster, but a packet can get lost. Good for the positions in a game:
+
+```python
+u = net.udp(5000)                       # without a number, the system chooses one
+u.send("192.168.1.20", 5000, "x=12")
+p = u.read()
+print(p.text, p.host, p.port)
+```
+
+## Windows and games: `game`
+
+```python coli
+import game
+
+game.open("My game", 800, 600)
+x = 400
+while game.running()                    # 60 times per second, until the window is closed
+    if game.key("left")
+        x -= 5
+    if game.key("right")
+        x += 5
+    game.clear("black")
+    game.circle(x, 300, 20, "red")
+    game.text("Use the arrows", 20, 20)
+```
+
+| | |
+|---|---|
+| `clear(color)` | paint everything |
+| `rect(x, y, width, height, color)` `circle(x, y, radius, color)` | shapes |
+| `line(x1, y1, x2, y2, color, thick)` | a line |
+| `text(t, x, y, color, size)` `text_width(t, size)` | letters |
+| `image("cat.png", x, y, scale)` `image_width(file)` `image_height(file)` | a PNG picture |
+| `key("left")` `pressed("space")` | is it down, did it go down just now |
+| `mouse_x()` `mouse_y()` `mouse_down()` `clicked()` | the mouse |
+| `sound("jump.wav")` `beep(440, 0.1)` | sounds |
+| `touch(x1, y1, w1, h1, x2, y2, w2, h2)` | do two rectangles touch? |
+| `pixel(x, y)` `close()` | the color of a point, close the window |
+
+(0, 0) is the top left corner. A color is a name, or `"#ff8800"`, or `"#ff880080"` to see through. See [`examples/flappy.coli`](examples/flappy.coli) for a whole game.
+
 ## Every ready-to-use function
 
 | | |
@@ -277,6 +413,7 @@ A package is a program like yours: it can read and delete files. Only add those 
 
 ## Good to know
 
+- Names like `web` and `game` come with Colibri: `import game` works even next to your own `game.coli`. For yours, write `import "./game"`.
 - Whole numbers go up to about 9 billion billion. Past that, the program stops with an error instead of giving a wrong result.
 - Decimal numbers show 15 digits at most.
 - A function that nobody calls is not fully checked. `coli check` tells you which ones.

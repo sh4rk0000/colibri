@@ -1092,7 +1092,7 @@ static void sys_open(const char *title, int line) {
     x_write(pen, sizeof pen);
     uint32_t utf8 = x_atom("UTF8_STRING"), protocols = x_atom("WM_PROTOCOLS");
     x11.close_atom = x_atom("WM_DELETE_WINDOW");
-    x_property(39, 31, 8, title, (uint32_t)strlen(title));
+    x_property(39, utf8, 8, title, (uint32_t)strlen(title));
     x_property(x_atom("_NET_WM_NAME"), utf8, 8, title, (uint32_t)strlen(title));
     x_property(protocols, 4, 32, &x11.close_atom, 1);
     uint32_t w = (uint32_t)game.w, h = (uint32_t)game.h, hints[18] = {1 << 4 | 1 << 5, 0, 0, 0, 0, w, h, w, h}; // the size can't change

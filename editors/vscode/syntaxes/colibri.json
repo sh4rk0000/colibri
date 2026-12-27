@@ -162,7 +162,7 @@
     },
     {
       "name": "keyword.control.colibri",
-      "match": "\\b(if|else|elif|while|repeat|for|return|break|continue|try|catch|global)\\b"
+      "match": "\\b(if|else|elif|while|repeat|for|return|break|continue|try|catch|global|parallel)\\b"
     },
     {
       "name": "keyword.operator.word.colibri",

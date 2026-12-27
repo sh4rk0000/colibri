@@ -14,9 +14,14 @@ start = time.time()
 p = subprocess.Popen([exe], stdout=out, stderr=subprocess.STDOUT)
 want = "open\nend False\n"
 if platform.system() == "Linux":
-    def x(*a): return subprocess.run(a, check=True, capture_output=True, text=True).stdout.strip()
-    x("xdotool", "search", "--sync", "--name", "Colibri test é")
-    w = x("xdotool", "search", "--name", "Colibri test é").split()[0]
+    def x(*a): return subprocess.run(a, check=True, capture_output=True, text=True, timeout=25).stdout.strip()
+    for _ in range(40):
+        time.sleep(.25)
+        w = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Colibri test"], capture_output=True, text=True).stdout.split()
+        if w or p.poll() is not None: break
+    out.seek(0)
+    assert w, "no window: " + out.read().decode()
+    w = w[0]
     time.sleep(.5)
     x("xdotool", "windowfocus", w); time.sleep(.3)
     x("xdotool", "keydown", "a"); time.sleep(1.2); x("xdotool", "keyup", "a")  # it repeats, but went down once

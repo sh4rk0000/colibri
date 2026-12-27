@@ -12,7 +12,7 @@ A tiny programming language that compiles to small native programs for Windows, 
 ![Windows, Linux, Mac](https://img.shields.io/badge/makes-Windows%20%C2%B7%20Linux%20%C2%B7%20Mac-00a888?style=flat)
 [![MIT license](https://img.shields.io/badge/license-MIT-00a888?style=flat)](LICENSE)
 
-[**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**Guide en français**](GUIDE.fr.md)
+[**Try it in your browser**](https://sh4rk0000.github.io/colibri/) · [**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**Guide en français**](GUIDE.fr.md)
 
 </div>
 
@@ -134,6 +134,23 @@ catch error                          # nothing crashes
     print(color("Oops: {error}", "red"))
 ```
 
+**Everything is included**
+
+```python
+import web
+import json
+import net
+import game
+
+page = web.get("https://example.com")                       # the Internet
+name = json.read(page).text("user.name")                    # JSON
+server = net.server(4000)                                   # TCP and UDP, server and client
+game.open("My game", 800, 600)                              # a window, to draw and to play
+pages = parallel [web.get(a) for a in addresses]            # on every core of the computer
+```
+
+[A whole game](examples/flappy.coli), [a chat](examples/chat.coli) and [the weather](examples/weather.coli) are in the [examples](examples), and each one becomes a small program for Windows, Linux and Mac.
+
 **The same thing, with less around it**
 
 <table>
@@ -236,6 +253,8 @@ Ready to use: [`table`, `chart`, `csv` and `stats`](packages). A package is only
 
 Apple M4, best of 5 runs (one run for Python), Rust with `opt-level=3`. The [three versions](bench) use the same algorithm and are written simply: an expert could make some of the Rust ones faster. Colibri always checks that whole numbers don't overflow, Rust doesn't by default. Try it with `python3 bench/run.py`.
 
+All this uses one core. With [`parallel`](GUIDE.md#use-every-core-of-the-computer), counting prime numbers went 4.7 times faster on the same computer (4 fast cores, 6 slow ones).
+
 </details>
 
 ## How it works
@@ -265,10 +284,13 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Colors in VS Code
 - [x] Ready-to-use downloads, without Rust or Zig to install
 - [x] Packages: get and `import` what others made
-- [ ] Loops that use every core of the processor
-- [ ] A page to try it in the browser
-- [ ] Network
-- [ ] Graphics and games
+- [x] Loops that use every core of the processor
+- [x] [A page to try it in the browser](https://sh4rk0000.github.io/colibri/)
+- [x] The Internet, JSON, TCP and UDP
+- [x] Windows, drawing and games
+- [ ] Colibri in the store of VS Code
+- [ ] Games in the browser
+- [ ] More official packages
 
 Ideas and bug reports are welcome in the [issues](../../issues). A good report has the `.coli` file and what you expected.
 

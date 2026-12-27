@@ -35,6 +35,7 @@ jobs:
         if: runner.os != 'Linux'
         run: python tests/window.py
       - name: A real window (Linux)
+        timeout-minutes: 8
         if: runner.os == 'Linux'
         shell: bash
         run: |

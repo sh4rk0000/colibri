@@ -148,6 +148,11 @@ fn it_saves_and_runs() {
     let wrong = b.post("api/check?name=first.coli&language=fr", "print(1)\nprint(xy)\n");
     assert!(wrong.starts_with("{\"mistake\":{\"line\":2,\"column\":7,\"message\":\"`xy` n'existe pas"), "{wrong}");
 
+    // step by step, with the files of the folder
+    let steps = b.post("api/steps?name=first.coli&language=fr", "0.5 1000 0 50 2026-12-27\0t = read_file(\"first.coli\")\nn = ask(\"é? \")\nprint([1][5])\n\0Zoé");
+    assert!(steps.starts_with("{\"steps\":[{\"line\":1,") && steps.contains("{\"name\":\"t\",\"kind\":\"text\",\"value\":\"\\\"print(4)") && steps.contains("\"end\":\"fail\",\"line\":3,\"file\":0,\"message\":\"il n'y a pas"), "{steps}");
+    assert!(b.post("api/steps?name=../a.coli", "").starts_with("{\"error\":"));
+
     // the text of the page runs, not the one of the file; what is shown comes at once
     let run = |name: &str, program: &str| BufReader::new(b.send(&format!("POST {}api/run?name={name}", b.base), &format!("Host: {}\r\n", b.host), program));
     let next = |r: &mut BufReader<TcpStream>| loop {
@@ -206,7 +211,7 @@ fn the_page_is_whole() {
             assert!(given == real, "{f} is not in PAGE (src/blocks.rs)");
         }
     }
-    assert!(all.len() > 30 && size < 210_000, "{} files, {size} bytes", all.len());
+    assert!(all.len() > 30 && size < 225_000, "{} files, {size} bytes", all.len());
     assert!(b.get("icon.svg").starts_with(b"<svg"));
 }
 

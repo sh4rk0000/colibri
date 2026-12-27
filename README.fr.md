@@ -42,6 +42,9 @@ coli new hello
 |:--|:--|
 | `coli new hello` | crée un dossier avec un premier programme |
 | `coli run game.coli` | lance le programme |
+| `coli watch game.coli` | pareil, et le relance à chaque fois que tu enregistres |
+| `coli step game.coli` | le montre ligne par ligne, avec ses variables |
+| `coli speed game.coli` | dit quelles lignes prennent le temps |
 | `coli build game.coli` | crée les programmes pour Windows, Linux et Mac |
 | `coli build --web game.coli` | crée une page web qui le fait marcher |
 | `coli blocks` | ouvre Blockibri |
@@ -54,6 +57,8 @@ coli new hello
 `coli build --web game.coli` crée une seule page web qui fait marcher ton jeu dans tous les navigateurs récents : mets-la sur GitHub Pages ou itch.io, ou envoie juste le fichier. [Des jeux à essayer](https://sh4rk0000.github.io/colibri/games.html).
 
 `coli find jeux` cherche des paquets, et [la page Paquets](https://sh4rk0000.github.io/colibri/packages/) les montre tous avec leurs fonctions et leur programme : dates, menus, dés, cartes en carrés, Markdown... Pour partager le tien, donne à ton projet GitHub le sujet `colibri-package`.
+
+`coli watch` relance ton programme à chaque fois que tu enregistres, `coli step` le montre ligne par ligne avec ses variables, même en arrière, et `coli speed` dit quelle ligne est lente.
 
 Le premier `coli run` ou `coli build` prend quelques secondes, les suivants moins d'une.
 

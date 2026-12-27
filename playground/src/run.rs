@@ -20,6 +20,16 @@ pub trait World {
     fn web(&mut self, address: &str, method: &str, headers: &str, data: &str) -> Result<String, String>;
     /// A function of the module `game`, like "rect". Gives a number and some texts.
     fn game(&mut self, name: &str, a: Game) -> Result<(f64, Vec<String>), String>;
+    /// What is on the disk and that the program didn't write itself (that stays in memory).
+    /// 'r': the text of a file, 'd': nothing if this folder exists, 'l': the names in a folder.
+    fn disk(&mut self, _what: char, _name: &str) -> Option<Vec<String>> {
+        None
+    }
+}
+/// Somebody who looks at the program line by line (see src/trace.rs).
+pub trait Steps<W> {
+    /// Before each line. False: stop the program there.
+    fn step(&mut self, run: &Run<W>, at: Pos) -> bool;
 }
 /// What a function of `game` takes, and the letter of what it gives (see Native).
 #[derive(Default)]
@@ -126,10 +136,17 @@ pub struct Run<'a, W> {
     depth: u32,
     at_line: u32,
     files: HashMap<String, String>,
+    /// real files that the program deleted
+    gone: Vec<String>,
     folders: Vec<String>,
     args: Vec<String>,
     /// steps since the output was shown
     out: String,
+    pub steps: Option<Box<dyn Steps<W> + 'a>>,
+    /// Only with `steps`: the functions that are running, with the line that called each one, and the
+    /// names of the variables that have a value.
+    calls: Vec<(Here, Pos)>,
+    names: RefCell<HashMap<(usize, usize), String>>,
 }
 #[derive(Clone)]
 struct Here {
@@ -259,6 +276,20 @@ fn same(a: &V, b: &V, depth: u32) -> bool {
         _ => false,
     }
 }
+impl V {
+    pub fn kind(&self) -> K {
+        match self {
+            V::I(_) => K::I,
+            V::F(_) => K::F,
+            V::B(_) => K::B,
+            V::T(_) => K::T,
+            V::L(_) => K::L,
+            V::M(_) => K::M,
+            V::O(_) => K::O,
+            V::N(_) => K::N,
+        }
+    }
+}
 impl List {
     fn new(kind: K, v: Vec<V>) -> V {
         V::L(Rc::new(List { kind, v: RefCell::new(v) }))
@@ -322,14 +353,18 @@ impl<'a, W: World> Run<'a, W> {
             depth: 0,
             at_line: 0,
             files: HashMap::new(),
+            gone: vec![],
             folders: vec![],
             args,
             out: String::new(),
+            steps: None,
+            calls: vec![],
+            names: Default::default(),
         }
     }
     #[inline(never)]
     pub fn run(&mut self) -> End {
-        self.vars = vec![V::I(0); self.kinds[0].len()];
+        self.make_room(0);
         let prog = self.prog.clone();
         let r = self.block(&Here { inst: 0, base: 0, this: None }, &prog.main);
         self.flush();
@@ -339,6 +374,95 @@ impl<'a, W: World> Run<'a, W> {
             Err(Stop::NoAnswer) => End::NoAnswer,
             _ => End::Done,
         }
+    }
+    /// For the variables of a function. When somebody looks, those without a value yet can be recognized:
+    /// they have the wrong kind.
+    fn make_room(&mut self, inst: usize) {
+        let looked = self.steps.is_some();
+        self.vars.extend(self.kinds[inst].iter().map(|k| if looked && *k == K::I { V::F(0.0) } else { V::I(0) }));
+    }
+    #[inline(never)]
+    fn step(&mut self, at: Pos) -> R<()> {
+        if self.prog.included[at.file as usize] {
+            return Ok(());
+        }
+        self.calls.truncate(self.depth as usize); // a `catch` leaves several functions at once
+        let mut s = self.steps.take().unwrap();
+        let go = s.step(self, at);
+        self.steps = Some(s);
+        if go { Ok(()) } else { Err(Stop::Quit) }
+    }
+    pub fn depth(&self) -> usize {
+        self.calls.len()
+    }
+    /// The functions that are running, the oldest first, with the line that called them.
+    pub fn calls(&self) -> Vec<(String, Pos)> {
+        let name = |h: &Here| match &self.c.insts[h.inst].code {
+            Code::Func(f) => h.this.as_ref().map_or(String::new(), |o| self.c.things[o.thing].ast.name.clone() + ".") + &f.name,
+            _ => String::new(),
+        };
+        self.calls.iter().map(|c| (name(&c.0), c.1)).collect()
+    }
+    /// The variables of the main program (0) or of one of `calls` (1 is the first), with their values.
+    pub fn variables(&self, call: usize) -> Vec<(String, V)> {
+        let main = Here { inst: 0, base: 0, this: None };
+        let h = if call == 0 { &main } else { &self.calls[call - 1].0 };
+        let names = self.names.borrow();
+        let mut all: Vec<_> = h.this.iter().map(|o| ("self".to_string(), V::O(o.clone()))).collect();
+        for (i, k) in self.kinds[h.inst].iter().enumerate() {
+            let v = &self.vars[h.base + i];
+            let param = || match &self.c.insts[h.inst].code {
+                Code::Func(f) => self.c.insts[h.inst].params.iter().position(|p| *p == i).map(|p| f.params[p].name.clone()),
+                _ => None,
+            };
+            // like `ui.letters`: it belongs to a module that comes with Colibri
+            let ours = |n: &String| n.split_once('.').is_some_and(|(m, _)| crate::included::find(std::path::Path::new(m)).is_some());
+            if let (true, Some(n)) = (v.kind() == *k, names.get(&(h.inst, i)).cloned().or_else(param).filter(|n| !ours(n))) {
+                all.push((n, v.clone()));
+            }
+        }
+        all
+    }
+    /// What is in a list, a map or a thing.
+    pub fn inside(&self, v: &V, most: usize) -> Vec<(String, V)> {
+        match v {
+            V::L(l) => l.v.borrow().iter().take(most).enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect(),
+            V::M(m) => m.m.borrow().v.iter().flatten().take(most).map(|(k, x)| (self.brief(&unkey(k), 60), x.clone())).collect(),
+            V::O(o) => self.c.things[o.thing].ast.fields.iter().zip(o.f.borrow().iter()).map(|(f, x)| (f.0.clone(), x.clone())).collect(),
+            _ => vec![],
+        }
+    }
+    /// The value as a program writes it, but not more than about `most` letters.
+    pub fn brief(&self, v: &V, most: usize) -> String {
+        let mut s = String::new();
+        self.write_brief(&mut s, v, most, 0);
+        if s.len() > most + 3 && !s.ends_with("...") {
+            s = cut(&s, most).to_string() + "...";
+        }
+        s
+    }
+    fn write_brief(&self, s: &mut String, v: &V, most: usize, depth: u32) {
+        let (open, close) = match v {
+            V::L(_) => ("[".to_string(), "]"),
+            V::M(_) => ("{".to_string(), "}"),
+            V::O(o) => (self.c.things[o.thing].ast.name.rsplit('.').next().unwrap().to_string() + "(", ")"),
+            v => return self.write(s, v, 1),
+        };
+        *s += &open;
+        for (i, (name, x)) in self.inside(v, most / 2 + 1).iter().enumerate() {
+            if s.len() > most || depth > 4 {
+                *s += "...";
+                return;
+            }
+            *s += if i > 0 { ", " } else { "" };
+            match v {
+                V::M(_) => *s += &(name.clone() + ": "),
+                V::O(_) => *s += &(name.clone() + "="),
+                _ => {}
+            }
+            self.write_brief(s, x, most, depth + 1);
+        }
+        *s += close;
     }
     fn flush(&mut self) {
         if !self.out.is_empty() {
@@ -540,7 +664,15 @@ impl<'a, W: World> Run<'a, W> {
 
     #[inline(never)]
     fn slot(&self, h: &Here, id: u32, name: &str) -> Place {
-        match self.c.insts[h.inst].vars[&id] {
+        let var = self.c.insts[h.inst].vars[&id];
+        if self.steps.is_some() {
+            match var {
+                VarRef::Local(i) => drop(self.names.borrow_mut().entry((h.inst, i)).or_insert_with(|| name.into())),
+                VarRef::Global(i) => drop(self.names.borrow_mut().entry((0, i)).or_insert_with(|| name.into())),
+                VarRef::Field => {}
+            }
+        }
+        match var {
             VarRef::Local(i) => Place::Var(h.base + i, self.kinds[h.inst][i]),
             VarRef::Global(i) => Place::Var(i, self.kinds[0][i]),
             VarRef::Field => {
@@ -626,6 +758,9 @@ impl<'a, W: World> Run<'a, W> {
     #[inline(never)]
     fn block(&mut self, h: &Here, b: &[Stmt]) -> R<()> {
         for s in b {
+            if self.steps.is_some() {
+                self.step(s.at)?;
+            }
             match &s.kind {
                 Do::Return(Some(e)) => {
                     let v = self.any(h, e)?.expect("a value");
@@ -649,12 +784,16 @@ impl<'a, W: World> Run<'a, W> {
         Err(Stop::Return(Some(self.conv(v, k, line)?)))
     }
     /// One turn of a loop: false to stop it.
-    fn turn(&mut self, h: &Here, b: &[Stmt]) -> R<bool> {
+    fn turn(&mut self, h: &Here, b: &[Stmt], at: Pos) -> R<bool> {
         match self.block(h, b) {
-            Err(Stop::Break) => Ok(false),
-            Err(Stop::Continue) | Ok(()) => Ok(true),
-            Err(e) => Err(e),
+            Err(Stop::Break) => return Ok(false),
+            Err(Stop::Continue) | Ok(()) => {}
+            Err(e) => return Err(e),
         }
+        if self.steps.is_some() {
+            self.step(at)?; // back to the first line of the loop
+        }
+        Ok(true)
     }
     #[inline(never)]
     fn stmt(&mut self, h: &Here, s: &Stmt) -> R<()> {
@@ -701,20 +840,20 @@ impl<'a, W: World> Run<'a, W> {
             }
             Do::While(c, b) => {
                 while yes(&self.expr(h, c)?) {
-                    if !self.turn(h, b)? {
+                    if !self.turn(h, b, s.at)? {
                         break;
                     }
                 }
             }
-            Do::Repeat(None, b) => while self.turn(h, b)? {},
+            Do::Repeat(None, b) => while self.turn(h, b, s.at)? {},
             Do::Repeat(Some(n), b) => {
                 for _ in 0..self.int(h, n)? {
-                    if !self.turn(h, b)? {
+                    if !self.turn(h, b, s.at)? {
                         break;
                     }
                 }
             }
-            Do::For(names, e, b) => self.each(h, names, e, &mut |r| r.turn(h, b))?,
+            Do::For(names, e, b) => self.each(h, names, e, &mut |r| r.turn(h, b, s.at))?,
             Do::Return(None) => return Err(Stop::Return(None)),
             Do::Break => return Err(Stop::Break),
             Do::Continue => return Err(Stop::Continue),
@@ -1172,8 +1311,17 @@ impl<'a, W: World> Run<'a, W> {
         let args = self.values(h, i, n, a, e)?;
         let Code::Func(f) = &self.c.insts[i].code else { unreachable!() };
         let base = self.enter(i, f, args, e)?;
-        let r = self.block(&Here { inst: i, base, this }, &f.body);
+        let inside = Here { inst: i, base, this };
+        self.follow(&inside, e.at);
+        let r = self.block(&inside, &f.body);
         self.after(base, r)
+    }
+    /// For `steps`: this function starts.
+    fn follow(&mut self, h: &Here, at: Pos) {
+        if self.steps.is_some() {
+            self.calls.truncate(self.depth as usize - 1);
+            self.calls.push((h.clone(), at));
+        }
     }
     #[inline(never)]
     fn after(&mut self, base: usize, r: R<()>) -> R<Option<V>> {
@@ -1226,7 +1374,9 @@ impl<'a, W: World> Run<'a, W> {
             args[0] = Some(item);
             self.others(h, i, &mut args)?;
             let base = self.enter(i, code, args, e)?;
-            let r = self.block(&Here { inst: i, base, this: f.this.clone() }, &code.body);
+            let inside = Here { inst: i, base, this: f.this.clone() };
+            self.follow(&inside, e.at);
+            let r = self.block(&inside, &code.body);
             let key = self.after(base, r)?;
             keys.push(self.result(h, e, key)?.expect("a value"));
         }
@@ -1250,7 +1400,7 @@ impl<'a, W: World> Run<'a, W> {
             return bad(f.at.code(), "a function calls itself too many times without stopping");
         }
         let base = self.vars.len();
-        self.vars.resize(base + self.kinds[i].len(), V::I(0));
+        self.make_room(i);
         for (p, v) in self.c.insts[i].params.iter().zip(args) {
             self.vars[base + p] = self.conv(v.unwrap(), self.kinds[i][*p], 0)?;
         }
@@ -1457,6 +1607,7 @@ impl<'a, W: World> Run<'a, W> {
             }
             "read_file" => {
                 let f = self.txt(h, x.unwrap())?;
+                self.fetch(&f);
                 match self.files.get(&*f) {
                     Some(t) => text(t.strip_prefix('\u{feff}').unwrap_or(t)),
                     None => return bad(line, format!("can't read the file \"{}\" (No such file or directory)", long(&f))),
@@ -1466,9 +1617,10 @@ impl<'a, W: World> Run<'a, W> {
                 let f = self.txt(h, &a.list[0])?;
                 let v = self.txt(h, &a.list[1])?;
                 let folder = f.rsplit_once('/').map_or("", |x| x.0);
-                if !folder.is_empty() && folder != "." && !self.folders.iter().any(|x| x == folder) || self.folders.iter().any(|x| **x == *f) {
+                if !folder.is_empty() && !self.is_folder(folder) || self.is_folder(&f) {
                     return bad(line, format!("can't write the file \"{}\" (No such file or directory)", long(&f)));
                 }
+                self.fetch(&f);
                 let old = self.files.entry(f.to_string()).or_default();
                 if n == "write_file" {
                     old.clear();
@@ -1478,14 +1630,17 @@ impl<'a, W: World> Run<'a, W> {
             }
             "file_exists" => {
                 let f = self.txt(h, x.unwrap())?;
+                self.fetch(&f);
                 V::B(self.files.contains_key(&*f))
             }
             "folder_exists" => {
                 let f = self.txt(h, x.unwrap())?;
-                V::B(&*f == "." || self.folders.iter().any(|x| **x == *f))
+                V::B(self.is_folder(&f))
             }
             "delete_file" => {
                 let f = self.txt(h, x.unwrap())?;
+                self.fetch(&f);
+                self.gone.push(f.to_string());
                 if self.files.remove(&*f).is_none() {
                     return bad(line, format!("can't delete the file \"{}\" (No such file or directory)", long(&f)));
                 }
@@ -1505,17 +1660,32 @@ impl<'a, W: World> Run<'a, W> {
             }
             "list_files" => {
                 let f = self.txt(h, x.unwrap())?;
-                if &*f != "." && !self.folders.iter().any(|x| **x == *f) {
+                if !self.is_folder(&f) {
                     return bad(line, format!("the folder \"{}\" doesn't exist", long(&f)));
                 }
                 let start = if &*f == "." { String::new() } else { format!("{f}/") };
                 let all = self.files.keys().chain(&self.folders);
                 let mut v: Vec<&str> = all.filter_map(|x| x.strip_prefix(&start)).filter(|x| !x.contains('/')).collect();
+                let real = self.world.disk('l', &f).unwrap_or_default();
+                v.extend(real.iter().map(|x| x.as_str()).filter(|x| !self.gone.contains(&(start.clone() + x))));
                 v.sort();
+                v.dedup();
                 List::new(K::T, v.into_iter().map(text).collect())
             }
             _ => unreachable!("builtin {n}"),
         }))
+    }
+
+    /// Takes a file of the disk in memory, if there is one.
+    fn fetch(&mut self, name: &str) {
+        if !self.files.contains_key(name) && !self.gone.iter().any(|g| g == name) {
+            if let Some(t) = self.world.disk('r', name) {
+                self.files.insert(name.into(), t.concat());
+            }
+        }
+    }
+    fn is_folder(&mut self, name: &str) -> bool {
+        name == "." || self.folders.iter().any(|x| x == name) || self.world.disk('d', name).is_some()
     }
 
     /// The functions under the modules that come with Colibri.

@@ -745,6 +745,63 @@ Tab, Enter, Space and the arrows work everywhere, and a page that is too long sc
 | `fail("why")` | stop with an error |
 | `args()` `quit()` | words given at the start, stop |
 
+## Change it while it runs
+
+`coli watch game.coli` runs a program, and starts it again each time that you save it. The files that it imports count too, and the pictures, the sounds and the pages that it names.
+
+- While there is a mistake, it is shown once, and the last version that worked goes on.
+- A window opens again at the same place, and the keyboard stays in your editor. The program starts from its beginning.
+- With `web.serve`, the pages that are open load themselves again.
+- Ctrl+C stops everything.
+
+## See each line: step by step
+
+`coli step game.coli` stops before each line, and shows the values of the variables. A star means that a value has just changed.
+
+```
+    1  func twice(n)                                in twice, called on line 7
+>   2      r = n * 2                                * n = 1
+    3      return r                                 the main program
+    4                                                 total = 0
+    5  total = 0                                      i = 1
+    6  for i in 1 to 3
+    7      total += twice(i)
+```
+
+| | |
+|:--|:--|
+| Enter, or ↓ | the next line |
+| `i`, or → | into the function that this line calls |
+| `o` | out of this function |
+| `b`, or ← | back: yes, you can go back |
+| `12` then Enter | go to line 12 |
+| `g` | go on to the end, or to the mistake. Another key stops it on the way |
+| `q` | quit |
+
+In Blockibri, the button with the stairs does the same: the block that runs lights up, from the speed of a snail to the one of a hare. In VS Code, choose "Step by step" in the menu next to the ▷ button, and click in the margin where you want to stop.
+
+Step by step, a program can't do everything: the files that it writes stay in memory, `wait` doesn't wait, the window of a game is not shown, and `web.serve`, `net` and `store` don't work.
+
+## See what is slow
+
+`coli speed game.coli` runs a program as fast as always, then says where the time goes:
+
+```
+game.coli ran for 344 ms, with 341 ms of work.
+
+  line 6    81%  █████████   if x in seen
+  line 23   13%  ██          words.add("word {i}")
+  line 15    4%  █           total += i * i % 7
+
+Memory: 199 MB made. It was cleaned 2 times, and that took 2% of the time.
+  line 23   99%   197 MB  words.add("word {i}")
+
+To make it faster:
+  line 6   `seen` is a list, so `in` looks at its items one after the other. A map finds at once: seen[x] = true to put x in it, then `x in seen`
+```
+
+The time that a program spends waiting, for an answer or for `wait`, is not work. With `parallel`, the work of all the cores is added. For a game, you also get the time of each image, and the slowest ones: close the window to see the result. Ctrl+C works too.
+
 ## Tidy your program
 
 `coli tidy game.coli` puts the spaces in order: 4 for each level, one around `=` and `+`, one after a comma, an empty line between long functions. `coli tidy .` does all the programs of a folder.

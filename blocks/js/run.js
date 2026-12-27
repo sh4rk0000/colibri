@@ -6,18 +6,20 @@ import { click } from "./edit.js";
 import * as M from "./model.js";
 import { $, el, icon, t } from "./ui.js";
 import * as stage from "./stage.js";
+import { Steps } from "./steps.js";
 
 const MOST = 60000; // only the end of a very long result is kept
 
 export class Result {
   constructor(app) {
     this.app = app;
+    this.steps = new Steps(app, this);
     this.clear();
     $("ask").onsubmit = e => {
       e.preventDefault();
       if (!this.going) return;
       const a = $("answer").value.replace(/\0/g, "");
-      this.say("me", a + "\n");
+      if (this.going !== this.steps) this.say("me", a + "\n");
       if (!onComputer) $("ask").hidden = true;
       $("answer").value = "";
       this.state(t("running"));
@@ -29,6 +31,8 @@ export class Result {
   clear() {
     this.room = 0;
     stage.hide();
+    $("steps").hidden = true;
+    document.body.classList.remove("stepping");
     $("out").replaceChildren(el("div.calm", {}, el("img", { src: "../icon.svg", alt: "", width: 72, height: 72 }), el("p", {}, t("ready"))));
     this.fresh = true;
     this.state("");
@@ -46,12 +50,18 @@ export class Result {
     if (low) out.scrollTop = out.scrollHeight;
   }
 
-  /** Runs this text. `lines` says which block each line is. */
-  async start(text, name) {
+  /** Runs this text, or shows it `slowly`, step by step. */
+  async start(text, name, slowly) {
     if (this.going) return this.stop();
     this.clear();
     const { engine, store } = this.app, check = await engine.check(text, name);
     if (check.mistake) return this.mistake(check.mistake, true);
+    if (slowly) {
+      this.going = this.steps;
+      this.app.running(true);
+      document.body.classList.add("stepping");
+      return this.steps.start(text, name);
+    }
     const window = /^\s*import\b.*\b(game|ui)\b/m.test(text), inPage = window && !onComputer;
     let asks = false;
     M.each(store.root, n => { asks ||= n.kind === "call" && n.text === "ask"; });
@@ -98,6 +108,7 @@ export class Result {
     if (!this.going) return;
     this.going.stop();
     this.end();
+    if (!$("steps").hidden) return this.state(t("stopped"));
     this.say("note", "\n" + t("stopped"));
     this.state(t("stopped"));
   }

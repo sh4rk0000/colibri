@@ -338,6 +338,8 @@ for example:  life = 100
     `{name}` a besoin d'une valeur de départ
 too many blocks inside blocks
     il y a trop de blocs dans des blocs
+All that the program draws is painted at the end of the image: that time is on the line with running().
+    Tout ce que le programme dessine est peint à la fin de l'image : ce temps est sur la ligne avec running().
 too many `elif` in a row
     il y a trop de `elif` à la suite
 use a `match`, a map, or several functions
@@ -723,6 +725,12 @@ coli new hello            start a new program
     coli new hello            commencer un nouveau programme
 coli run game.coli        run a program
     coli run game.coli        lancer un programme
+coli watch game.coli      the same, and it starts again each time that you save
+    coli watch game.coli      pareil, et il repart à chaque fois que tu enregistres
+coli step game.coli       run it line by line, and see its variables
+    coli step game.coli       le lancer ligne par ligne, et voir ses variables
+coli speed game.coli      run it, then see which lines take the time
+    coli speed game.coli      le lancer, puis voir quelles lignes prennent du temps
 coli check game.coli      look for mistakes without running
     coli check game.coli      chercher les erreurs sans lancer
 coli tidy game.coli       put its spaces and empty lines in order (or a whole folder)
@@ -1036,6 +1044,89 @@ Open this address in your browser.
     Ouvre cette adresse dans ton navigateur.
 {file} is not a program of this folder
     {file} n'est pas un programme de ce dossier
+
+this program can't be shown step by step
+    ce programme ne peut pas être montré pas à pas
+
+// coli watch
+{file} starts again
+    {file} repart
+the version before this mistake goes on
+    la version d'avant cette erreur continue
+no more mistake
+    plus d'erreur
+finished: it starts again when you save it (Ctrl+C to stop)
+    terminé : il repart quand tu l'enregistres (Ctrl+C pour arrêter)
+
+// coli step
+Enter: next line   i: into the function   o: out of it   b: back   7 Enter: go to line 7   g: go on   q: quit
+    Entrée : ligne suivante   i : dans la fonction   o : en sortir   b : reculer   7 Entrée : jusqu'à la ligne 7   g : continuer   q : quitter
+in {function}, called on line {line}
+    dans {function}, appelée à la ligne {line}
+the main program
+    le programme principal
+what it shows:
+    ce qu'il montre :
+The program is finished. b: back   q: quit
+    Le programme est terminé. b : reculer   q : quitter
+The program asks something. Your answer, then Enter:
+    Le programme demande quelque chose. Ta réponse, puis Entrée :
+The program asks something: write your answer below, in the debug console.
+    Le programme demande quelque chose : écris ta réponse en dessous, dans la console de débogage.
+Step by step, the window is not shown: no key is down, and the mouse is at 0, 0.
+    Pas à pas, la fenêtre n'est pas montrée : aucune touche n'est enfoncée, et la souris est en 0, 0.
+`{word}` doesn't work step by step
+    `{word}` ne marche pas pas à pas
+use `print` to see the values, with coli watch {file}
+    utilise `print` pour voir les valeurs, avec coli watch {file}
+pages of the web can't be read step by step here
+    ici, les pages du web ne peuvent pas être lues pas à pas
+Variables
+    Variables
+The main program
+    Le programme principal
+this is not a variable that has a value here
+    ce n'est pas une variable qui a une valeur ici
+not now: the program is running
+    pas maintenant : le programme est en marche
+
+// coli speed
+line {line}
+    ligne {line}
+{file}, line {line}
+    {file}, ligne {line}
+{size} KB
+    {size} Ko
+{size} MB
+    {size} Mo
+{size} GB
+    {size} Go
+{file} ran for {time}, with {work} of work.
+    {file} a duré {time}, avec {work} de travail.
+{file} ran for {time}, and worked too little to say where its time goes.
+    {file} a duré {time}, et a trop peu travaillé pour dire où passe son temps.
+{number}% is around the program: its start, the system...
+    {number}% est autour du programme : son démarrage, le système...
+In each function, without the functions that it calls:
+    Dans chaque fonction, sans les fonctions qu'elle appelle :
+Memory: {size} made. It was cleaned {number} times, and that took {time}% of the time.
+    Mémoire : {size} utilisés. Elle a été nettoyée {number} fois, et ça a pris {time}% du temps.
+Images: {number}, with {time} ms of work for each one. More than 16.7 ms is too slow for 60 per second.
+    Images : {number}, avec {time} ms de travail pour chacune. Plus de 16.7 ms, c'est trop lent pour 60 par seconde.
+image {number}: {time}, most of it on {line}
+    image {number} : {time}, surtout à la {line}
+image {number}: {time}
+    image {number} : {time}
+To make it faster:
+    Pour aller plus vite :
+`{name}` is a list, so `in` looks at its items one after the other. A map finds at once: {name2}[x] = true to put x in it, then `x in {name3}`
+    `{name}` est une liste, donc `in` regarde ses éléments l'un après l'autre. Un dictionnaire trouve tout de suite : {name2}[x] = true pour y mettre x, puis `x in {name3}`
+`{word}` looks at the items of `{name}` one after the other, and this list is long
+    `{word}` regarde les éléments de `{name}` l'un après l'autre, et cette liste est longue
+`{word}` moves all the items of `{name}` that come after. At the end of a list nothing has to move: `add` and `pop` are immediate
+    `{word}` déplace tous les éléments de `{name}` qui viennent après. À la fin d'une liste rien ne bouge : `add` et `pop` sont immédiats
+a long text is copied again each time. Put the parts in a list, then join them once: parts.join("")
+    un long texte est recopié à chaque fois. Mets les morceaux dans une liste, puis colle-les une seule fois : parts.join("")
 
 == {this} ==
 list
@@ -1433,6 +1524,14 @@ Run
     Lancer
 Build
     Créer les programmes
+Step by step
+    Pas à pas
+What the program gets with args()
+    Ce que le programme reçoit avec args()
+Stop at the first line
+    S'arrêter à la première ligne
+The program that you run starts again each time that you save one of its files (coli watch).
+    Le programme que tu lances repart à chaque fois que tu enregistres un de ses fichiers (coli watch).
 Run Colibri programs (.coli), see mistakes while typing, suggestions, colors and snippets
     Lance les programmes Colibri (.coli), montre les erreurs pendant que tu tapes, avec suggestions, couleurs et modèles
 Colors, snippets and suggestions work. Programs are not started and mistakes are not shown until you trust the folder.

@@ -602,7 +602,7 @@ pub fn has_func<'a>(mut toks: impl Iterator<Item = &'a Tok>, name: &str) -> bool
 pub struct Files {
     pub names: Vec<String>,
     pub texts: Vec<String>,
-    paths: Vec<PathBuf>,
+    pub paths: Vec<PathBuf>,
     pub module_of: Vec<usize>,
     pub modules: Vec<Module>,
     pub included: Vec<bool>,

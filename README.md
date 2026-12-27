@@ -89,6 +89,9 @@ coli new hello
 |:--|:--|
 | `coli new hello` | makes a folder with a first program |
 | `coli run game.coli` | runs the program |
+| `coli watch game.coli` | the same, and starts it again each time you save |
+| `coli step game.coli` | shows it line by line, with its variables |
+| `coli speed game.coli` | says which lines take the time |
 | `coli build game.coli` | makes the Windows, Linux and Mac programs |
 | `coli build --web game.coli` | makes a web page that plays it |
 | `coli blocks` | opens Blockibri |
@@ -99,6 +102,8 @@ coli new hello
 | `coli update` | gets the newest Colibri |
 
 `coli build --web game.coli` makes one web page that plays your game in any recent browser: put it on GitHub Pages or itch.io, or just send the file. [Some games to try](https://sh4rk0000.github.io/colibri/games.html).
+
+`coli watch` starts your program again each time you save, `coli step` shows it line by line with its variables, even backwards, and `coli speed` tells you which line is slow.
 
 The first `coli run` or `coli build` takes a few seconds, the next ones less than one.
 
@@ -339,6 +344,7 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Buttons, fields and lists with `ui`
 - [x] Programs and games in a web page
 - [x] Blockibri: make programs by moving blocks
+- [x] `coli watch`, `coli step` and `coli speed`
 - [x] `coli find`, and a page with all the packages
 - [x] Your own web site with https, and files sent by visitors
 - [ ] Colibri in the store of VS Code

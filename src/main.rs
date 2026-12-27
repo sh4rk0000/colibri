@@ -16,6 +16,7 @@ macro_rules! eprintln {
 mod blocks;
 mod check;
 mod command;
+mod debugger;
 mod find;
 mod gen;
 mod https;
@@ -28,9 +29,16 @@ mod packages;
 mod page;
 mod ranges;
 mod ready;
+#[path = "../playground/src/run.rs"]
+#[allow(dead_code)] // some of it is for the web page
+mod run;
+mod speed;
+mod step;
 mod syntax;
 mod tidy;
+mod trace;
 mod tree;
+mod watch;
 mod web;
 
 use command::{program, HELP};
@@ -163,12 +171,18 @@ fn to_c_with<T>(file: &str, web: bool, look: impl Fn(&check::Checker) -> T) -> (
         show_error(&files, &e.unwrap_err())
     }
     let seen = look(&c);
+    (program_code(&c, &files, web, false), seen)
+}
+/// `lines`: with the lines of the program, for `coli speed`.
+fn program_code(c: &check::Checker, files: &syntax::Files, web: bool, lines: bool) -> (String, String) {
     let modules = || included::ALL.iter().filter(|m| files.names.iter().zip(&files.included).any(|(n, i)| *i && n == m.name));
     let words = language::for_programs(&modules().map(|m| m.name).collect::<Vec<_>>());
     let more: String = modules().map(|m| m.c).collect();
-    let (front, program) = gen::generate(&c, &files.names, &(words + RUNTIME + &more), web);
+    let runtime = words + RUNTIME + &more;
+    let runtime = if lines { speed::prepare(&runtime) } else { runtime };
+    let (front, program) = gen::generate(c, &files.names, &runtime, web, lines);
     let asks = modules().any(|m| m.name == "web") && program.contains("site_https(");
-    ((if asks { https::FRONT.to_string() + &front } else { front }, program), seen)
+    (if asks { https::FRONT.to_string() + &front } else { front }, program)
 }
 fn to_c(file: &str) -> (String, String) {
     to_c_with(file, false, |_| ()).0
@@ -228,6 +242,12 @@ fn cache_dir() -> PathBuf {
         stop(&format!("Error: can't create the folder {} ({e})", dir.display()));
     }
     dir
+}
+
+/// Rust asks some luck to the system to protect its tables.
+fn random_number() -> u64 {
+    use std::hash::BuildHasher;
+    std::hash::RandomState::new().hash_one(0)
 }
 
 /// Seconds since a file or a folder was made.
@@ -341,6 +361,9 @@ fn precompile(front: &str, cc: &Compiler, cache: &Path, work: &Path) -> Option<P
             let _ = std::fs::rename(work.join("new.h"), &text);
         }
         let mut c = cc.command(work);
+        if front.contains(speed::FRONT) {
+            c.args(speed::OPTIONS);
+        }
         c.args(["-Xclang", "-fno-pch-timestamp", "-x", "c-header"]).arg(&text).arg("-o").arg(&new);
         if !c.output().ok()?.status.success() {
             return None;
@@ -364,12 +387,31 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
         }
     };
     let https = if front.starts_with(https::FRONT) { https::library(&cc, &cache, &work) } else { vec![] };
+    let no_compiler = |e: &std::io::Error| -> ! {
+        let _ = std::fs::remove_dir_all(&work);
+        stop(&format!("Error: can't start the C compiler ({e})"))
+    };
     let make = |ready: Option<&Path>| {
         let mut c = cc.command(&work);
         if let Some(p) = ready {
             c.arg("-include-pch").arg(p);
         }
-        c.arg(&src).args(&https).arg("-o").arg(&tmp);
+        let mut from = src.clone();
+        if front.contains(speed::FRONT) {
+            // the compiler stops at the assembly language, where we write down which line is where
+            from = work.join("program.s");
+            c.args(speed::OPTIONS).arg("-S").arg(&src).arg("-o").arg(&from);
+            let r = c.output();
+            if !r.as_ref().is_ok_and(|r| r.status.success()) {
+                return r.unwrap_or_else(|e| no_compiler(&e));
+            }
+            if let Err(e) = speed::write_places(&from) {
+                let _ = std::fs::remove_dir_all(&work);
+                stop(&format!("Error: can't write {} ({e})", from.display()));
+            }
+            c = cc.command(&work);
+        }
+        c.arg(&from).args(&https).arg("-o").arg(&tmp);
         if target == Some(WEB) {
             c.args(["-mexec-model=reactor", "-Wl,-z,stack-size=2097152"]); // twice what rt_init expects
             if front.starts_with(web::TRIES) {
@@ -390,10 +432,7 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
         if cc.zig.is_some() {
             c.arg("-s"); // always: zig has other C libraries for programs without it
         }
-        c.output().unwrap_or_else(|e| {
-            let _ = std::fs::remove_dir_all(&work);
-            stop(&format!("Error: can't start the C compiler ({e})"))
-        })
+        c.output().unwrap_or_else(|e| no_compiler(&e))
     };
     write(&[program]);
     let quick = target != Some(WEB) && precompile(front, &cc, &cache, &work).is_some_and(|p| {
@@ -449,14 +488,26 @@ fn say_first_time(targets: &[Option<&'static str>]) {
     }
 }
 
-fn run(file: &str, args: &[String]) -> ! {
-    let (front, program) = to_c(file);
+/// The compiled program, and whether it was there already.
+fn made((front, program): &(String, String)) -> (PathBuf, bool) {
     let mut h = DefaultHasher::new();
-    (&front, &program, VERSION, std::env::var("COLIBRI_CFLAGS").ok()).hash(&mut h);
+    (front, program, VERSION, std::env::var("COLIBRI_CFLAGS").ok()).hash(&mut h);
     let cache = cache_dir();
     let dir = cache.join("run");
     let _ = std::fs::create_dir_all(&dir);
     let exe = dir.join(format!("{:016x}{}", h.finish(), std::env::consts::EXE_SUFFIX));
+    if exe.metadata().is_ok_and(|m| m.len() > 0) { // a power cut can leave an empty file
+        return (exe, true);
+    }
+    clean(&cache);
+    say_first_time(&[None]);
+    compile(front, program, None, &exe);
+    (exe, false)
+}
+
+fn run(file: &str, args: &[String]) -> ! {
+    let code = to_c(file);
+    let (exe, old) = made(&code);
     let start = || -> std::io::Error {
         let mut cmd = Command::new(&exe);
         cmd.args(args);
@@ -468,14 +519,13 @@ fn run(file: &str, args: &[String]) -> ! {
             Err(e) => e,
         }
     };
-    if exe.metadata().is_ok_and(|m| m.len() > 0) { // a power cut can leave an empty file
-        start(); // it only comes back if the file is damaged, or was just cleaned by another coli
+    let mut why = start(); // it only comes back if the file is damaged, or was just cleaned by another coli
+    if old {
         let _ = std::fs::remove_file(&exe);
+        made(&code);
+        why = start();
     }
-    clean(&cache);
-    say_first_time(&[None]);
-    compile(&front, &program, None, &exe);
-    stop(&format!("Error: can't start the program ({})", start()))
+    stop(&format!("Error: can't start the program ({why})"))
 }
 
 fn build(opts: &[String]) {
@@ -557,6 +607,9 @@ fn start() {
         Some("new") => command::new(after.first()),
         Some("blocks") => blocks::start(after),
         Some("run") => run(&file("run"), &args[2..]),
+        Some("watch") => watch::start(&file("watch"), &args[2..]),
+        Some("step") => step::start(after),
+        Some("speed") => speed::run(&file("speed"), &args[2..]),
         Some("build") => build(after),
         Some("check") if after.first().is_some_and(|a| a == "--json") => check_for_editors(&args[2..]),
         Some("check") => {

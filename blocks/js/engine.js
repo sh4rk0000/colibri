@@ -2,6 +2,7 @@
 // the real compiler, behind the small server of src/blocks.rs. Both have the same functions:
 //   read(text) -> { tree } or { mistake }      write(tree) -> { text, lines }
 //   check(text, name) -> {} or { mistake }     run(text, options) -> { type(text), stop() }
+//   steps(what, name) -> some steps of a program, see steps.js and src/trace.rs
 
 export const onComputer = document.documentElement.dataset.place === "computer";
 
@@ -31,7 +32,7 @@ async function web() {
     }
   }
   return {
-    read: s => ask(0, s), write: tree => ask(1, letters(tree)), check: s => ask(2, s),
+    read: s => ask(0, s), write: tree => ask(1, letters(tree)), check: s => ask(2, s), steps: s => ask(3, s),
     speak(l) { language = l; wasm = null; }, // the module keeps its first language
     run: (code, on) => play(code, language, on),
   };
@@ -81,7 +82,7 @@ function computer() {
   };
   alive();
   return {
-    read: s => call("read", s), write: tree => call("write", letters(tree)), check: (s, name) => call("check", s, { name }),
+    read: s => call("read", s), write: tree => call("write", letters(tree)), check: (s, name) => call("check", s, { name }), steps: (s, name) => call("steps", s, { name }),
     speak(l) { language = l; },
     run: (code, on, name) => stream("run", code, on, { name, language }),
     build: (name, on) => stream("build", "", on, { name, language }),

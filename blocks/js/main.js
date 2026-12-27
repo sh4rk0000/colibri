@@ -175,11 +175,11 @@ class App {
 
   // ---- running
 
-  run() {
+  run(slowly) {
     edit.stopTyping();
     this.text.send();
     if (matchMedia("(max-width:700px)").matches) this.view("result");
-    setTimeout(() => this.result.start(this.text.value, this.projects.file), 30); // after the last change
+    setTimeout(() => this.result.start(this.text.value, this.projects.file, slowly), 30); // after the last change
     tour.tell("ran");
   }
   stop() { this.result?.stop(); }
@@ -314,6 +314,7 @@ class App {
     on("redo", () => store.redo());
     on("run", () => this.run());
     on("go", () => this.run());
+    on("slow", () => { this.stop(); this.run(true); });
     on("open", () => this.sheet());
     on("showtext", () => this.view("text"));
     on("showresult", () => body.dataset.view === "result" ? (body.dataset.view = "", this.tabs()) : this.view("result"));

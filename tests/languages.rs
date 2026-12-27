@@ -34,6 +34,9 @@ const NOT_MESSAGES: &[&str] = &[
     // the answers of a tool, of a file, of a site
     "#define HTTPS 1", "curl -q -K -", "colibri store 1", "colibri store ",
     "<script type=\"text/plain\" id=\"program\">\u{1}</script>", "<script type=\"text/plain\" data-file=\"\u{1}\">\u{1}</script>", "fmt ", "ctrl ", "shift ",
+    // the C code and the keys of `coli speed`, `coli step` and `coli watch`
+    "#define SPEED 1", "#define static static __attribute__((nodebug))", "// `coli speed` puts runtime/speed.c here", "\u{1}\u{1}\u{1}#undef static",
+    "%Y-%m-%d %H:%M:%S", "\u{1} ms", "u\u{1} u\u{1}", "x1b[36m-- \u{1}x1b[0m",
     // what `coli blocks` says to the browser, before the page itself
     "HTTP/1.1 200 r", "HTTP/1.1 \u{1} r", "Content-Type: \u{1}r", "Content-Type: application/x-ndjsonr", "Content-Length: \u{1}r",
     "Cache-Control: no-storer", "Referrer-Policy: no-referrerr", "X-Content-Type-Options: nosniffr", "Connection: closer",

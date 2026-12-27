@@ -39,3 +39,5 @@ the file "/things.db" is damaged: 2
 true
 33 100 ["n", "l", "same"]
 this store is not open: use store.open("scores.db")
+1 2 3 4 5 6 2 true
+2 3 4 this list is empty, so there is no item number 0 6

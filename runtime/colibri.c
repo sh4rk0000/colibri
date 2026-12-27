@@ -536,6 +536,15 @@ INLINE int64_t i_mod(int64_t a, int64_t b, int line) {
     int64_t r = a % b;
     return r + ((r != 0 && (r < 0) != (b < 0)) ? b : 0);
 }
+// when nothing is negative
+INLINE int64_t i_div_up(int64_t a, int64_t b, int line) {
+    if (unlikely(b == 0)) fail_zero(line);
+    return (int64_t)((uint64_t)a / (uint64_t)b);
+}
+INLINE int64_t i_mod_up(int64_t a, int64_t b, int line) {
+    if (unlikely(b == 0)) fail_zero(line);
+    return (int64_t)((uint64_t)a % (uint64_t)b);
+}
 static int64_t i_pow(int64_t a, int64_t n, int line) {
     if (n < 0) fail(line, "a whole number can't have a negative power; write it with a decimal, like 2.0 ** -1");
     int64_t r = 1;
@@ -553,6 +562,13 @@ INLINE double f_div(double a, double b, int line) {
 INLINE double f_idiv(double a, double b, int line) { return floor(f_div(a, b, line)); }
 INLINE double f_mod(double a, double b, int line) {
     if (unlikely(b == 0)) fail_zero(line);
+    if (likely(fabs(a) < 0x1p53 && fabs(b) < 0x1p53)) { // whole numbers: much faster
+        int64_t x = (int64_t)a, y = (int64_t)b;
+        if ((double)x == a && (double)y == b) {
+            int64_t r = x % y;
+            return r ? (double)(r + ((r < 0) != (y < 0) ? y : 0)) : copysign(0, a);
+        }
+    }
     double r = fmod(a, b);
     return (r != 0 && (r < 0) != (b < 0)) ? r + b : r;
 }
@@ -650,7 +666,11 @@ static __attribute__((noinline)) int64_t t_count(Text *t) {
     return n;
 }
 INLINE int64_t t_len(Text *t) {
+#ifdef THREADS
     int64_t n = __atomic_load_n(&t->chars, __ATOMIC_RELAXED);
+#else
+    int64_t n = t->chars;
+#endif
     return n >= 0 ? n : t_count(t);
 }
 static Text *t_concat(Text *a, Text *b) {
@@ -710,6 +730,13 @@ static int t_cmp(Text *a, Text *b) {
     int c = memcmp(a->data, b->data, (size_t)(a->len < b->len ? a->len : b->len));
     return c ? c : (a->len > b->len) - (a->len < b->len);
 }
+// the same with a text of the program: the C compiler knows its size
+INLINE uint8_t t_is(Text *a, const char *b, int64_t n) { return a->len == n && !memcmp(a->data, b, (size_t)n); }
+INLINE int t_cmp_letter(Text *a, int b) { // b is one byte
+    if (!a->len) return -1;
+    int c = (unsigned char)a->data[0] - b;
+    return c ? c : a->len > 1;
+}
 // position in bytes of letter number i (0 <= i <= letters)
 static int64_t t_offset(Text *t, int64_t i) {
     if (t_len(t) == t->len) return i;
@@ -727,7 +754,7 @@ static __attribute__((noinline)) int64_t index_slow(int64_t i, int64_t len, int 
     fail(line, "there is no %s number %lld: this %s has %lld (numbers go from 0 to %lld)", item, (long long)i, what,
          (long long)len, (long long)len - 1);
 }
-static Text *t_at(Text *t, int64_t i, int line) {
+static __attribute__((noinline)) Text *t_at_slow(Text *t, int64_t i, int line) {
     int64_t n = t_len(t);
     if (unlikely((uint64_t)i >= (uint64_t)n)) i = index_slow(i, n, line, "text", "letter");
     if (n == t->len) return &t_ascii[(unsigned char)t->data[i] & 127];
@@ -735,12 +762,28 @@ static Text *t_at(Text *t, int64_t i, int line) {
     while (e < t->len && (t->data[e] & 0xC0) == 0x80) e++;
     return t_new(t->data + p, (size_t)(e - p));
 }
-// next letter for loops; moves *pos
-static Text *t_next(Text *t, int64_t *pos) {
+INLINE Text *t_at(Text *t, int64_t i, int line) {
+    int64_t n = t_len(t);
+    if (likely((uint64_t)i < (uint64_t)n && n == t->len)) return &t_ascii[(unsigned char)t->data[i] & 127];
+    return t_at_slow(t, i, line);
+}
+INLINE int t_at_cmp(Text *t, int64_t i, int b, int line) { // t[i] compared with one byte
+    int64_t n = t_len(t);
+    if (likely((uint64_t)i < (uint64_t)n && n == t->len)) return (unsigned char)t->data[i] - b;
+    return t_cmp_letter(t_at_slow(t, i, line), b);
+}
+static __attribute__((noinline)) Text *t_next_long(Text *t, int64_t *pos) {
     int64_t p = *pos, e = p + 1;
     while (e < t->len && (t->data[e] & 0xC0) == 0x80) e++;
     *pos = e;
     return t_new(t->data + p, (size_t)(e - p));
+}
+// next letter for loops; moves *pos
+INLINE Text *t_next(Text *t, int64_t *pos) {
+    unsigned char c = (unsigned char)t->data[*pos];
+    if (unlikely(c >= 128)) return t_next_long(t, pos);
+    ++*pos;
+    return &t_ascii[c];
 }
 // turns "a to b" (b included, negatives from the end) into [*a, *b)
 static void slice_fix(int64_t *a, int64_t *b, int64_t len) {
@@ -768,6 +811,9 @@ static const char *mem_find(const char *h, size_t hn, const char *n, size_t nn) 
     return NULL;
 }
 static uint8_t t_has(Text *t, Text *x) { return mem_find(t->data, (size_t)t->len, x->data, (size_t)x->len) != NULL; }
+INLINE uint8_t t_in(Text *x, Text *t, const char *data, int64_t len) { // t is a text of the program: data, len
+    return likely(x->len == 1) ? memchr(data, x->data[0], (size_t)len) != NULL : t_has(t, x);
+}
 static int64_t t_find(Text *t, Text *x) {
     const char *p = mem_find(t->data, (size_t)t->len, x->data, (size_t)x->len);
     if (!p) return -1;
@@ -850,6 +896,11 @@ static int t_parse(Text *t, double *v) {
     return *end == 0 && isfinite(*v);
 }
 static double t_number(Text *t, int line) {
+    if (t->len && t->len <= 15) { // only digits, most often
+        int64_t n = 0, i = 0;
+        for (unsigned d; i < t->len && (d = (unsigned)t->data[i] - '0') < 10; i++) n = n * 10 + d;
+        if (i == t->len) return (double)n;
+    }
     double v;
     if (!t_parse(t, &v)) fail(line, "\"%.*s\" is not a number (check first with is_number)", (int)(t->len > 60 ? 60 : t->len), t->data);
     return v;
@@ -1039,11 +1090,12 @@ static uint8_t slot_eq(const void *a, const void *b, const Type *t, int depth);
         if (n > 0 && __builtin_mul_overflow(l->len, n, &total)) out_of_memory();  \
         List##N *r = l##N##_new(total);                                           \
         r->len = total;                                                           \
+        T *to = r->data;                                                          \
         if (l->len == 1) {                                                        \
             T x = l->data[0];                                                     \
-            for (int64_t i = 0; i < total; i++) r->data[i] = x;                   \
+            for (int64_t i = 0; i < total; i++) to[i] = x;                        \
         } else                                                                    \
-            for (int64_t i = 0; i < total; i += l->len) memcpy(r->data + i, l->data, (size_t)l->len * sizeof(T)); \
+            for (int64_t i = 0; i < total; i += l->len) memcpy(to + i, l->data, (size_t)l->len * sizeof(T)); \
         return r;                                                                 \
     }                                                                             \
     static int64_t l##N##_find(List##N *l, T x, const Type *t) {                  \
@@ -1120,15 +1172,15 @@ typedef struct {
 } TextItem;
 #define LESS_HEAD(a, b) ((a).head != (b).head ? (a).head < (b).head : t_cmp((a).t, (b).t) < 0)
 DEFSORT(sort_heads, TextItem, LESS_HEAD)
+static TextItem text_item(Text *t) {
+    uint64_t h = 0;
+    memcpy(&h, t->data, t->len < 8 ? (size_t)t->len : 8);
+    return (TextItem){__builtin_bswap64(h), t};
+}
 static void sort_P(Ptr *a, int64_t n) {
     TextItem *s = malloc((size_t)(n + 1) * sizeof *s);
     if (!s) out_of_memory();
-    for (int64_t i = 0; i < n; i++) {
-        Text *t = a[i];
-        uint64_t h = 0;
-        memcpy(&h, t->data, t->len < 8 ? (size_t)t->len : 8);
-        s[i] = (TextItem){__builtin_bswap64(h), t};
-    }
+    for (int64_t i = 0; i < n; i++) s[i] = text_item(a[i]);
     sort_heads(s, n);
     for (int64_t i = 0; i < n; i++) a[i] = s[i].t;
     free(s);
@@ -1136,32 +1188,69 @@ static void sort_P(Ptr *a, int64_t n) {
 
 // sort things by one of their fields
 typedef struct {
-    union {
-        int64_t i;
-        double f;
-        Text *t;
-    } key;
+    uint64_t key; // in the order of the field
     void *p;
 } SortItem;
-#define LESS_KI(a, b) ((a).key.i < (b).key.i)
-#define LESS_KF(a, b) ((a).key.f < (b).key.f)
-#define LESS_KT(a, b) (t_cmp((a).key.t, (b).key.t) < 0)
-DEFSORT(sort_KI, SortItem, LESS_KI)
-DEFSORT(sort_KF, SortItem, LESS_KF)
-DEFSORT(sort_KT, SortItem, LESS_KT)
-static void sort_by(ListP *l, size_t off, int kind) {
-    SortItem *s = malloc((size_t)(l->len + 1) * sizeof *s);
-    if (!s) out_of_memory();
-    for (int64_t i = 0; i < l->len; i++) {
-        char *p = l->data[i];
-        s[i].p = p;
-        s[i].key.i = 0;
-        memcpy(&s[i].key, p + off, kind == K_BOOL ? 1 : 8);
+#define LESS_KEY(a, b) ((a).key < (b).key)
+DEFSORT(merge_items, SortItem, LESS_KEY)
+static void sort_items(SortItem *a, int64_t n) { // like sort_I
+    if (n < 400) {
+        merge_items(a, n);
+        return;
     }
-    if (kind == K_DEC) sort_KF(s, l->len);
-    else if (kind == K_TEXT) sort_KT(s, l->len);
-    else sort_KI(s, l->len);
-    for (int64_t i = 0; i < l->len; i++) l->data[i] = s[i].p;
+    static TLS int64_t counts[8][256];
+    memset(counts, 0, sizeof counts);
+    for (int64_t i = 0; i < n; i++)
+        for (int d = 0; d < 8; d++) counts[d][(a[i].key >> (d * 8)) & 255]++;
+    SortItem *tmp = malloc((size_t)n * sizeof *tmp), *from = a, *to = tmp;
+    if (!tmp) out_of_memory();
+    for (int d = 0; d < 8; d++) {
+        int64_t *c = counts[d], pos = 0;
+        if (c[(a[0].key >> (d * 8)) & 255] == n) continue;
+        for (int i = 0; i < 256; i++) {
+            int64_t k = c[i];
+            c[i] = pos;
+            pos += k;
+        }
+        for (int64_t i = 0; i < n; i++) to[c[(from[i].key >> (d * 8)) & 255]++] = from[i];
+        SortItem *x = from;
+        from = to;
+        to = x;
+    }
+    if (from != a) memcpy(a, from, (size_t)n * sizeof *a);
+    free(tmp);
+}
+typedef struct {
+    TextItem text;
+    void *p;
+} NamedItem;
+#define LESS_NAMED(a, b) LESS_HEAD((a).text, (b).text)
+DEFSORT(sort_named, NamedItem, LESS_NAMED)
+static void sort_by(ListP *l, size_t off, int kind) {
+    int64_t n = l->len;
+    if (kind == K_TEXT) {
+        NamedItem *s = malloc((size_t)(n + 1) * sizeof *s);
+        if (!s) out_of_memory();
+        for (int64_t i = 0; i < n; i++) s[i] = (NamedItem){text_item(*(Text **)((char *)l->data[i] + off)), l->data[i]};
+        sort_named(s, n);
+        for (int64_t i = 0; i < n; i++) l->data[i] = s[i].p;
+        free(s);
+        return;
+    }
+    SortItem *s = malloc((size_t)(n + 1) * sizeof *s);
+    if (!s) out_of_memory();
+    for (int64_t i = 0; i < n; i++) {
+        char *p = l->data[i];
+        int64_t k = 0;
+        if (kind == K_DEC) { // like sort_F, but -0 and 0 are equal
+            double d = *(double *)(p + off) + 0.0;
+            memcpy(&k, &d, 8);
+            k ^= (int64_t)((uint64_t)(k >> 63) >> 1);
+        } else memcpy(&k, p + off, kind == K_BOOL ? 1 : 8);
+        s[i] = (SortItem){(uint64_t)k ^ (1ull << 63), p};
+    }
+    sort_items(s, n);
+    for (int64_t i = 0; i < n; i++) l->data[i] = s[i].p;
     free(s);
 }
 

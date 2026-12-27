@@ -7,6 +7,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+const BIG: &str = "this whole number is too big (the limit is about 9 billion billion)";
+
 /// What the page gives to a program.
 pub trait World {
     fn out(&mut self, t: &str);
@@ -711,6 +713,9 @@ impl<'a, W: World> Run<'a, W> {
                 return Ok(());
             }
             let (mut k, z) = (self.int(h, a)?, self.int(h, z)?);
+            if step.is_none() && z == i64::MAX {
+                return bad(line, BIG);
+            }
             let s = step.as_ref().map_or(Ok(1), |s| self.int(h, s))?;
             if s == 0 {
                 return bad(line, "step can't be zero");
@@ -775,7 +780,6 @@ impl<'a, W: World> Run<'a, W> {
 
     #[inline(never)]
     fn math(&mut self, op: Op, a: V, b: V, line: u32) -> R<V> {
-        const BIG: &str = "this whole number is too big (the limit is about 9 billion billion)";
         const ZERO: &str = "can't divide by zero";
         let big = |v: Option<i64>| v.map_or_else(|| bad(line, BIG), |v| Ok(V::I(v)));
         Ok(match (op, &a, &b) {
@@ -1236,7 +1240,7 @@ impl<'a, W: World> Run<'a, W> {
                         _ => d.ceil(),
                     };
                     if !(-9223372036854775808.0..9223372036854775808.0).contains(&d) {
-                        return bad(line, "this whole number is too big (the limit is about 9 billion billion)");
+                        return bad(line, BIG);
                     }
                     V::I(d as i64)
                 }

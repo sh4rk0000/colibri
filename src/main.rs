@@ -6,6 +6,7 @@ mod gen;
 mod included;
 mod names;
 mod packages;
+mod ranges;
 mod syntax;
 mod tidy;
 

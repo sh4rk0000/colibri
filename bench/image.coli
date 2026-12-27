@@ -1,0 +1,39 @@
+# blurs a gray picture: a list of lines, each line is a list of numbers from 0 to 255
+func picture(width, height)
+    lines = []
+    for y in 0 to height - 1
+        line = []
+        for x in 0 to width - 1
+            line.add((x * y + x * 7 + y * 13) % 256)
+        lines.add(line)
+    return lines
+
+func blur(image)
+    height = len(image)
+    width = len(image[0])
+    result = []
+    for y in 0 to height - 1
+        line = []
+        for x in 0 to width - 1
+            total = 0
+            count = 0
+            for j in max(y - 1, 0) to min(y + 1, height - 1)
+                for i in max(x - 1, 0) to min(x + 1, width - 1)
+                    total += image[j][i]
+                    count += 1
+            line.add(total // count)
+        result.add(line)
+    return result
+
+func bright(image)
+    count = 0
+    for line in image
+        for p in line
+            if p > 127
+                count += 1
+    return count
+
+image = picture(1200, 800)
+repeat 10
+    image = blur(image)
+    print(bright(image))

@@ -1,0 +1,29 @@
+# a list of things that is filtered, sorted and changed
+thing Person
+    name = ""
+    age = 0
+    points = 0.0
+
+people = []
+seed = 42
+for i in 1 to 300000
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    people.add(Person("p{i}", seed // 65536 % 90, seed // 1024 % 100000 / 10))
+
+func turn(people, limit)
+    adults = [p for p in people if p.age >= 18 and p.points < limit]
+    adults.sort_by("points")
+    place = 0
+    for p in adults
+        place += 1
+        p.points += place % 10 * 0.5
+    total = 0.0
+    oldest = adults[0]
+    for p in adults
+        total += p.points
+        if p.age > oldest.age or p.age == oldest.age and p.points > oldest.points
+            oldest = p
+    return [oldest.name, "{len(adults)}", "{round(total / len(adults), 3)}"]
+
+for i in 1 to 10
+    print(turn(people, 1000 * i).join(" "))

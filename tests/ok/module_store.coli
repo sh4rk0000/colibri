@@ -187,3 +187,63 @@ try
     s.set("a", 1)
 catch e
     print(e)
+
+# what comes from a file has no limits, whatever the program says
+thing Box
+    n = 1
+    l = [1]
+    m = {"a": 1}
+func up(b)
+    return b.n + 1
+big = 9223372036854775807
+db = store.open(dir + "/limits.db")
+db.set("box", Box(big, [big], {"a": big}))
+db.set("n", big)
+db.add("l", big)
+b = db.get("box", Box())
+n = db.get("n", 1)
+l = db.list("l", 0)
+for i in 1 to 6
+    try
+        if i == 1
+            k = up(b)
+        elif i == 2
+            k = b.l[0] + 1
+        elif i == 3
+            k = b.m["a"] + 1
+        elif i == 4
+            n += 1
+        elif i == 5
+            for x in l
+                k = x + 1
+        else
+            k = sum(l) + b.n
+        print("??", i)
+    catch
+        write(i, "")
+print(up(Box()), n == big)
+
+# making a thing can call functions: they change the main variables, and lists
+turns = 0
+row = [1, 2, 3]
+func start()
+    global turns
+    turns += 1
+    if turns > 4
+        row.clear()
+    return turns
+thing Started
+    n = start()
+one = Started()
+db.set("one", one)
+total = 0
+try
+    for i in 0 to 9
+        turns += 0
+        db.get("one", one)
+        total += row[i % 3]
+        write(turns, "")
+catch e
+    print(e, total)
+db.close()
+delete_file(dir + "/limits.db")

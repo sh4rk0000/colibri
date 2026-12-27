@@ -188,6 +188,9 @@ typedef struct {
 static TLS Bin bins[2][CLASSES];
 static TLS Block *larges, *free_blocks;
 #ifdef THREADS
+static TLS uint8_t in_parallel;
+static Block *pool;        // the free blocks of the main memory: the workers help themselves
+static char pool_door;
 static TLS Block ***pages; // each core only knows its own blocks
 #else
 static Block **pages[65536]; // address >> 32, then address >> 16
@@ -245,6 +248,18 @@ INLINE Block *page_get(uintptr_t a) {
 }
 
 static Block *block_new(void) {
+#ifdef THREADS
+    if (!free_blocks && in_parallel) {
+        while (__atomic_test_and_set(&pool_door, __ATOMIC_ACQUIRE)) {}
+        for (int i = 0; i < 16 && pool; i++) {
+            Block *b = pool;
+            pool = b->next;
+            b->next = free_blocks;
+            free_blocks = b;
+        }
+        __atomic_clear(&pool_door, __ATOMIC_RELEASE);
+    }
+#endif
     if (!free_blocks) {
         char *p = os_alloc(CHUNK_BLOCKS * BLOCK);
         for (int i = CHUNK_BLOCKS - 1; i >= 0; i--) {
@@ -478,7 +493,6 @@ static void gc_init(void) {
 
 // A loop on several cores can read everything, but only change what it made itself.
 #ifdef THREADS
-static TLS uint8_t in_parallel;
 COLD _Noreturn void fail_own(int line) { fail(line, "a `parallel` can't change something that was made outside of it"); }
 #define OWN(p, line) if (unlikely(in_parallel && !page_get((uintptr_t)(p)))) fail_own(line)
 #define MINE(p) (!in_parallel || page_get((uintptr_t)(p)))
@@ -1928,6 +1942,8 @@ static void parallel(Job *j, void *mine) {
         j->run(j, 0, j->count, mine, &at);
         return;
     }
+    pool = free_blocks;
+    free_blocks = NULL;
     int n = core_count(), started = 0;
     if (n > j->count) n = (int)j->count;
     j->chunk = j->count / (n * 16) + 1;
@@ -1949,7 +1965,10 @@ static void parallel(Job *j, void *mine) {
 #endif
         started++;
     }
-    if (!started) fail(0, "the computer has no room for a `parallel`");
+    if (!started) {
+        free_blocks = pool;
+        fail(0, "the computer has no room for a `parallel`");
+    }
     for (int i = 0; i < started; i++) {
 #ifdef _WIN32
         WaitForSingleObject(w[i].thread, INFINITE);
@@ -1957,8 +1976,9 @@ static void parallel(Job *j, void *mine) {
 #else
         pthread_join(w[i].thread, NULL);
 #endif
-        worker_join(&w[i]);
     }
+    free_blocks = pool; // what they left
+    for (int i = 0; i < started; i++) worker_join(&w[i]);
     free(w);
 }
 #endif

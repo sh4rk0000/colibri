@@ -1,8 +1,7 @@
 // What people see and touch: the text, the window, the keys, the sounds. See web.js for the rest.
 {
     const $ = id => document.getElementById(id);
-    const screen = $("screen"), page = document.body, typist = $("typist"), line = $("line");
-    const touch = matchMedia("(pointer: coarse)").matches;
+    const page = document.body, line = $("line");
     const bytesOf = t => Uint8Array.from(atob(t.trim()), c => c.charCodeAt(0));
     const fromBytes = b => {
         let s = "";
@@ -12,7 +11,7 @@
     const words = WORDS[navigator.language.slice(0, 2)] || {}; // from languages/
     const say = t => words[t] || t;
     let program;       // see web.js
-    let win = null;    // {w, h, follow} when the program has a window
+    let opened = false; // it has a window
     let wants = null;  // what the program waits for
     let ended = false;
 
@@ -41,8 +40,8 @@
             }
         }
         while (text.childNodes.length > 20000) text.firstChild.remove();
-        if (written.length && !win) scrollTo(0, page.scrollHeight);
-        if (win) text.scrollTop = text.scrollHeight;
+        if (written.length && !opened) scrollTo(0, page.scrollHeight);
+        if (opened) text.scrollTop = text.scrollHeight;
         written = [];
     }
 
@@ -85,7 +84,7 @@
         const goes = program.turn();
         showText();
         if (!goes) return finish();
-        if (win) afterTurn();
+        if (opened) win.after();
         if (wants.image === undefined) return;
         if (wants.image > 0) timer = setTimeout(again, wants.image * 1000);
         else frame = requestAnimationFrame(images);
@@ -120,12 +119,9 @@
     function finish() {
         ended = true;
         save();
-        typist.blur();
-        $("keys").hidden = true;
         $("end").hidden = false;
-        if (audio && win) audio.suspend();
-        if (document.fullscreenElement) document.exitFullscreen();
-        if (!win) $("end").scrollIntoView();
+        if (opened) win.stop();
+        else $("end").scrollIntoView();
     }
     $("end").firstChild.textContent = say("Start again");
     $("end").firstChild.onclick = () => location.reload();
@@ -142,212 +138,16 @@
     };
 
     // ---- the window
-    const pen = screen.getContext("2d", { alpha: false });
-    function layout() {
-        const dots = Math.min(devicePixelRatio || 1, 2), big = touch || document.fullscreenElement;
-        let w = innerWidth, h = innerHeight;
-        if (win.follow) {
-            if (!big) w = Math.min(w, win.w), h = Math.min(h, win.h);
-        } else {
-            const k = Math.min(w / win.w, h / win.h, big ? Infinity : 1);
-            w = win.w * k, h = win.h * k;
-        }
-        program.call.size(Math.max(Math.round(w * dots), 1), Math.max(Math.round(h * dots), 1), dots);
-        win.dots = dots;
-    }
-    for (const what of ["resize", "fullscreenchange"]) addEventListener(what, () => win && !ended && (layout(), wake(true)));
-
-    function afterTurn() {
-        const typing = program.call.typing(), at = document.activeElement;
-        if (typing && !touch && line.hidden && at !== typist) typist.hidden = false, typist.focus({ preventScroll: true });
-        if (touch) showKeys();
-        if (navigator.getGamepads) pads();
-        pump();
-    }
-
-    // ---- keys. The program sees the letter that is written on the key, on any keyboard.
-    const NAMES = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Enter", "Escape", "Tab", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown", "Shift", "Control"];
-    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-    const held = new Map();
-    const letter = t => (/^[a-z]$/i.test(t) ? t.toLowerCase().charCodeAt(0) - 97 : -1);
-    function keyOf(e) {
-        const digit = /^Digit(\d)$/.exec(e.code) || /^(\d)$/.exec(e.key);
-        if (digit) return 26 + Number(digit[1]);
-        const name = NAMES.indexOf(e.key);
-        if (name >= 0) return 36 + name;
-        const k = letter(e.key);
-        return k < 0 && /^Key[A-Z]$/.test(e.code) && (e.key.length > 1 || e.altKey) ? letter(e.code[3]) : k;
-    }
-    addEventListener("keydown", e => {
-        gesture();
-        if (!win || ended || e.target === line.firstChild || e.isComposing) return;
-        const k = keyOf(e), command = e.metaKey || (e.ctrlKey && !e.altKey);
-        program.call.key(k, 1, command || (mac && e.altKey && k >= 36 && k <= 39));
-        if (e.metaKey && k < 50) program.call.key(k, 0, 0); // a Mac doesn't say when it goes up
-        else held.set(e.code, k);
-        const letters = document.activeElement === typist && (k < 36 || k === 40);
-        if (k >= 36 && k < 50 && !letters && !command) e.preventDefault(); // else the page would scroll
-        wake(true);
-    });
-    addEventListener("keyup", e => {
-        if (!win || ended || !held.has(e.code)) return;
-        program.call.key(held.get(e.code), 0, 0);
-        held.delete(e.code);
-        wake(true);
-    });
-    const KEPT = touch ? "." : ""; // the keyboard of a phone only says that a letter was deleted when there is one
-    const typed = e => {
-        if (e.isComposing || typist.value === KEPT) return; // an accent waits for its letter
-        if (typist.value.length < KEPT.length) for (const down of [1, 0]) program.call.key(44, down, 0);
-        else {
-            program.give(typist.value.slice(KEPT.length));
-            program.call.text();
-        }
-        typist.value = KEPT;
-        wake(true);
-    };
-    typist.value = KEPT;
-    typist.addEventListener("input", typed);
-    typist.addEventListener("compositionend", () => typed({}));
-    const away = () => {
-        if (!win || ended) return;
-        held.clear();
-        program.call.away();
-        wake(true);
-    };
-    addEventListener("blur", away);
-
-    let clip = "";
-    addEventListener("paste", e => (clip = e.clipboardData.getData("text")));
-
-    // ---- mouse and fingers
-    const BUTTONS = [0, 2, 1];
-    let finger = null, right = false;
-    function mouse(e) {
-        const r = screen.getBoundingClientRect();
-        program.call.mouse((e.clientX - r.left) * screen.width / r.width, (e.clientY - r.top) * screen.height / r.height);
-    }
-    screen.addEventListener("pointerdown", e => {
-        gesture();
-        if (ended || (finger !== null && finger !== e.pointerId)) return;
-        finger = e.pointerId;
-        screen.setPointerCapture(finger);
-        right = e.button === 0 && e.ctrlKey && mac;
-        mouse(e);
-        program.call.button(right ? 1 : BUTTONS[e.button] || 0, 1);
-        e.preventDefault();
-        if (document.activeElement !== typist) screen.focus({ preventScroll: true });
-        wake(touch);
-    });
-    screen.addEventListener("pointermove", e => {
-        if (ended || (finger !== null && finger !== e.pointerId)) return;
-        mouse(e);
-        wake(true);
-    });
-    const up = e => {
-        gesture();
-        if (ended || finger !== e.pointerId) return;
-        mouse(e);
-        if (!e.buttons) finger = null;
-        program.call.button(right ? 1 : BUTTONS[e.button] || 0, 0);
-        wake(false);
-        if (touch) program.call.writing() ? (typist.hidden = false, typist.focus({ preventScroll: true })) : typist.blur();
-    };
-    screen.addEventListener("pointerup", up);
-    screen.addEventListener("pointercancel", up);
-    screen.addEventListener("contextmenu", e => e.preventDefault());
-    screen.addEventListener("wheel", e => {
-        if (ended) return;
-        const by = e.deltaY;
-        program.call.wheel(e.deltaMode ? by / 3 : by / (Math.abs(by) < 100 ? 40 : 100)); // a touchpad, or a wheel
-        e.preventDefault();
-        wake(true);
-    }, { passive: false });
-
-    // On a phone, buttons for the keys that the program looks at.
-    let shown = "";
-    function showKeys() {
-        const asked = program.call.asked(), has = k => (asked >> BigInt(k)) & 1n;
-        const list = [], arrows = [36, 37, 38, 39].filter(has);
-        const at = [[16, 16], [152, 16], [84, 84], [84, 16]];
-        for (const k of arrows) list.push([k, "◀▶▲▼"[k - 36], "left", ...at[k - 36]]);
-        const others = [];
-        if (has(40)) others.push([40, "space"]);
-        else if (has(41)) others.push([41, "enter"]);
-        for (let k = 0; k < 36 && others.length < 4; k++) {
-            if (has(k) && !(arrows.length && "wasdqz".includes(String.fromCharCode(97 + k)))) others.push([k, (k < 26 ? String.fromCharCode(65 + k) : k - 26) + ""]);
-        }
-        others.forEach(([k, name], i) => list.push([k, name, "right", 16 + (i % 2) * 96, 16 + (i >> 1) * 68]));
-        if (shown === String(list)) return;
-        shown = String(list);
-        $("keys").textContent = "";
-        $("keys").hidden = false;
-        for (const [k, name, side, x, y] of list) {
-            const b = document.createElement("button");
-            b.textContent = name;
-            b.style[side] = x + "px";
-            b.style.bottom = `calc(${y}px + env(safe-area-inset-bottom))`;
-            const press = down => e => {
-                gesture();
-                e.preventDefault();
-                b.classList.toggle("down", down);
-                program.call.key(k, down, 0);
-                wake(true);
-            };
-            b.onpointerdown = press(true);
-            b.onpointerup = b.onpointercancel = press(false);
-            b.oncontextmenu = e => e.preventDefault();
-            $("keys").append(b);
-        }
-    }
-
-    // ---- gamepads
-    const PAD = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 8, 9, 14, 15, 12, 13];
-    const there = [];
-    function pads() {
-        const all = navigator.getGamepads();
-        for (let i = 0; i < 4; i++) {
-            const p = all[i];
-            if (!p && !there[i]) continue;
-            there[i] = !!p;
-            let down = 0;
-            const s = p ? p.axes : [];
-            if (p) PAD.forEach((b, k) => p.buttons[b] && p.buttons[b].pressed && (down |= 1 << k));
-            program.call.pad(i, !!p, down, s[0] || 0, s[1] || 0, s[2] || 0, s[3] || 0);
-        }
-    }
-
-    // ---- sounds: small pieces, prepared a little before they are heard
-    const RATE = 44100, PIECE = 512;
-    let audio = null, audioAt = 0, silent = 0;
-    function pump() {
-        if (!audio || (ended && win)) return;
-        if (audio.state !== "running") { // not allowed yet: the time goes on without a sound
-            const now = performance.now();
-            for (silent = Math.max(silent, now - 100); silent < now; silent += PIECE / RATE * 1000) program.call.mix(PIECE);
-            return;
-        }
-        if (audioAt < audio.currentTime) audioAt = audio.currentTime + .01;
-        while (audioAt < audio.currentTime + .06) {
-            const from = new Float32Array(program.call.memory.buffer, program.call.mix(PIECE), PIECE * 2);
-            const b = audio.createBuffer(2, PIECE, RATE), l = b.getChannelData(0), r = b.getChannelData(1);
-            for (let i = 0; i < PIECE; i++) l[i] = from[i * 2], r[i] = from[i * 2 + 1];
-            const s = audio.createBufferSource();
-            s.buffer = b;
-            s.connect(audio.destination);
-            s.start(audioAt);
-            audioAt += PIECE / RATE;
-        }
-    }
-    let full = false; // wanted, for the next time that the browser allows it
-    function gesture() {
-        if (audio && audio.state !== "running" && !(ended && win)) audio.resume();
-        if (full) document.documentElement.requestFullscreen().catch(() => {});
-        full = false;
-    }
-    document.addEventListener("visibilitychange", () => {
-        if (document.hidden) away();
-        if (audio) document.hidden ? audio.suspend() : audio.resume();
+    const win = makeWindow({
+        screen: $("screen"),
+        typist: $("typist"),
+        keys: $("keys"),
+        room: () => [innerWidth, innerHeight],
+        mine: e => e.target !== line.firstChild,
+        call: new Proxy({}, { get: (_, name) => name === "text" ? t => (program.give(t), program.call.text()) : program.call[name] }),
+        mix: n => new Float32Array(program.call.memory.buffer, program.call.mix(n), n * 2),
+        state: () => ({ typing: program.call.typing(), writing: program.call.writing(), asked: program.call.asked() }),
+        wake,
     });
 
     // ---- what the C code asks for
@@ -399,38 +199,16 @@
             },
             open(at, n, w, h, follow) {
                 document.title = program.text(at, n) || document.title;
-                win = { w, h, follow };
+                opened = true;
                 page.classList.add("window");
-                screen.hidden = false;
-                layout();
-                screen.focus({ preventScroll: true });
+                win.open(w, h, follow);
             },
-            show(at, w, h) {
-                if (screen.width !== w || screen.height !== h) {
-                    screen.width = w;
-                    screen.height = h;
-                    screen.style.width = w / win.dots + "px";
-                    screen.style.height = h / win.dots + "px";
-                }
-                pen.putImageData(new ImageData(new Uint8ClampedArray(program.call.memory.buffer, at, w * h * 4), w, h), 0, 0);
-            },
-            close: () => { screen.hidden = true; },
-            full(on) {
-                if (!document.documentElement.requestFullscreen) return; // an iPhone
-                if (!on) full = false, document.fullscreenElement && document.exitFullscreen();
-                else if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => (full = true));
-            },
-            copy(at, n) {
-                clip = program.text(at, n);
-                if (navigator.clipboard) navigator.clipboard.writeText(clip).catch(() => {});
-            },
-            paste: () => (program.give(clip), 1),
-            sound() {
-                const Audio = window.AudioContext || window.webkitAudioContext;
-                if (!Audio) return;
-                audio = new Audio({ sampleRate: RATE });
-                setInterval(pump, 20);
-            },
+            show: (at, w, h) => win.show(program.bytes(at, w * h * 4), w, h),
+            close: () => { $("screen").hidden = true; },
+            full: on => win.full(on),
+            copy: (at, n) => win.copy(program.text(at, n)),
+            paste: () => (program.give(win.paste()), 1),
+            sound: () => win.sound(),
         },
     };
     machine(bytesOf($("program").textContent), files, host).then(

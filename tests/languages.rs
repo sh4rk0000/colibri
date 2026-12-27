@@ -174,7 +174,7 @@ fn sources() -> Vec<(String, bool)> {
     add(examples.lines().filter_map(|l| l.strip_prefix("  \"")?.split_once("\": `")).map(|x| x.0.to_string()).collect(), false, &|_| true);
     add(examples.lines().map(|l| l.replace('{', "{{").replace('}', "}}")).collect(), false, &|_| false);
     // the pages of `coli build --web`
-    add(["page.js", "web.js"].iter().flat_map(|f| after(&text(&root().join("runtime").join(f)), "say(")).collect(), false, &|_| true);
+    add(["page.js", "web.js", "window.js"].iter().flat_map(|f| after(&text(&root().join("runtime").join(f)), "say(")).collect(), false, &|_| true);
     // the worker sends these to the page
     add(texts(&text(&root().join("playground/site/worker.js")), "//"), false, &|t| t.len() > 30 && !t.contains(';'));
     out

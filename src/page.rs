@@ -7,7 +7,7 @@ use crate::syntax::{Expr, Kind};
 use std::path::{Path, PathBuf};
 
 const PAGE: &str = include_str!("../runtime/page.html");
-const SCRIPTS: [&str; 2] = [include_str!("../runtime/web.js"), include_str!("../runtime/page.js")];
+const SCRIPTS: [&str; 3] = [include_str!("../runtime/web.js"), include_str!("../runtime/window.js"), include_str!("../runtime/page.js")];
 
 fn base64(b: &[u8]) -> String {
     const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

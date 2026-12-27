@@ -269,7 +269,7 @@ pub enum Part {
 }
 
 const SYMBOLS: &[&str] = &[
-    "**=", "//=", "**", "//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "=>", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")",
+    "**=", "//=", "**", "//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")",
     "[", "]", "{", "}", ",", ".", ":",
 ];
 
@@ -391,6 +391,9 @@ impl Lexer {
                     }
                     out.push((Tok::Name(s), at));
                 }
+                '=' if self.peek(1) == '>' => {
+                    return err_hint(at, "`=>` doesn't exist here", "to compare, write >=. To make a function, use `func`")
+                }
                 _ => {
                     let Some(sym) = SYMBOLS.iter().find(|s| s.chars().enumerate().all(|(k, ch)| self.peek(k) == ch)) else {
                         return match c {
@@ -403,7 +406,6 @@ impl Lexer {
                         };
                     };
                     match *sym {
-                        "=>" => return err_hint(at, "`=>` doesn't exist here", "to compare, write >=. To make a function, use `func`"),
                         "(" | "[" | "{" => brackets.push((c, at)),
                         ")" | "]" | "}" => match brackets.pop() {
                             None if in_text && c == '}' => {

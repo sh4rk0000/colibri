@@ -8,11 +8,11 @@
 A tiny programming language that compiles to small native programs for Windows, Linux and Mac.
 
 [![Tests](../../actions/workflows/test.yml/badge.svg)](../../actions/workflows/test.yml)
-![Version 0.2](https://img.shields.io/badge/version-0.2-00a888?style=flat)
+[![Version](https://img.shields.io/github/v/release/sh4rk0000/colibri?style=flat&label=version&color=00a888)](../../releases/latest)
 ![Windows, Linux, Mac](https://img.shields.io/badge/makes-Windows%20%C2%B7%20Linux%20%C2%B7%20Mac-00a888?style=flat)
 [![MIT license](https://img.shields.io/badge/license-MIT-00a888?style=flat)](LICENSE)
 
-[**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**Guide en français**](GUIDE.fr.md)
+[**Start**](#start) · [**Tour**](#a-one-minute-tour) · [**Packages**](#packages) · [**Speed**](#speed) · [**Guide**](GUIDE.md) · [**Guide en français**](GUIDE.fr.md)
 
 </div>
 
@@ -31,7 +31,7 @@ A tiny programming language that compiles to small native programs for Windows, 
 
 ### 🪶 Easy
 
-No types to write, no `:`, no `self.`, no imports, no null. The whole language fits on [one page](GUIDE.md).
+No types to write, no `:`, no `self.`, no null. The whole language fits on [one page](GUIDE.md).
 
 </td>
 <td width="50%" valign="top">
@@ -61,7 +61,7 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 </table>
 
 > [!NOTE]
-> Colibri is young. Version 0.2 is great for small tools and for learning, and the language may still change. Something odd? [Tell us](../../issues).
+> Colibri is young. It is great for small tools and for learning, and the language may still change. Something odd? [Tell us](../../issues).
 
 ## Start
 
@@ -92,6 +92,7 @@ Everything is inside. The very first `coli build` takes about half a minute, the
 | `coli run game.coli` | runs the program |
 | `coli build game.coli` | makes the Windows, Linux and Mac programs |
 | `coli check game.coli` | looks for mistakes without running |
+| `coli add table` | gets a [package](#packages) |
 
 Colors for VS Code are in [`editors/vscode`](editors/vscode).
 
@@ -189,6 +190,29 @@ Error in game.coli, line 2: `age` is a number, it can't become a text
 Hint: use another name for the new value
 ```
 
+## Packages
+
+```sh
+coli add table
+```
+
+```python
+import table
+
+table.show([["Zoe", "12"], ["Max", "7.5"]], "name, points")
+```
+
+```text
+┌──────┬────────┐
+│ name │ points │
+├──────┼────────┤
+│ Zoe  │     12 │
+│ Max  │    7.5 │
+└──────┴────────┘
+```
+
+Ready to use: [`table`, `chart`, `csv` and `stats`](packages). A package is only a folder on GitHub with a `.coli` file: make yours, and everybody can get it with `coli add you/project`. No account, no form, nothing to send. Packages need Colibri 0.3 or newer.
+
 ## Speed
 
 <picture>
@@ -240,7 +264,7 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Catching errors, programs in several files, folders
 - [x] Colors in VS Code
 - [x] Ready-to-use downloads, without Rust or Zig to install
-- [ ] Packages: install and `import` what others made
+- [x] Packages: get and `import` what others made
 - [ ] Loops that use every core of the processor
 - [ ] A page to try it in the browser
 - [ ] Network

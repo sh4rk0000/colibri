@@ -1,0 +1,33 @@
+# Charts in the terminal.
+#
+#   import chart
+#   chart.bars({"Zoe": 12, "Max": 7})
+
+parts = " ▏▎▍▌▋▊▉█"
+
+func bar(value, top, size)
+    if top <= 0 or value <= 0
+        return ""
+    steps = round(value / top * size * 8)
+    end = parts[steps % 8] if steps % 8 > 0 else ""
+    return "█" * (steps // 8) + end
+
+# One line for each name of the map.
+func bars(values, size = 40, paint = "cyan")
+    if len(values) == 0
+        return
+    top = max(values.values())
+    names = max([len(n) for n in values.keys()])
+    for name, v in values
+        print(name + " " * (names - len(name)) + " " + color(bar(v, top, size), paint) + " {v}")
+
+# A list of numbers in one small line, like ▁▃▇
+func line(l)
+    marks = "▁▂▃▄▅▆▇█"
+    if len(l) == 0
+        return ""
+    low = min(l)
+    high = max(l)
+    if low == high
+        return marks[3] * len(l)
+    return [marks[round((x - low) / (high - low) * 7)] for x in l].join("")

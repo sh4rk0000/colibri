@@ -2,7 +2,7 @@
   "name": "colibri",
   "displayName": "Colibri",
   "description": "Colors for the Colibri language (.coli)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "sh4rk0000",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/sh4rk0000/colibri" },

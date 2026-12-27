@@ -1,0 +1,5 @@
+last = ""
+func hello(name)
+    global last
+    last = name
+    print("hello {name}, {len(last)}")

@@ -2,6 +2,8 @@
 
 mod check;
 mod gen;
+mod names;
+mod packages;
 mod syntax;
 
 use std::collections::hash_map::DefaultHasher;
@@ -17,6 +19,11 @@ Colibri, the tiny fast language
   coli run game.coli        run a program
   coli build game.coli      make the programs for Windows, Linux and Mac
   coli check game.coli      look for mistakes without running
+
+  coli add table            get a package, then write `import table`
+  coli add user/project     the same, from github.com/user/project
+  coli add                  get again all those of packages.txt
+  coli remove table
 
 Options for build:
   --windows  --linux  --mac    only these systems
@@ -260,6 +267,8 @@ fn start() {
                 println!("Not checked, because nothing uses them yet: {}", unused.join(", "));
             }
         }
+        Some("add") => packages::add(&args[1..]),
+        Some("remove") => packages::remove(&args[1..]),
         Some("c") => print!("{}", to_c(need_file())), // for people who work on Colibri
         Some(f) if f.ends_with(".coli") => run(f, &args[1..]),
         Some(x) => stop(&format!("Error: I don't know the command {x}\n\n{HELP}")),

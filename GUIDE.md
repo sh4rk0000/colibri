@@ -213,6 +213,46 @@ When a line of the `try` fails, the program jumps to the `catch`. `fail(...)` ma
 
 `use "tools"` at the left edge brings everything from `tools.coli`, in the same folder: its functions, its things and its variables. A file used several times is only added once.
 
+In a bigger program, `import tools` is better: the names stay in their own box, so two files can both have a `start`.
+
+```python
+import tools
+import "parts/enemies" as bad       # a file in a folder, with a shorter name
+
+tools.start()
+boss = bad.Boss(life = 500)
+print(tools.version)
+```
+
+The variables of an imported file can be read from outside, but only its own functions can change them.
+
+## Packages
+
+A package is something ready-made to import. Get one, then import it:
+
+```sh
+coli add table
+```
+
+```python
+import table
+table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
+```
+
+| | |
+|---|---|
+| `coli add table` | an [official package](packages): `table`, `chart`, `csv`, `stats` |
+| `coli add user/project` | the project of anybody on GitHub |
+| `coli add user/project@v1.2` | a chosen version |
+| `coli add` | get again everything written in `packages.txt` |
+| `coli remove table` | remove it |
+
+Packages go in the folder `packages`, and `packages.txt` remembers the exact versions. Give `packages.txt` with your program: `coli add` gets the same packages on another computer. To get the newest version of one, add it again.
+
+A package is a program like yours: it can read and delete files. Only add those you trust.
+
+**Make yours:** put `hello.coli` in a GitHub project named `hello` (or `coli-hello`). That's all: `coli add you/hello`. If it needs other packages, leave its `packages.txt` next to it.
+
 ## Every ready-to-use function
 
 | | |

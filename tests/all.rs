@@ -54,11 +54,12 @@ fn programs_work_under_torture() {
 #[test]
 fn mistakes_are_explained() {
     let all = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/errors.txt")).unwrap();
+    let ok = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok").to_str().unwrap().replace('\\', "/");
     let mut bad = vec![];
     for (i, case) in all.split("===\n").enumerate() {
         let (src, want) = case.split_once("---\n").unwrap();
         let f = std::env::temp_dir().join(format!("colibri-err-{}-{i}.coli", std::process::id()));
-        std::fs::write(&f, src).unwrap();
+        std::fs::write(&f, src.replace("TESTS", &ok)).unwrap();
         let (_, err, code) = coli(&["run", f.to_str().unwrap()], None);
         std::fs::remove_file(&f).unwrap();
         // "Error in file, line 3: message" (before running) or "Error on line 3: message" (while running)

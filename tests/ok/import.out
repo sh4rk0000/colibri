@@ -1,0 +1,15 @@
+shapes starts
+hello Zoe, 3
+Box(w=4, h=3, made=7) Box(side=3) 6 cm2 4 7 12 cm2 shape 1
+local 4: 12 cm2 2 8 4 5 cm2
+3.14 3 main ["none", "shape 1", "shape 2"] cm
+1 2
+2 3
+caught no
+["none", "shape 1", "shape 2"] [3, 6]
+units
+first more 5 cm2
+shape 1 more 7 cm2
+shape 2 more 7 cm2
+more more 4 cm2
+[Box(w=1, h=1, made=7), Box(w=2, h=2, made=7)] 5

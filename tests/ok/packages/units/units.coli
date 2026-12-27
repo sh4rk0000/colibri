@@ -1,0 +1,5 @@
+unit = "cm"
+func square(n)
+    return "{n} {unit}2"
+func print_all()
+    print("units")

@@ -272,7 +272,7 @@ impl Gen<'_> {
                 let _ = writeln!(self.desc_defs, "static const uint32_t D{n}o[] = {{{}}};", [offs, vec!["0".into()]].concat().join(", "));
                 format!(
                     ".kind = K_THING, .name = \"{}\", .fields = {}, .names = D{n}n, .types = D{n}t, .offsets = D{n}o",
-                    info.ast.name,
+                    info.ast.name.rsplit('.').next().unwrap(),
                     info.fields.len()
                 )
             }

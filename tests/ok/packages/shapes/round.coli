@@ -1,0 +1,3 @@
+func circle(r)
+    count_one()
+    return pi * r ** 2

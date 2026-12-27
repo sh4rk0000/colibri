@@ -1,0 +1,27 @@
+import shapes
+import units as u
+import "parts/names"
+names.hello("Zoe")
+
+names2 = ["mine"]
+made = "main"
+func area(x)
+    return x * 2
+func box(shapes)
+    return shapes.w
+thing Box
+    side = 3
+
+b = shapes.box(2, 3)
+print(b, Box(), b.area(), b.bigger().w, b.both())
+print(shapes.area(b), area(4), box(b), shapes.Box(h=5).area())
+print(round(shapes.circle(1), 2), shapes.made, made, shapes.names, u.unit)
+print(shapes.grow([1, 2]), shapes.shapes_made())
+u.print_all()
+shapes.names.add("more")
+shapes.names[0] = "first"
+b.w = 10
+for s in shapes.names
+    print("{s} {shapes.names[-1]} {u.square(len(s))}")
+boxes = [shapes.box(i, i) for i in 1 to 2]
+print(boxes, shapes.made)

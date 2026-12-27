@@ -50,8 +50,8 @@ Hint: use `func` to make a function
 ===
 import random
 ---
-line 1: nothing to import here
-Hint: files, random, time and maths are already included
+line 1: no need to import `random`
+Hint: files, random, time and maths are already included: remove this line
 ===
 x = True
 ---
@@ -292,3 +292,71 @@ func f(l)
 f([1])
 ---
 line 6: there is no item number 8: this list has 1 (numbers go from 0 to 0)
+===
+import nothing
+---
+line 1: I can't find `nothing`
+Hint: make a file nothing.coli, or get the package: coli add nothing
+===
+import "TESTS/packages/units/units"
+print(units)
+---
+line 2: `units` is a file of functions, not a value
+Hint: use something inside it, like units.name(...)
+===
+import "TESTS/packages/units/units"
+print(units.squar(2))
+---
+line 2: `units` has no `squar`
+Hint: did you mean `units.square`?
+===
+import "TESTS/packages/units/units"
+print(units.square)
+---
+line 2: `units.square` needs ( ) to be used
+Hint: units.square(...)
+===
+import "TESTS/packages/units/units"
+print(units.unit())
+---
+line 2: `units.unit` is not a function
+Hint: remove the ( )
+===
+import "TESTS/packages/units/units"
+units.unit = "m"
+---
+line 2: `units.unit` can only be changed inside `units`
+Hint: make a function in units that changes it
+===
+import "TESTS/packages/units/units"
+units = 3
+---
+line 1: `units` is also the name of something else here
+Hint: give it another name: import units as other
+===
+import "TESTS/packages/units/units"
+use "TESTS/packages/units/units"
+---
+line 2: this file is already there with `import`
+Hint: choose: `import` or `use`, not both
+===
+import "TESTS/packages/units/units"
+units.square()
+---
+line 2: `units.square` also needs a value for `n`
+===
+import units, shapes
+---
+line 1: import one thing per line
+Hint: import units
+===
+from units import square
+---
+line 1: `from` doesn't exist here
+Hint: write `import tools`, then tools.name(...)
+===
+if true
+    import units
+---
+line 2: `import` can't be inside a block
+Hint: move it to the left edge

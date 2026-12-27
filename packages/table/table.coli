@@ -1,0 +1,55 @@
+# Tables in the terminal.
+#
+#   import table
+#   table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
+
+# The room a text takes. Colors take none.
+func width(t)
+    n = 0
+    skip = false
+    for c in t
+        if c == "\e"
+            skip = true
+        elif skip
+            if c == "m"
+                skip = false
+        else
+            n += 1
+    return n
+
+func fill(t, size, right)
+    space = " " * (size - width(t))
+    return space + t if right else t + space
+
+# The table as a text. `head` is the first line, with the names of the columns.
+func draw(rows, head = "")
+    all = [["{x}" for x in row] for row in rows]
+    names = []
+    if head != ""
+        names = [n.trim() for n in head.split(",")]
+        all.insert(0, names)
+    sizes = []
+    numbers = []
+    for y, row in all
+        for x, t in row
+            if x >= len(sizes)
+                sizes.add(0)
+                numbers.add(true)
+            sizes[x] = max(sizes[x], width(t))
+            if not is_number(t) and (y > 0 or len(names) == 0)
+                numbers[x] = false
+    line = "─"
+    out = ["┌" + ["─" * (s + 2) for s in sizes].join("┬") + "┐"]
+    for y, row in all
+        cells = []
+        for x, s in sizes
+            t = row[x] if x < len(row) else ""
+            cells.add(" " + fill(t, s, numbers[x]) + " ")
+        out.add("│" + cells.join("│") + "│")
+        if y == 0 and len(names) > 0
+            out.add("├" + ["─" * (s + 2) for s in sizes].join("┼") + "┤")
+    out.add("└" + ["─" * (s + 2) for s in sizes].join("┴") + "┘")
+    return out.join("\n")
+
+func show(rows, head = "")
+    print(draw(rows, head))

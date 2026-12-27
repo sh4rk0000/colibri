@@ -213,6 +213,46 @@ Quand une ligne du `try` échoue, le programme saute au `catch`. `fail(...)` cr�
 
 `use "tools"`, collé au bord gauche, apporte tout ce qu'il y a dans `tools.coli`, dans le même dossier : ses fonctions, ses things et ses variables. Un fichier utilisé plusieurs fois n'est ajouté qu'une fois.
 
+Dans un plus gros programme, `import tools` est mieux : les noms restent dans leur boîte, donc deux fichiers peuvent avoir chacun leur `start`.
+
+```python
+import tools
+import "parts/enemies" as bad       # un fichier dans un dossier, avec un nom plus court
+
+tools.start()
+boss = bad.Boss(life = 500)
+print(tools.version)
+```
+
+On peut lire les variables d'un fichier importé, mais seules ses propres fonctions peuvent les changer.
+
+## Paquets
+
+Un paquet, c'est quelque chose de déjà fait à importer. On le récupère, puis on l'importe :
+
+```sh
+coli add table
+```
+
+```python
+import table
+table.show([["Zoe", "12"], ["Max", "7"]], "name, points")
+```
+
+| | |
+|---|---|
+| `coli add table` | un [paquet officiel](packages) : `table`, `chart`, `csv`, `stats` |
+| `coli add user/project` | le projet de n'importe qui sur GitHub |
+| `coli add user/project@v1.2` | une version précise |
+| `coli add` | reprendre tout ce qui est écrit dans `packages.txt` |
+| `coli remove table` | l'enlever |
+
+Les paquets vont dans le dossier `packages`, et `packages.txt` retient les versions exactes. Donne `packages.txt` avec ton programme : `coli add` reprend les mêmes paquets sur un autre ordinateur. Pour avoir la dernière version d'un paquet, ajoute-le encore une fois.
+
+Un paquet est un programme comme le tien : il peut lire et effacer des fichiers. N'ajoute que ceux en qui tu as confiance.
+
+**Fais le tien :** mets `hello.coli` dans un projet GitHub nommé `hello` (ou `coli-hello`). C'est tout : `coli add toi/hello`. S'il a besoin d'autres paquets, laisse son `packages.txt` à côté.
+
 ## Toutes les fonctions prêtes à l'emploi
 
 | | |

@@ -1,0 +1,24 @@
+# the official packages
+import table
+import csv
+import stats
+import chart
+
+table.show([["Zoe", "12", "é"], ["Max", "7.5", color("red", "red")]], "name, points, note")
+table.show([[1, 20], [300, 4]])
+table.show([["a"], ["b", "c"]])
+rows = csv.read("a,b\n1,\"x, \"\"y\"\"\"\n\n,\n\"two\nlines\",\"\"")
+print(rows, csv.read(csv.write_text(rows)) == rows, csv.read("") == [], csv.read("a;b;c\r\n1,5;2;3\r\n"))
+csv.save(args()[0] + "/t.csv", [[1.5, 2.0], [3.0, 4.0]])
+print(csv.load(args()[0] + "/t.csv"))
+l = [3, 1, 2, 3, 10]
+print(stats.mean(l), stats.median(l), stats.median([1.5, 2]), round(stats.spread(l), 3), stats.common(l), stats.count(["a", "b", "a"]))
+try
+    e = [1]
+    e.pop()
+    stats.mean(e)
+catch why
+    print(why)
+chart.bars({"Zoe": 12, "Maxime": 7, "Li": 0}, size = 10)
+chart.bars({"x": 0.5}, 4)
+print(chart.line([1, 5, 2, 8, 3]), chart.line([2, 2]))

@@ -2,7 +2,7 @@
 """Hunts for crashes. tests/fuzz.py [rounds] [seed]
 1. breaks good programs at random: the compiler must never crash, and what it accepts must compile
 2. writes random programs in Colibri and in Python: both must print the same thing"""
-import glob, os, random, re, subprocess, sys, tempfile
+import glob, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__))
 coli = os.path.join(here, "..", "target", "release", "coli")
@@ -10,6 +10,8 @@ rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else random.randrange(10**9)
 print("seed", seed)
 tmp = tempfile.mkdtemp()
+# what the programs import and use
+for d in ("../packages", "ok/packages", "ok/parts"): shutil.copytree(os.path.join(here, d), os.path.join(tmp, os.path.basename(d)), dirs_exist_ok=True)
 bad = 0
 
 def report(kind, src, info):
@@ -19,7 +21,7 @@ def report(kind, src, info):
     open(f, "w").write(src)
     print(f"!! {kind}: {f}\n{info[:600]}")
 
-sources = [open(f).read() for f in glob.glob(here + "/ok/*.coli")] + open(here + "/errors.txt").read().split("===\n")
+sources = [open(f).read() for f in glob.glob(here + "/ok/**/*.coli", recursive=True) + glob.glob(here + "/../packages/*/*.coli")] + open(here + "/errors.txt").read().split("===\n")
 words = re.compile(r"\w+|\s+|[^\w\s]")
 pool = [w for s in sources for w in words.findall(s) if w.strip()]
 
@@ -43,6 +45,9 @@ def mutate(i):
     src = "".join(t)
     f = os.path.join(tmp, f"m{i}.coli")
     open(f, "w").write(src)
+    if r.random() < .3:  # broken inside an import
+        open(os.path.join(tmp, f"i{i}.coli"), "w").write(f"import m{i}\nimport units\n" + r.choice(["", f"print(m{i}.x)\n", f"m{i}.made()\n", f"print(m{i}.area(3), units.unit)\n"]))
+        f = os.path.join(tmp, f"i{i}.coli")
     p = subprocess.run([coli, "c", f], capture_output=True, timeout=60)
     if p.returncode not in (0, 1): return ("compiler crash", src, p.stderr.decode(errors="replace"))
     if p.returncode == 0:

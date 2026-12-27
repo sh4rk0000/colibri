@@ -1,0 +1,78 @@
+# Spreadsheets as .csv files, from Excel, LibreOffice or Google Sheets.
+#
+#   import csv
+#   rows = csv.load("notes.csv")        a list of lines, each one a list of texts
+#   csv.save("notes.csv", rows)
+
+# Cuts a text into lines and cells. `sep` is found alone: , or ; or a tab.
+func read(t, sep = "")
+    if t.starts_with("﻿")         # an invisible mark that Excel puts first
+        t = t[1 to len(t) - 1]
+    if sep == ""
+        sep = guess(t)
+    rows = []
+    row = []
+    cell = []
+    inside = false
+    closed = false
+    any = false
+    for c in t
+        if inside
+            if c == "\""
+                inside = false
+                closed = true
+            else
+                cell.add(c)
+        elif c == "\""
+            if closed                 # "" inside a text is a real "
+                cell.add(c)
+            inside = true
+            closed = false
+            any = true
+        elif c == sep
+            row.add(cell.join(""))
+            cell = []
+            closed = false
+            any = true
+        elif c == "\n"
+            if any or len(cell) > 0
+                row.add(cell.join(""))
+                rows.add(row)
+            row = []
+            cell = []
+            closed = false
+            any = false
+        elif c != "\r"
+            cell.add(c)
+            closed = false
+    if any or len(cell) > 0
+        row.add(cell.join(""))
+        rows.add(row)
+    return rows
+
+func guess(t)
+    first = ""
+    if t != ""
+        first = t.lines()[0]
+    best = ","
+    for s in [";", "\t"]
+        if len(first.split(s)) > len(first.split(best))
+            best = s
+    return best
+
+func write_cell(t, sep)
+    if sep in t or "\"" in t or "\n" in t or "\r" in t
+        return "\"" + t.replace("\"", "\"\"") + "\""
+    return t
+
+func write_text(rows, sep = ",")
+    lines = []
+    for row in rows
+        lines.add([write_cell("{x}", sep) for x in row].join(sep) + "\n")
+    return lines.join("")
+
+func load(file, sep = "")
+    return read(read_file(file), sep)
+
+func save(file, rows, sep = ",")
+    write_file(file, write_text(rows, sep))

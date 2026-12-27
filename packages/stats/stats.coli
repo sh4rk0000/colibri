@@ -1,0 +1,43 @@
+# Numbers about a list of numbers.
+#
+#   import stats
+#   print(stats.mean([12, 15, 9]))
+
+func check(l, what)
+    if len(l) == 0
+        fail("{what} needs a list with something in it")
+
+func mean(l)
+    check(l, "mean")
+    return sum(l) / len(l)
+
+# The value in the middle.
+func median(l)
+    check(l, "median")
+    s = l.copy()
+    s.sort()
+    half = len(s) // 2
+    return s[half] / 1 if len(s) % 2 == 1 else (s[half - 1] + s[half]) / 2
+
+# How far from the mean the values are (standard deviation).
+func spread(l)
+    m = mean(l)
+    return sqrt(sum([(x - m) ** 2 for x in l]) / len(l))
+
+# How many times each value is there: a map.
+func count(l)
+    out = {}
+    for x in l
+        out[x] = out.get(x, 0) + 1
+    return out
+
+# The value that is there most often.
+func common(l)
+    check(l, "common")
+    best = l[0]
+    n = 0
+    for x, times in count(l)
+        if times > n
+            best = x
+            n = times
+    return best

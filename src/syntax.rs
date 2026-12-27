@@ -1,5 +1,6 @@
 //! Text -> tokens -> syntax tree.
 
+pub use crate::names::Module;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -443,21 +444,42 @@ pub struct Files {
     pub names: Vec<String>,
     pub texts: Vec<String>,
     paths: Vec<PathBuf>,
+    pub module_of: Vec<usize>,
+    pub modules: Vec<Module>,
 }
 
 pub fn parse(files: &mut Files, path: &Path) -> Res<Program> {
     let mut prog = Program::default();
     let mut ids = 0;
-    parse_file(files, path, &mut prog, &mut ids, Pos::default())?;
+    files.modules.push(Module::default());
+    parse_file(files, path, &mut prog, &mut ids, Pos::default(), 0)?;
+    crate::names::separate(files, &mut prog)?;
     if let Some(t) = prog.things.iter().find(|t| prog.funcs.iter().any(|f| f.name == t.name)) {
         return err(t.at, format!("`{}` is both a thing and a function: rename one", t.name));
     }
     Ok(prog)
 }
 
-fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32, from: Pos) -> Res<()> {
+/// The file of `import name`: next to this file, or in the folder `packages` here or higher.
+fn find_import(from: &Path, name: &str) -> Option<PathBuf> {
+    let here = from.parent().unwrap_or(Path::new("")).join(format!("{name}.coli"));
+    if here.is_file() {
+        return Some(here);
+    }
+    let base = Path::new(name).file_name()?;
+    let inside = Path::new("packages").join(name).join(base).with_extension("coli");
+    let full = from.canonicalize().ok()?;
+    let found = full.ancestors().skip(1).map(|d| d.join(&inside)).find(|p| p.is_file())?;
+    let cwd = std::env::current_dir().and_then(|d| d.canonicalize());
+    Some(cwd.ok().and_then(|d| found.strip_prefix(d).ok().map(|p| p.to_path_buf())).unwrap_or(found))
+}
+
+fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32, from: Pos, module: usize) -> Res<()> {
     let real = path.canonicalize().unwrap_or(path.to_path_buf());
-    if files.paths.contains(&real) {
+    if let Some(i) = files.paths.iter().position(|p| *p == real) {
+        if files.module_of[i] != module {
+            return err_hint(from, "this file is already there with `import`", "choose: `import` or `use`, not both");
+        }
         return Ok(()); // already there
     }
     let name = path.display().to_string();
@@ -472,18 +494,19 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
     files.names.push(name);
     files.texts.push(src.clone());
     files.paths.push(real);
+    files.module_of.push(module);
     let toks = Lexer { src: src.chars().collect(), i: 0, at: Pos { line: 1, col: 1, file }, depth: 0 }.tokens(false)?;
     let mut p = Parser { toks, i: 0, ids: *ids, depth: 0 };
     while *p.peek() != Tok::End {
         if p.is_word("func") {
             let f = p.func()?;
-            if prog.funcs.iter().any(|g| g.name == f.name) {
+            if prog.funcs.iter().any(|g| g.name == f.name && files.module_of[g.at.file as usize] == module) {
                 return err(f.at, format!("the function `{}` already exists", f.name));
             }
             prog.funcs.push(Rc::new(f));
         } else if p.is_word("thing") {
             let t = p.thing()?;
-            if prog.things.iter().any(|g| g.name == t.name) {
+            if prog.things.iter().any(|g| g.name == t.name && files.module_of[g.at.file as usize] == module) {
                 return err(t.at, format!("the thing `{}` already exists", t.name));
             }
             prog.things.push(Rc::new(t));
@@ -498,8 +521,59 @@ fn parse_file(files: &mut Files, path: &Path, prog: &mut Program, ids: &mut u32,
                 other.set_extension("coli");
             }
             *ids = p.ids;
-            parse_file(files, &other, prog, ids, at)?;
+            parse_file(files, &other, prog, ids, at, module)?;
             p.ids = *ids;
+        } else if p.is_word("import") && matches!(p.toks[p.i + 1].0, Tok::Str(_) | Tok::Name(_)) {
+            p.next();
+            let at = p.at();
+            let name = match p.next() {
+                Tok::Name(n) => n,
+                Tok::Str(parts) => match parts.as_slice() {
+                    [Part::Text(n)] => n.strip_suffix(".coli").unwrap_or(n).to_string(),
+                    _ => return err(at, "`import` needs a simple name, like import tools"),
+                },
+                _ => unreachable!(),
+            };
+            if p.is(",") {
+                return err_hint(p.at(), "import one thing per line", format!("import {name}"));
+            }
+            if p.is(".") {
+                return err_hint(p.at(), "I didn't expect `.` here", format!("for a file in a folder: import \"{name}/file\""));
+            }
+            let short = name.rsplit(['/', '\\']).next().unwrap_or(&name).to_string();
+            let nat = p.at();
+            let alias = if p.eat_word("as") { p.name("a name")? } else { short.clone() };
+            p.end_line()?;
+            let fine = alias.chars().all(|c| c.is_alphanumeric() || c == '_') && !alias.starts_with(|c: char| c.is_ascii_digit());
+            if alias.is_empty() || !fine || KEYWORDS.contains(&alias.as_str()) {
+                return err_hint(at, format!("`{alias}` can't be a name in a program"), format!("give it one: import \"{name}\" as tools"));
+            }
+            let Some(other) = find_import(path, &name) else {
+                if crate::names::INCLUDED.contains(&name.as_str()) {
+                    return err_hint(at, format!("no need to import `{name}`"), "files, random, time and maths are already included: remove this line");
+                }
+                return err_hint(at, format!("I can't find `{name}`"), format!("make a file {name}.coli, or get the package: coli add {name}"));
+            };
+            let real = other.canonicalize().unwrap_or(other.clone());
+            let to = match files.paths.iter().position(|p| *p == real) {
+                Some(i) => files.module_of[i],
+                None => {
+                    let taken = files.modules.iter().filter(|m| m.name.split('~').next() == Some(&short)).count();
+                    let name = if taken == 0 { short } else { format!("{short}~{}", taken + 1) };
+                    files.modules.push(Module { name, ..Default::default() });
+                    let to = files.modules.len() - 1;
+                    *ids = p.ids;
+                    parse_file(files, &other, prog, ids, at, to)?;
+                    p.ids = *ids;
+                    to
+                }
+            };
+            if to == module {
+                return err(at, "a file can't import itself");
+            }
+            if files.modules[module].imports.insert(alias.clone(), (to, at)).is_some_and(|old| old.0 != to) {
+                return err_hint(nat, format!("there are two `{alias}`"), format!("give one another name: import {name} as other"));
+            }
         } else {
             p.stmt(&mut prog.main)?;
         }
@@ -804,8 +878,11 @@ impl Parser {
             "class" | "struct" if matches!(after, Tok::Name(_)) => {
                 return err_hint(at, format!("`{word}` doesn't exist here"), "use `thing`")
             }
-            "import" | "from" | "using" | "include" if matches!(after, Tok::Name(_)) => {
-                return err_hint(at, "nothing to import here", "files, random, time and maths are already included")
+            "import" if matches!(after, Tok::Name(_) | Tok::Str(_)) => {
+                return err_hint(at, "`import` can't be inside a block", "move it to the left edge")
+            }
+            "from" | "using" | "include" | "require" if matches!(&after, Tok::Name(n) if !KEYWORDS.contains(&n.as_str())) => {
+                return err_hint(at, format!("`{word}` doesn't exist here"), "write `import tools`, then tools.name(...)")
             }
             "let" | "var" | "const" if matches!(after, Tok::Name(_)) => {
                 return err_hint(at, format!("`{word}` is not needed"), "just write `name = value`")

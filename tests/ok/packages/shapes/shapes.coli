@@ -1,0 +1,40 @@
+# a package, used by tests/ok/import.coli
+import units
+use "round"
+print("shapes starts")
+made = 0
+names = ["none"]
+for i in 1 to 2
+    names.add("shape {i}")
+thing Box
+    w = 1
+    h = 1
+    made = 7
+    func area()
+        return units.square(w * h)
+    func bigger(by = 2)
+        w *= by
+        count_one()
+        return self
+    func both()
+        return "{made} {area()} {names[1]}"
+func count_one()
+    global made
+    made += 1
+func box(w, h)
+    count_one()
+    return Box(w, h)
+func area(b)
+    names = "local {b.w}"
+    return "{names}: {b.area()} {len(shapes_made())}"
+func shapes_made()
+    return [i * made for i in 1 to 3 if i != made]
+func grow(l)
+    for names in l
+        made = names + 1
+        print(names, made)
+    try
+        fail("no")
+    catch names
+        print("caught", names)
+    return names

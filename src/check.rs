@@ -116,7 +116,7 @@ pub fn distance(a: &str, b: &str) -> usize {
     }
     row[b.len()]
 }
-fn closest<'a>(name: &str, options: impl Iterator<Item = &'a str>) -> Option<String> {
+pub fn closest<'a>(name: &str, options: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut best = options
         .map(|o| (distance(&name.to_lowercase(), &o.to_lowercase()), o))
         .filter(|(d, _)| *d <= 1 + name.chars().count() / 4)
@@ -182,7 +182,7 @@ pub fn match_args<'a>(what: &str, names: &[(&str, bool)], args: &'a Args, at: Po
     Ok(out)
 }
 
-fn collect(body: &[Stmt], names: &mut HashSet<String>, globals: &mut HashSet<String>, ret: &mut bool) {
+pub fn collect(body: &[Stmt], names: &mut HashSet<String>, globals: &mut HashSet<String>, ret: &mut bool) {
     let mut add = |e: &Expr| {
         if let Kind::Name(n) = &e.kind {
             names.insert(n.clone());
@@ -290,12 +290,13 @@ impl Checker {
     /// Functions that are never called: without a call, their types are unknown.
     pub fn unused(&self) -> Vec<String> {
         let mut v = vec![];
-        for f in &self.prog.funcs {
+        let mine = |n: &str| !n.contains('.'); // not those of the packages
+        for f in self.prog.funcs.iter().filter(|f| mine(&f.name)) {
             if !self.index.contains_key(&(None, f.name.clone())) {
                 v.push(f.name.clone());
             }
         }
-        for (i, t) in self.prog.things.iter().enumerate() {
+        for (i, t) in self.prog.things.iter().enumerate().filter(|(_, t)| mine(&t.name)) {
             for f in t.methods.iter().filter(|f| !self.index.contains_key(&(Some(i), f.name.clone()))) {
                 v.push(format!("{}.{}", t.name, f.name));
             }

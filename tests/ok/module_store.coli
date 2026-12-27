@@ -1,0 +1,189 @@
+import store
+dir = args()[0]
+f = dir + "/things.db"
+func clean()
+    for n in list_files(dir)
+        if n.starts_with("things.db")
+            delete_file(dir + "/" + n)
+clean()
+
+thing Pet
+    name = "?"
+    age = 1
+thing Player
+    name = "?"
+    life = 100
+    speed = 1.5
+    ok = false
+    items = ["sword"]
+    pets = [Pet()]
+    bag = {"gold": 1}
+    lucky = {3: true}
+
+db = store.open(f)
+print(db.get("zoe", 0), db.get("zoe", "nothing"), db.has("zoe"), db.names())
+db.set("zoe", 120)
+db.set("half", 0.1)
+db.set("yes", true)
+db.set("text", "é \"x\"\n\\ \0 end")
+db.set("list", [[1, 2], [], [3]])
+db.set("map", {"a": {5: 1.5}, "b": {}})
+db.set(7, "number as a name")
+db.set("é \"\n", -9223372036854775807)
+db.set("things", [Pet(), Pet("Rex", 3)])
+p = Player("Max")
+p.pets.clear()
+p.lucky[4] = false
+db.set("max", p)
+p.life = 5
+func show(db)
+    print(db.get("zoe", 0), db.get("zoe", 0.0) / 7, db.get("half", 0.0), db.get("yes", false), db.get("text", "") == "é \"x\"\n\\ \0 end")
+    print(db.get("list", [[0]]), db.get("map", {"": {0: 0.0}}), db.get(7, ""), db.get("é \"\n", 0), db.get("things", [Pet()]), db.get("max", Player()))
+show(db)
+print(db.names(), db.names("m"), db.has("zoe"), db.has("Zoe"))
+p = db.get("max", Player())
+p.items.add("shield")
+print(db.get("max", Player()).items, p.items)
+
+# lists that grow
+for i in 1 to 3
+    db.add("log", "line {i}")
+    db.add("pets", Pet("p{i}", i))
+db.set("log2", ["a"])
+db.add("log2", "b")
+db.set("empty", ["a"])
+db.set("empty", db.get("empty", ["a"])[1 to 0])
+print(db.get("log", [""]), db.get("pets", [Pet()]), db.get("log2", [""]), db.get("empty", [""]), db.get("nothing", [""]))
+db.add("empty", "x")
+print(db.get("empty", [""]), db.list("empty", ""), db.list("nothing", 0), db.list("pets", Pet()), db.list("list", [0]))
+db.remove("log2")
+db.remove("log2")
+print(db.has("log2"), db.get("log2", ["gone"]))
+size = len(db.names())
+db.close()
+db.close()
+db = store.open(f)
+show(db)
+print(db.get("log", [""]), db.get("empty", [""]), db.has("log2"), len(db.names()) == size)
+
+# a thing that changed since it was saved: what is new has its start, what is gone is forgotten
+thing Hero
+    life = 1
+    mana = 50
+    name = "?"
+    items = []
+print(db.get("max", Hero()))
+hero = db.get("max", Hero())
+hero.items.add("bow")
+
+func wrong(db, what)
+    try
+        if what == 0
+            print(db.get("text", 0))
+        elif what == 1
+            print(db.get("half", 0))
+        elif what == 2
+            print(db.get("zoe", ""))
+        elif what == 3
+            print(db.get("list", {"a": 1}))
+        elif what == 4
+            print(db.get("list", [""]))
+        elif what == 5
+            db.add("zoe", 1)
+        elif what == 6
+            big = 1e308
+            db.set("zoe", [1.0, big * 10])
+        elif what == 7
+            store.open(f)
+        elif what == 8
+            store.open(dir)
+        elif what == 9
+            write_file(f + "2", "my shopping list\n")
+            store.open(f + "2")
+        elif what == 10
+            store.repair(f + "3")
+        elif what == 11
+            db.close()
+            db.set("zoe", 1)
+        elif what == 12
+            db.get("zoe", 1)
+        elif what == 13
+            print(db.get("list", []))
+    catch e
+        print(e.replace(dir, "").replace("\\", "/").split(" (")[0])
+wrong(db, 13)
+for i in 0 to 12
+    wrong(db, i)
+print(read_file(f + "2"))
+other = store.open(f)                       # takes the room of the closed one, that stays closed
+wrong(db, 12)
+print(other.get("zoe", 0))
+other.close()
+clean()
+
+# the computer stops at any moment: every place where the file can end
+db = store.open(f)
+for i in 1 to 4
+    db.set("n", i)
+    db.add("l", i)
+db.close()
+whole = read_file(f)
+last = 0
+for i in 0 to len(whole)
+    write_file(f, whole[0 to i - 1] if i > 0 else "")
+    db = store.open(f)
+    n = db.get("n", 0)
+    k = len(db.get("l", [0])) if db.has("l") else 0
+    if n < last or n - k < 0 or n - k > 1
+        print("lost", i, n, k, last)
+    last = n
+    if i % 9 == 0
+        db.set("after", i)
+        db.close()
+        db = store.open(f)
+        if db.get("after", -1) != i or db.get("n", 0) != n
+            print("lost after", i)
+    db.close()
+print(last)
+# or the end was not written on the disk yet
+lines = whole.lines()
+cut = [l for l in lines if l.find(" . ") != 8]
+write_file(f, cut[0 to 4].join("\n") + "\n" + "\0" * 40 + cut[6] + "\n")
+db = store.open(f)
+print(db.get("n", 0), db.names())
+db.close()
+
+# a damaged file
+write_file(f, whole.replace("\"n\" 2", "\"n\" 7").replace("\"l\" 3", "\"l 3"))
+for i in 1 to 2
+    try
+        db = store.open(f)
+    catch e
+        print(e.replace(dir, "").split(" of its")[0])
+print(store.repair(f), file_exists(f + ".damaged"), file_exists(f + ".new"))
+db = store.open(f)
+print(db.get("n", 0), db.get("l", [0]))
+db.close()
+write_file(f, "?" + read_file(f))
+print(store.repair(f), store.repair(f), file_exists(f + ".damaged2"), file_exists(f + ".damaged3"))
+
+# old news doesn't stay in the file
+db = store.open(f)
+for i in 1 to 30000
+    db.set("same", "0123456789" * 10)
+    if i % 1000 == 0
+        db.add("l", i)
+db.close()
+print(len(read_file(f)) < 1300000)
+db = store.open(f)
+print(len(db.get("l", [0])), len(db.get("same", "")), db.names())
+db.close()
+clean()
+
+# a store that was never opened
+s = store.Store()
+s.close()
+try
+    s.set("a", 1)
+catch e
+    print(e)

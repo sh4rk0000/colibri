@@ -17,7 +17,7 @@ Everything to write [Colibri](https://github.com/sh4rk0000/colibri) programs (`.
 | **Build for Windows, Linux and Mac** | In the menu next to the ▷ button. The programs appear next to your file. |
 | **Mistakes** | Underlined while you type, even before you save, with a hint. Colibri shows one mistake at a time, the first one. If it is in an imported file, it is shown there and on the `import`. |
 | **Functions that are not checked** | Three small dots under the name of a function that nothing calls yet: Colibri can't fully check it. |
-| **Suggestions** | The ready-to-use functions with an example, what `web`, `json`, `net` and `game` contain, what can follow a dot, and the names of your files. |
+| **Suggestions** | The ready-to-use functions with an example, what `web`, `json`, `net`, `store` and `game` contain, what can follow a dot, and the names of your files. |
 | **Tips** | Leave the mouse on a function to see what it does. |
 | **Snippets** | Type `func`, `thing`, `if`, `ifelse`, `for`, `foreach`, `while`, `repeat`, `try`, `game`, `server` or `client`, then Enter. |
 | **Format Document** | Puts the spaces in order, with `coli tidy`. |

@@ -11,8 +11,9 @@ pub struct Included {
 }
 pub const ALL: &[Included] = &[
     Included { name: "json", text: include_str!("../included/json.coli"), c: include_str!("../included/json.c") },
-    Included { name: "web", text: include_str!("../included/web.coli"), c: include_str!("../included/web.c") },
     Included { name: "net", text: include_str!("../included/net.coli"), c: include_str!("../included/net.c") },
+    Included { name: "web", text: include_str!("../included/web.coli"), c: include_str!("../included/web.c") }, // after net
+    Included { name: "store", text: include_str!("../included/store.coli"), c: include_str!("../included/store.c") }, // after json
     Included { name: "game", text: include_str!("../included/game.coli"), c: include_str!("../included/game.c") },
 ];
 pub fn find(path: &Path) -> Option<&'static Included> {
@@ -32,6 +33,7 @@ impl Native {
         match module {
             "json" | "web" => None,
             "udp" => Some("net"),
+            "site" => Some("web"),
             m => Some(m),
         }
     }
@@ -44,6 +46,22 @@ const NATIVES: &[Native] = &[
     n("_json_show", "a", 't'),
     n("_web_run", "tttt", 't'),
     n("_web_encode", "t", 't'),
+    n("_web_fields", "tt", 'T'),
+    n("_web_headers", "tt", 'T'),
+    n("_web_cookies", "tt", 'T'),
+    n("_web_header", "tt", 't'),
+    n("_web_place", "t", 't'),
+    n("_site_open", "ib", 'i'),
+    n("_site_port", "i", 'i'),
+    n("_site_next", "id", 'b'),
+    n("_site_part", "ii", 't'),
+    n("_site_answer", "iittt", ' '),
+    n("_site_file", "ittt", 'b'),
+    n("_site_close", "i", ' '),
+    n("_store_open", "tab", 'i'),
+    n("_store_change", "iatta", ' '),
+    n("_store_read", "iata", ' '),
+    n("_store_close", "i", ' '),
     n("_net_connect", "tid", 'i'),
     n("_net_listen", "ti", 'i'),
     n("_net_send", "it", 'b'),

@@ -87,3 +87,309 @@ fn web() {
     std::fs::remove_file(f).unwrap();
     assert_eq!(String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap(), WANT);
 }
+
+// ---------------------------------------------------------------- web.serve
+
+const SITE: &str = r#"
+import web
+site = web.serve(0)
+site.files(args()[0])
+site.files(args()[0], "img")
+print(site.port)
+repeat
+    page = site.next()
+    try
+        if page.path == "/echo"
+            page.text("{page.method}|{page.path}|{page.query}|{page.get("a", "none")}|{page.all("b")}|{page.header("X-One")}|{page.cookie("c d", "none")}|{len(page.body)}|{page.host}")
+        elif page.path == "/body"
+            page.text(page.body)
+        elif page.path == "/json"
+            page.json({"é": [1, 2]}, 201)
+        elif page.path == "/more"
+            page.set_cookie("c d", "x;\r\nSet-Cookie: bad=1", 1)
+            page.set_cookie("old", "")
+            page.set_header("X-Mine", "one\r\nX-Bad: two\0")
+            page.redirect("/é b\r\nX-Bad: 3")
+        elif page.path == "/big"
+            page.answer("0123456789" * 500000)
+        elif page.path == "/twice"
+            page.answer("one")
+            page.answer("two")
+        elif page.path == "/ours"
+            page.set_header("Content-Length", "3")
+        elif page.path == "/name"
+            page.set_header("a b", "3")
+        elif page.path == "/status"
+            page.answer("x", 99)
+        elif page.path == "/empty"
+            page.answer("not sent", 204)
+        elif page.path == "/quit"
+            page.answer("0123456789" * 500000)
+            break
+    catch e
+        print(e)
+print(site.next(0.05).path == "", web.escape("<a href='x'>\"&\"</a>"))
+site.close()
+try
+    site.next()
+catch e
+    print(e)
+"#;
+
+type Out = std::process::ChildStdout;
+fn site(name: &str) -> (std::process::Child, u16, BufReader<Out>, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("colibri-site-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("public/sub/.git")).unwrap();
+    for (f, t) in [("secret.txt", "secret"), ("public/cat.txt", "I am a cat"), ("public/sub/index.html", "<p>sub"), ("public/.env", "secret"), ("public/sub/.git/config", "secret"), ("public/é b.txt", "accents"), ("public/none", "")] {
+        std::fs::write(dir.join(f), t).unwrap();
+    }
+    std::fs::write(dir.join("public/film.mp4"), vec![7u8; 3_000_000]).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.join("secret.txt"), dir.join("public/link.txt")).unwrap();
+        std::os::unix::fs::symlink(&dir, dir.join("public/up")).unwrap();
+    }
+    let f = dir.join("site.coli");
+    std::fs::write(&f, SITE).unwrap();
+    let mut p = Command::new(env!("CARGO_BIN_EXE_coli")).arg("run").arg(&f).arg(dir.join("public")).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut out = BufReader::new(p.stdout.take().unwrap());
+    let mut port = String::new();
+    out.read_line(&mut port).unwrap();
+    (p, port.trim().parse().expect("the site starts"), out, dir)
+}
+fn call(port: u16) -> std::net::TcpStream {
+    let c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    c.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+    c
+}
+/// One answer: its first line, its other lines, what follows.
+fn answer(r: &mut impl BufRead, no_body: bool) -> (String, String, Vec<u8>) {
+    let (mut first, mut head, mut size) = (String::new(), String::new(), 0);
+    r.read_line(&mut first).unwrap();
+    loop {
+        let mut l = String::new();
+        if r.read_line(&mut l).unwrap() == 0 || l == "\r\n" {
+            break;
+        }
+        if let Some(n) = l.strip_prefix("Content-Length: ") {
+            size = n.trim().parse().unwrap();
+        }
+        head += &l;
+    }
+    let mut body = vec![0; if no_body { 0 } else { size }];
+    r.read_exact(&mut body).unwrap();
+    (first.trim().to_string(), head, body)
+}
+fn raw(port: u16, request: &[u8]) -> (String, String, String) {
+    let mut c = call(port);
+    let _ = c.write_all(request); // a refusal can come before the end
+    let (a, b, d) = answer(&mut BufReader::new(c), request.starts_with(b"HEAD"));
+    (a, b, String::from_utf8_lossy(&d).into_owned())
+}
+fn get(port: u16, path: &str) -> (String, String, String) {
+    raw(port, format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes())
+}
+
+#[test]
+fn a_site() {
+    let (mut p, port, mut out, dir) = site("one");
+    let echo = "GET /echo?a=%C3%A9+%26&b=1&b=&%62=2 HTTP/1.1\r\nHost: 127.0.0.1:80\r\nX-One: 1\r\nx-one:  2 \r\nCookie: z=1; c%20d=v%3B1\r\n\r\n";
+    let said = "GET|/echo|a=%C3%A9+%26&b=1&b=&%62=2|é &|[\"1\", \"\", \"2\"]|1, 2|v;1|0|127.0.0.1";
+    assert_eq!(raw(port, echo.as_bytes()).2, said);
+    assert_eq!(raw(port, echo.replace("\r\n", "\n").as_bytes()).2, said);
+    let form = "POST /echo?a=1&b=3 HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded; charset=UTF-8\r\nContent-Length: 13\r\n\r\na=%zz%00&b=x+";
+    assert_eq!(raw(port, form.as_bytes()).2, "POST|/echo|a=1&b=3|%zz\u{fffd}|[\"x \", \"3\"]||none|13|127.0.0.1");
+    assert_eq!(raw(port, form.replace("application/x-www", "text/x-www").as_bytes()).2, "POST|/echo|a=1&b=3|1|[\"3\"]||none|13|127.0.0.1");
+
+    let (first, head, body) = get(port, "/json");
+    assert!(first == "HTTP/1.1 201 Created" && head.contains("Content-Type: application/json\r\n") && body == "{\"é\": [1, 2]}", "{first} {head} {body}");
+    let (first, head, _) = get(port, "/more");
+    assert_eq!(first, "HTTP/1.1 303 See Other");
+    for l in ["Set-Cookie: c%20d=x%3B%0D%0ASet-Cookie%3A%20bad%3D1; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400", "Set-Cookie: old=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0", "X-Mine: one  X-Bad: two ", "Location: /%C3%A9%20b%0D%0AX-Bad:%203"] {
+        assert!(head.contains(&format!("{l}\r\n")), "{l}\n{head}");
+    }
+    assert!(!head.contains("\nX-Bad"));
+    assert_eq!(get(port, "/unknown").0, "HTTP/1.1 404 Not Found");
+    assert_eq!(get(port, "/empty").0, "HTTP/1.1 204 No Content");
+
+    // several requests at once on one connection, then HEAD, which has no body
+    let mut c = call(port);
+    c.write_all(format!("{echo}{form}HEAD /big HTTP/1.1\r\nHost: localhost\r\n\r\n{echo}").as_bytes()).unwrap();
+    let mut r = BufReader::new(c.try_clone().unwrap());
+    assert_eq!(answer(&mut r, false).2, said.as_bytes());
+    assert!(answer(&mut r, false).2.starts_with(b"POST|"));
+    assert!(answer(&mut r, true).1.contains("Content-Length: 5000000\r\n"));
+    assert_eq!(answer(&mut r, false).2, said.as_bytes());
+    // the connection goes away when somebody asks for it
+    c.write_all(b"GET /echo HTTP/1.1\r\nHost: localhost\r\nConnection: Close\r\n\r\n").unwrap();
+    assert!(answer(&mut r, false).1.contains("Connection: close\r\n"));
+    assert_eq!(r.read(&mut [0; 9]).unwrap(), 0);
+    let mut c = call(port);
+    c.write_all(b"GET /echo HTTP/1.0\r\n\r\n").unwrap();
+    let mut all = String::new();
+    c.read_to_string(&mut all).unwrap();
+    assert!(all.ends_with("127.0.0.1"));
+
+    // big things, in both directions
+    let data: Vec<u8> = (0..9_000_000u32).map(|i| b'a' + (i % 23) as u8).collect();
+    let mut c = call(port);
+    let mut r = BufReader::new(c.try_clone().unwrap());
+    write!(c, "POST /body HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\nContent-Length: {}\r\n\r\n", data.len()).unwrap();
+    assert_eq!(answer(&mut r, false).0, "HTTP/1.1 100 Continue");
+    c.write_all(&data).unwrap();
+    assert!(answer(&mut r, false).2 == data);
+
+    // files
+    let (first, head, body) = get(port, "/cat.txt");
+    assert!(first.ends_with("200 OK") && body == "I am a cat" && head.contains("Content-Type: text/plain; charset=utf-8\r\n"), "{first} {head} {body}");
+    let tag = head.lines().find_map(|l| l.strip_prefix("ETag: ")).unwrap();
+    let part = |more: &str| {
+        let (a, b, c) = raw(port, format!("GET /img/cat.txt HTTP/1.1\r\nHost: localhost\r\n{more}\r\n\r\n").as_bytes());
+        (a[9..12].to_string(), b.lines().find_map(|l| l.strip_prefix("Content-Range: ")).unwrap_or("").to_string(), c)
+    };
+    let want = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+    assert_eq!(part(&format!("If-None-Match: {tag}")), want("304", "", ""));
+    assert_eq!(part("Range: bytes=2-3"), want("206", "bytes 2-3/10", "am"));
+    assert_eq!(part("Range: bytes=7-"), want("206", "bytes 7-9/10", "cat"));
+    assert_eq!(part("Range: bytes=-3"), want("206", "bytes 7-9/10", "cat"));
+    assert_eq!(part("Range: bytes=5-99999999999"), want("206", "bytes 5-9/10", "a cat"));
+    assert_eq!(part("Range: bytes=10-"), want("416", "bytes */10", ""));
+    for odd in ["Range: bytes=3-2", "Range: bytes=-", "Range: bytes=99999999999999999999-", "Range: lines=1-2", "Range: bytes=1-2,4-5", "Range: bytes=1-2\r\nIf-Range: \"old\""] {
+        assert_eq!(part(odd), want("200", "", "I am a cat"), "{odd}");
+    }
+    assert_eq!(get(port, "/none").2, "");
+    assert!(get(port, "/film.mp4").2.len() == 3_000_000);
+    assert_eq!(get(port, "/%C3%A9%20b.txt").2, "accents");
+    assert_eq!(get(port, "/sub/").2, "<p>sub");
+    assert!(get(port, "/sub").1.contains("Location: /sub/\r\n"));
+    let bad = ["/../secret.txt", "/%2e%2e/secret.txt", "/%2e%2e%2fsecret.txt", "/..%5csecret.txt", "/sub/..%2f..%2fsecret.txt", "/.%2e/secret.txt", "/.env", "/%2eenv", "/sub/.git/config", "/link.txt", "/up/secret.txt", "//secret.txt", "/img/../../secret.txt", "/img//cat.txt", "/./cat.txt", "/cat.txt%00.html", "/cat.txt%00", "/cat.txt.", "/cat.txt%20", "/cat.txt::$DATA", "/C:/Windows/win.ini", "/C:%5cWindows%5cwin.ini", "/nul", "/CON", "/com1.txt", "/aux.html", "/lpt%C2%B9", "/%5c%5clocalhost%5cc$%5cWindows%5cwin.ini", "/%ff%fe", "/cat.txt/", "/sub/%2findex.html"];
+    for b in bad {
+        let (first, _, body) = get(port, b);
+        assert!((first.contains(" 404 ") || first.contains(" 400 ")) && !body.contains("secret"), "{b}: {first} {body}");
+    }
+
+    assert_eq!(get(port, "/quit").2.len(), 5_000_000); // sent to the end, although the program had nothing else to do
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).unwrap();
+    assert_eq!(rest, "true &lt;a href=&#39;x&#39;&gt;&quot;&amp;&quot;&lt;/a&gt;\nthis site was closed\n");
+    assert!(p.wait().unwrap().success());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_site_with_bad_visitors() {
+    let (mut p, port, mut out, dir) = site("bad");
+    let long = "a".repeat(20_000);
+    let h = "Host: localhost\r\n";
+    let broken: &[(&str, String)] = &[
+        ("400", "hello\r\n\r\n".into()),
+        ("400", "\r\n\r\n\0\u{1}\r\n\r\n".into()),
+        ("400", format!("GET / HTTP/1.1 x\r\n{h}\r\n")),
+        ("400", format!("GET  / HTTP/1.1\r\n{h}\r\n")),
+        ("400", format!("G(T / HTTP/1.1\r\n{h}\r\n")),
+        ("400", format!("GET x HTTP/1.1\r\n{h}\r\n")),
+        ("400", format!("GET /a%2 HTTP/1.1\r\n{h}\r\n")),
+        ("400", format!("GET /%0a HTTP/1.1\r\n{h}\r\n")),
+        ("400", format!("GET /\t HTTP/1.1\r\n{h}\r\n")),
+        ("505", format!("GET / HTTP/3.0\r\n{h}\r\n")),
+        ("505", "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".into()),
+        ("400", "GET / HTTP/1.1\r\n\r\n".into()),
+        ("400", format!("GET / HTTP/1.1\r\n{h}{h}\r\n")),
+        ("400", format!("GET / HTTP/1.1\r\n{h}no colon\r\n\r\n")),
+        ("400", format!("GET / HTTP/1.1\r\n{h}X : 1\r\n\r\n")),
+        ("400", format!("GET / HTTP/1.1\r\n{h}X: 1\r\n folded\r\n\r\n")),
+        ("400", format!("GET / HTTP/1.1\r\n{h}X: a\rb\r\n\r\n")),
+        ("400", format!("GET / HTTP/1.1\r\n{h}X: a\0b\r\n\r\n")),
+        ("400", format!("POST / HTTP/1.1\r\n{h}Content-Length: -1\r\n\r\n")),
+        ("400", format!("POST / HTTP/1.1\r\n{h}Content-Length: 1e3\r\n\r\n")),
+        ("400", format!("POST / HTTP/1.1\r\n{h}Content-Length:\r\n\r\n")),
+        ("400", format!("POST / HTTP/1.1\r\n{h}Content-Length: 1\r\nContent-Length: 2\r\n\r\nab")),
+        ("411", format!("POST / HTTP/1.1\r\n{h}Transfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n")),
+        ("413", format!("POST / HTTP/1.1\r\n{h}Content-Length: 99999999999999999999999999\r\n\r\n{long}")),
+        ("431", format!("GET /{long} HTTP/1.1\r\n{h}\r\n")),
+        ("431", format!("GET / HTTP/1.1\r\n{h}X: {long}{long}{long}\r\n\r\n")),
+        ("403", "GET / HTTP/1.1\r\nHost: evil.example:80\r\n\r\n".into()),
+        ("403", "GET / HTTP/1.1\r\nHost: localhost.evil.example\r\n\r\n".into()),
+    ];
+    for (want, request) in broken {
+        let (first, head, _) = raw(port, request.as_bytes());
+        assert!(first.starts_with(&format!("HTTP/1.1 {want} ")) && head.contains("Connection: close"), "{request:.80}: {first}");
+    }
+    // those say nothing, or not enough, or never read; they stay there until the end
+    let mut quiet: Vec<_> = (0..40).map(|_| call(port)).collect();
+    for (i, c) in quiet.iter_mut().enumerate() {
+        match i % 4 {
+            0 => {}
+            1 => c.write_all(b"GET /ec").unwrap(),
+            2 => c.write_all(b"POST /body HTTP/1.1\r\nHost: localhost\r\nContent-Length: 50\r\n\r\nabc").unwrap(),
+            _ => c.write_all(b"GET /big HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap(),
+        }
+    }
+    let start = std::time::Instant::now();
+    // 50 at a time, 100 requests each, some in tiny pieces
+    std::thread::scope(|s| {
+        for t in 0..50 {
+            s.spawn(move || {
+                let mut c = call(port);
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                for i in 0..100 {
+                    let request = format!("GET /echo?a={t}-{i} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+                    if i % 25 == 0 {
+                        for b in request.as_bytes().chunks(7) {
+                            c.write_all(b).unwrap();
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                        }
+                    } else {
+                        c.write_all(request.as_bytes()).unwrap();
+                    }
+                    let (_, _, body) = answer(&mut r, false);
+                    assert!(String::from_utf8(body).unwrap().contains(&format!("|{t}-{i}|")));
+                }
+            });
+        }
+    });
+    assert!(start.elapsed().as_secs() < 8, "the slow ones blocked the others: {:?}", start.elapsed());
+    // more than the system or the site want at once: the oldest quiet ones leave
+    let crowd: Vec<_> = (0..200).map(|_| call(port)).collect();
+    assert!(get(port, "/echo").0.contains("200"));
+    drop(crowd);
+    // an incomplete request ends after 10 seconds
+    let mut c = quiet.swap_remove(1);
+    let mut said = String::new();
+    c.read_to_string(&mut said).unwrap();
+    assert!(said.starts_with("HTTP/1.1 408 "), "{said}");
+    // leaving in the middle
+    for _ in 0..50 {
+        let mut c = call(port);
+        c.write_all(b"GET /big HTTP/1.1\r\nHost: localhost\r\n\r\nGET /big HT").unwrap();
+    }
+    // random letters
+    let mut x = 88172645463325252u64;
+    for _ in 0..300 {
+        let mut c = call(port);
+        let mut request = b"POST /echo?a=1 HTTP/1.1\r\nHost: localhost\r\nCookie: a=b\r\nContent-Length: 3\r\n\r\nabc".to_vec();
+        for _ in 0..3 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let at = (x >> 8) as usize % request.len();
+            request[at] = x as u8;
+        }
+        let _ = c.write_all(&request);
+        let _ = c.shutdown(std::net::Shutdown::Write);
+        let _ = c.read_to_end(&mut vec![]);
+    }
+    // mistakes of the program
+    for path in ["/twice", "/ours", "/name", "/status"] {
+        let first = get(port, path).0;
+        assert_eq!(first, if path == "/twice" { "HTTP/1.1 200 OK" } else { "HTTP/1.1 404 Not Found" }, "{path}");
+    }
+    drop(quiet);
+    assert_eq!(get(port, "/quit").2.len(), 5_000_000);
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).unwrap();
+    assert!(rest.starts_with("this page already has its answer\nthe header \"Content-Length\" is written by `answer` itself\n\"a b\" can't be the name of a header (use letters, digits and -)\nthe status of an answer goes from 200 to 599, not 99\ntrue "), "{rest}");
+    assert!(p.wait().unwrap().success());
+    std::fs::remove_dir_all(dir).unwrap();
+}

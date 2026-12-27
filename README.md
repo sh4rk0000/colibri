@@ -151,16 +151,21 @@ catch error                          # nothing crashes
 import web
 import json
 import net
+import store
 import game
 
 page = web.get("https://example.com")                       # the Internet
 name = json.read(page).text("user.name")                    # JSON
+site = web.serve(8000)                                      # your own web site
+scores = store.open("scores.db")                            # what stays between two runs
 server = net.server(4000)                                   # TCP and UDP, server and client
 game.open("My game", 800, 600)                              # a window, to draw and to play
 pages = parallel [web.get(a) for a in addresses]            # on every core of the computer
 ```
 
-[A whole game](examples/flappy.coli), [a chat](examples/chat.coli) and [the weather](examples/weather.coli) are in the [examples](examples), and each one becomes a small program for Windows, Linux and Mac.
+[A whole game](examples/flappy.coli), [a chat](examples/chat.coli), [the weather](examples/weather.coli) and [a web site](examples/site.coli) are in the [examples](examples), and each one becomes a small program for Windows, Linux and Mac.
+
+Make a web site in five lines with `web.serve`, and keep scores, texts or whole things between two runs with `store`: nothing to install, no database.
 
 **The same thing, with less around it**
 
@@ -299,6 +304,7 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Loops that use every core of the processor
 - [x] [A page to try it in the browser](https://sh4rk0000.github.io/colibri/)
 - [x] The Internet, JSON, TCP and UDP
+- [x] Your own web site, and `store` to keep things between two runs
 - [x] Windows, drawing and games
 - [ ] Colibri in the store of VS Code
 - [ ] Games in the browser

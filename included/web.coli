@@ -1,7 +1,14 @@
-# Pages and files from the Internet.
+# Pages and files from the Internet, and your own site.
 #
 #   import web
 #   print(web.get("https://example.com"))
+#
+#   site = web.serve(8000)
+#   repeat
+#       page = site.next()
+#       page.answer("<h1>Hello</h1>")
+import json
+import net
 
 # The text of a page. `headers` is a map, like {"Accept": "application/json"}.
 func get(address, headers = {})
@@ -26,3 +33,129 @@ func download(address, file)
 # Makes a text safe inside an address: "a b" becomes "a%20b".
 func encode(t)
     return _web_encode("{t}")
+
+# Makes a text safe inside a page: "<b>" is shown as it is, and can't become a part of the page.
+func escape(t)
+    return "{t}".replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+
+# ---------------------------------------------------------------- your own site
+
+# What somebody asks for.
+thing Page
+    site = -1
+    method = ""              # "GET", or "POST" for most forms
+    path = ""                # "/", "/scores"... without what follows the ?
+    query = ""               # what follows the ?
+    body = ""                # what was sent with it
+    host = ""                # the address of the visitor
+    head = ""
+    more = ""
+    answered = false
+
+    # A value of the address or of a form. `start` is for when it is missing.
+    func get(name, start = "")
+        found = all(name)
+        return found[0] if len(found) > 0 else "{start}"
+
+    # The same when a name comes several times.
+    func all(name)
+        found = _web_fields(query, name)
+        if header("Content-Type").lower().starts_with("application/x-www-form-urlencoded")
+            found = _web_fields(body, name) + found
+        return found
+
+    func header(name, start = "")
+        found = _web_headers(head, name)
+        return found.join(", ") if len(found) > 0 else "{start}"
+
+    func cookie(name, start = "")
+        found = _web_cookies(head, name)
+        return found[0] if len(found) > 0 else "{start}"
+
+    # These two come before the answer.
+    func set_header(name, value)
+        waiting()
+        more += _web_header(name, "{value}")
+
+    # A text that the browser keeps for you, until it is closed or for some days. "" removes it.
+    func set_cookie(name, value, days = 0)
+        t = "{value}"
+        life = "; Max-Age={round(days * 86400)}" if days > 0 else ""
+        if t == ""
+            life = "; Max-Age=0"
+        set_header("Set-Cookie", "{_web_encode(name)}={_web_encode(t)}; Path=/; HttpOnly; SameSite=Lax{life}")
+
+    func answer(content, status = 200, type = "text/html; charset=utf-8")
+        waiting()
+        _site_answer(site, status, type, more, "{content}")
+        answered = true
+
+    func text(content, status = 200)
+        answer(content, status, "text/plain; charset=utf-8")
+
+    func json(value, status = 200)
+        answer(_json_show(value), status, "application/json")
+
+    func redirect(address, status = 303)
+        set_header("Location", _web_place(address))
+        answer("", status)
+
+    func not_found()
+        answer("<h1>404</h1><p>This page doesn't exist.</p>", 404)
+
+    func waiting()
+        if site == -1
+            fail("nobody asked for this page")
+        if answered
+            fail("this page already has its answer")
+
+thing Folder
+    folder = ""
+    place = ""
+
+thing Site
+    id = 0
+    port = 0
+    address = ""
+    folders = [Folder()]
+    last = Page(answered = true)
+
+    # Waits for somebody. After `seconds` without anybody, the path is "".
+    func next(seconds = -1.0)
+        if not last.answered
+            last.not_found()                         # the program had nothing to say about it
+        until = time() + seconds
+        repeat
+            left = max(until - time(), 0.0) if seconds >= 0 else -1.0
+            if not _site_next(id, left)
+                return Page(answered = true)
+            page = Page(id, _site_part(id, 0), _site_part(id, 1), _site_part(id, 2), _site_part(id, 4), _site_part(id, 5), _site_part(id, 3))
+            if not sent(page)
+                last = page
+                return page
+
+    # Gives the files of a folder by itself: public/cat.png is at /cat.png, or at place/cat.png.
+    func files(folder, place = "/")
+        if not folder_exists(folder)
+            fail("the folder \"{folder}\" doesn't exist")
+        p = place if place.starts_with("/") else "/" + place
+        folders.add(Folder(folder, p if p.ends_with("/") else p + "/"))
+
+    func sent(page)
+        if page.method == "GET"
+            for f in folders
+                if _site_file(id, f.folder, f.place, page.path)
+                    return true
+        return false
+
+    func close()
+        _site_close(id)
+        last.answered = true
+
+# Only this computer can see the site, unless `everybody` is true.
+func serve(port = 8000, everybody = false)
+    s = _site_open(port, everybody)
+    p = _site_port(s)
+    site = Site(id = s, port = p, address = "http://localhost:{p}")
+    site.folders.clear()
+    return site

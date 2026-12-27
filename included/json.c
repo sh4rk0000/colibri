@@ -146,6 +146,7 @@ static ListP *json_cut(Text *t, int line) {
     return c.out;
 }
 
+static TLS int json_lost; // JSON has no infinity: it became null
 static void json_put(Show *s, const void *slot, const Type *t, int depth, int line) {
     char b[40];
     Val v;
@@ -160,8 +161,10 @@ static void json_put(Show *s, const void *slot, const Type *t, int depth, int li
     }
     switch (t->kind) {
     case K_DEC:
-        if (!isfinite(v.f)) SH(s, "null");
-        else if (v.f == floor(v.f) && fabs(v.f) < 1e15) sh(s, b, fmt_dec(b, v.f));
+        if (!isfinite(v.f)) {
+            SH(s, "null");
+            json_lost = 1;
+        } else if (v.f == floor(v.f) && fabs(v.f) < 1e15) sh(s, b, fmt_dec(b, v.f));
         else {
             int n = snprintf(b, sizeof b, "%.15g", v.f); // the shortest that comes back the same
             if (strtod(b, NULL) != v.f) n = snprintf(b, sizeof b, "%.16g", v.f);

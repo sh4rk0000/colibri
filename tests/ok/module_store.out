@@ -1,0 +1,41 @@
+0 nothing false []
+120 17.1428571428571 0.1 true true
+[[1, 2], [], [3]] {"a": {5: 1.5}, "b": {}} number as a name -9223372036854775807 [Pet(name="?", age=1), Pet(name="Rex", age=3)] Player(name="Max", life=100, speed=1.5, ok=false, items=["sword"], pets=[], bag={"gold": 1}, lucky={3: true, 4: false})
+["zoe", "half", "yes", "text", "list", "map", "7", "é "
+", "things", "max"] ["map", "max"] true false
+["sword"] ["sword", "shield"]
+["line 1", "line 2", "line 3"] [Pet(name="p1", age=1), Pet(name="p2", age=2), Pet(name="p3", age=3)] ["a", "b"] [] [""]
+["x"] ["x"] [] [Pet(name="p1", age=1), Pet(name="p2", age=2), Pet(name="p3", age=3)] [[1, 2], [], [3]]
+false ["gone"]
+120 17.1428571428571 0.1 true true
+[[1, 2], [], [3]] {"a": {5: 1.5}, "b": {}} number as a name -9223372036854775807 [Pet(name="?", age=1), Pet(name="Rex", age=3)] Player(name="Max", life=100, speed=1.5, ok=false, items=["sword"], pets=[], bag={"gold": 1}, lucky={3: true, 4: false})
+["line 1", "line 2", "line 3"] ["x"] false true
+Hero(life=100, mana=50, name="Max", items=["sword"])
+what "list" holds in "/things.db" is of another kind: there is a list where the program wants a whole number
+what "text" holds in "/things.db" is of another kind: there is a text where the program wants a whole number
+what "half" holds in "/things.db" is not a whole number but 0.1: give a decimal number as the start, like 0.0
+what "zoe" holds in "/things.db" is of another kind: there is a number where the program wants a text
+what "list" holds in "/things.db" is of another kind: there is a list where the program wants a map
+what "list" holds in "/things.db" is of another kind: there is a list where the program wants a text
+"zoe" is not a list in "/things.db", so nothing can be added to it
+this can't be saved: a number in it is infinite, or not a number
+"/things.db" is already open in this program
+can't open the file ""
+"/things.db2" is not a file made by `store`: choose another name
+there is no file "/things.db3"
+this store was closed
+this store was closed
+my shopping list
+
+this store was closed
+120
+4
+2 ["n", "l"]
+the file "/things.db" is damaged: 2
+the file "/things.db" is damaged: 2
+2 true false
+4 [1, 2, 4]
+2 2 true false
+true
+33 100 ["n", "l", "same"]
+this store is not open: use store.open("scores.db")

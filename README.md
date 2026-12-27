@@ -65,15 +65,27 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 
 ## Start
 
-You need [Rust](https://rustup.rs) and [Zig 0.17](https://ziglang.org/download/) in your `PATH`. Zig is what writes programs for every system.
+**Windows:** download [colibri-windows.zip](../../releases/latest/download/colibri-windows.zip), unzip it, open a terminal in the `colibri` folder, then run `.\coli run examples\guess.coli`.
+
+**Mac** (Apple chip):
 
 ```sh
-cargo build --release
+curl -L https://github.com/sh4rk0000/colibri/releases/latest/download/colibri-mac.tar.xz | tar xJ
 ```
 
+**Linux** (on ARM, take `colibri-linux-arm.tar.xz`):
+
 ```sh
-target/release/coli run examples/guess.coli
+curl -L https://github.com/sh4rk0000/colibri/releases/latest/download/colibri-linux.tar.xz | tar xJ
 ```
+
+Then play your first game:
+
+```sh
+cd colibri && ./coli run examples/guess.coli
+```
+
+Everything is inside. To type `coli` from any folder, add the `colibri` folder to your `PATH`.
 
 | Command | What it does |
 |:--|:--|
@@ -82,6 +94,14 @@ target/release/coli run examples/guess.coli
 | `coli check game.coli` | looks for mistakes without running |
 
 Colors for VS Code are in [`editors/vscode`](editors/vscode).
+
+<details>
+<summary><b>Build Colibri yourself</b></summary>
+<br>
+
+You need [Rust](https://rustup.rs) and [Zig 0.17](https://ziglang.org/download/) in your `PATH`. Then `cargo build --release` makes `target/release/coli`.
+
+</details>
 
 ## A one-minute tour
 
@@ -219,7 +239,7 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Windows, Linux and Mac programs from one computer
 - [x] Catching errors, programs in several files, folders
 - [x] Colors in VS Code
-- [ ] Ready-to-use downloads, without Rust or Zig to install
+- [x] Ready-to-use downloads, without Rust or Zig to install
 - [ ] Packages: install and `import` what others made
 - [ ] Loops that use every core of the processor
 - [ ] A page to try it in the browser

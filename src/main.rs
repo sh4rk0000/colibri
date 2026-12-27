@@ -94,6 +94,16 @@ fn find_zig() -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
+/// Whether Apple's compiler is really installed: /usr/bin/clang always exists, but without the
+/// tools it only opens a window that offers to install them.
+fn apple_clang() -> bool {
+    cfg!(target_os = "macos")
+        && std::env::var_os("COLIBRI_ZIG").is_none()
+        && ["/Library/Developer/CommandLineTools/usr/bin/clang", "/Applications/Xcode.app/Contents/Developer/usr/bin/clang"]
+            .iter()
+            .any(|p| Path::new(p).exists())
+}
+
 fn cache_dir() -> PathBuf {
     let home = |v: &str| std::env::var_os(v).map(PathBuf::from);
     let base = if cfg!(target_os = "macos") {
@@ -123,7 +133,7 @@ fn compile(c: &str, target: Option<&str>, out: &Path) {
     let zig = find_zig();
     let mut cmd = match (&zig, target) {
         // on a Mac, the system compiler starts faster than zig
-        (_, None) if cfg!(target_os = "macos") && Path::new("/usr/bin/clang").exists() => Command::new("/usr/bin/clang"),
+        (_, None) if apple_clang() => Command::new("/usr/bin/clang"),
         (Some(z), _) => {
             let mut c = Command::new(z);
             c.arg("cc");

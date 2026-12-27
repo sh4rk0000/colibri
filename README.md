@@ -101,10 +101,7 @@ The very first `coli build` takes about half a minute, the next ones a few secon
 <summary><b>Without the installer</b></summary>
 <br>
 
-Download one file, unpack it, and open a terminal in the `colibri` folder:
-
-| [Windows](../../releases/latest/download/colibri-windows.zip) | [Linux](../../releases/latest/download/colibri-linux.tar.xz) | [Linux on ARM](../../releases/latest/download/colibri-linux-arm.tar.xz) | [Mac](../../releases/latest/download/colibri-mac.tar.xz) | [Mac with an Intel chip](../../releases/latest/download/colibri-mac-intel.tar.xz) |
-|:--|:--|:--|:--|:--|
+Download the file for [Windows](../../releases/latest/download/colibri-windows.zip), [Linux](../../releases/latest/download/colibri-linux.tar.xz), [Linux on ARM](../../releases/latest/download/colibri-linux-arm.tar.xz), [Mac](../../releases/latest/download/colibri-mac.tar.xz) or [Mac with an Intel chip](../../releases/latest/download/colibri-mac-intel.tar.xz), unpack it, and open a terminal in the `colibri` folder.
 
 Then `./coli run examples/guess.coli` starts a first game. Everything is inside. To type `coli` from any folder, add this one to your `PATH`.
 

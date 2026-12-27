@@ -41,7 +41,8 @@ fn line_of(loc: &str) -> u64 {
 
 /// Adds the table to a file in assembly language.
 pub fn write_places(file: &Path) -> std::io::Result<()> {
-    let text = std::fs::read_to_string(file)?;
+    // some texts are not in UTF-8 there: one letter for each byte
+    let text: String = std::fs::read(file)?.into_iter().map(|b| b as char).collect();
     let mac = text.contains("\n\t.section\t__TEXT,");
     let (label, name) = if mac { ("Lcoli", "_") } else { (".Lcoli", "") };
     let mut out = String::with_capacity(text.len() * 2);
@@ -86,7 +87,7 @@ pub fn write_places(file: &Path) -> std::io::Result<()> {
     if out.contains(last) {
         out = out.replacen(last, "", 1) + last;
     }
-    std::fs::write(file, out)
+    std::fs::write(file, out.chars().map(|c| c as u8).collect::<Vec<u8>>())
 }
 
 struct Line {
@@ -124,11 +125,11 @@ fn seconds(s: f64) -> String {
     if s < 1.0 { format!("{} ms", (s * 1000.0).round()) } else { format!("{s:.2} s") }
 }
 fn size(b: u64) -> String {
-    match b {
+    language::say(&match b {
         0..=9_999_999 => format!("{} KB", b / 1000),
         10_000_000..=9_999_999_999 => format!("{} MB", b / 1_000_000),
         _ => format!("{} GB", b / 1_000_000_000),
-    }
+    })
 }
 fn percent(part: u64, all: u64) -> u64 {
     (part * 100 + all / 2) / all.max(1)
@@ -215,15 +216,15 @@ fn report(c: &Checker, files: &Files, all: &[u64], took: Duration) -> String {
         for i in 0..3 {
             let [time, n, code] = [0, 1, 2].map(|k| number(7 + i * 3 + k));
             if time > 0.0 {
-                let line = if code > 0.0 { format!(", most of it on {}", place(code as u32).0) } else { String::new() };
-                say(&format!("  image {n}: {:.1} ms{line}", time * 1000.0));
+                let time = format!("{:.1} ms", time * 1000.0);
+                say(&if code > 0.0 { format!("  image {n}: {time}, most of it on {}", place(code as u32).0) } else { format!("  image {n}: {time}") });
             }
         }
     }
-    let advice: Vec<String> = lines.iter().filter(|l| l.samples >= 50_000 && percent(l.samples, samples) >= 15).filter_map(|l| Some(format!("  {}: {}", place(l.code).0, language::say(&advice(c, l)?)))).collect();
+    let advice: Vec<String> = lines.iter().filter(|l| l.samples >= 50_000 && percent(l.samples, samples) >= 15).filter_map(|l| Some(format!("  {}   {}\n", place(l.code).0, language::say(&advice(c, l)?)))).collect();
     if !advice.is_empty() {
         say("\nTo make it faster:");
-        advice.iter().for_each(|a| say(a));
+        advice.iter().for_each(|a| out += a); // already translated
     }
     out
 }
@@ -232,6 +233,10 @@ fn report(c: &Checker, files: &Files, all: &[u64], took: Duration) -> String {
 fn owners(c: &Checker) -> HashMap<u32, String> {
     let mut all = HashMap::new();
     for inst in &c.insts {
+        if let Code::Init = inst.code {
+            let thing = &c.things[inst.thing.unwrap()].ast;
+            thing.fields.iter().for_each(|f| drop(all.insert(f.1.code(), thing.name.clone())));
+        }
         let Code::Func(f) = &inst.code else { continue };
         let thing = inst.thing.map_or(String::new(), |t| c.things[t].ast.name.clone() + ".");
         let name = format!("{thing}{}", f.name);

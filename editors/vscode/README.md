@@ -14,6 +14,7 @@ Everything to write [Colibri](https://github.com/sh4rk0000/colibri) programs (`.
 | | |
 |:--|:--|
 | **Run** (F5) | Saves the program and runs it in the terminal. If it was already running, it starts again. Two different programs can run together, like a server and its client. |
+| **Step by step** | In the menu next to the ▷ button: the program stops at each line, or at the red points that you put in the margin, and shows its variables. The usual buttons work, also to go back. The window of a game is not shown there. |
 | **Build for Windows, Linux and Mac** | In the menu next to the ▷ button. The programs appear next to your file. |
 | **Mistakes** | Underlined while you type, even before you save, with a hint. Colibri shows one mistake at a time, the first one. If it is in an imported file, it is shown there and on the `import`. |
 | **Functions that are not checked** | Three small dots under the name of a function that nothing calls yet: Colibri can't fully check it. |
@@ -24,9 +25,11 @@ Everything to write [Colibri](https://github.com/sh4rk0000/colibri) programs (`.
 
 `else`, `elif` and `catch` go back under their `if` or `try` by themselves.
 
-## Setting
+## Settings
 
 `colibri.path`: where the program `coli` is. You only need it when Colibri is in an unusual place. When it is empty, `coli` is looked for in your `PATH`, then in `.colibri` in your own folder, where the installer puts it.
+
+`colibri.runAgainWhenSaved`: the program that you run starts again each time that you save one of its files. While there is a mistake, the last version that worked goes on.
 
 ## Safety
 

@@ -154,7 +154,8 @@ fn web(address: &str, method: &str, headers: &str, data: &str) -> Result<String,
     let code: u32 = code.parse().unwrap_or(0);
     let shown: String = address.chars().take(200).collect();
     match code {
-        400.. => Err(format!("\"{shown}\" answered {code}{}", if code == 404 { " (this page doesn't exist)" } else { "" })),
+        404 => Err(format!("\"{shown}\" answered {code} (this page doesn't exist)")),
+        400.. => Err(format!("\"{shown}\" answered {code}")),
         _ if r.status.success() => Ok(page.into()),
         _ => Err(format!("can't reach \"{shown}\": wrong address, or no Internet")),
     }

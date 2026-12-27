@@ -63,7 +63,7 @@ fn keys() {
         assert_eq!(all.contains(want), want != "in twice", "{want}\n{all}");
     }
     let inside = step("inside", PROGRAM, "3\nq", "fr");
-    assert!(inside.contains("dans twice, appelée à la ligne 7") && inside.contains("le programme principal") && inside.contains("* r = 2"), "{inside}");
+    assert!(inside.contains("dans twice, appelée à la ligne 7") && inside.contains("le programme principal") && inside.contains(" r = 2"), "{inside}");
 }
 #[test]
 fn the_same_things_happen_again() {

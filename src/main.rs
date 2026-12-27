@@ -399,8 +399,12 @@ fn compile(front: &str, program: &str, target: Option<&'static str>, out: &Path)
             from = work.join("program.s");
             c.args(speed::OPTIONS).arg("-S").arg(&src).arg("-o").arg(&from);
             let r = c.output();
-            if !r.as_ref().is_ok_and(|r| r.status.success() && speed::write_places(&from).is_ok()) {
+            if !r.as_ref().is_ok_and(|r| r.status.success()) {
                 return r.unwrap_or_else(|e| no_compiler(&e));
+            }
+            if let Err(e) = speed::write_places(&from) {
+                let _ = std::fs::remove_dir_all(&work);
+                stop(&format!("Error: can't write {} ({e})", from.display()));
             }
             c = cc.command(&work);
         }

@@ -286,6 +286,25 @@ tests["run and build"] = async () => {
   assert.strictEqual(fake.tasks.taskExecutions.length, 2);
   await fake.commandsMade["colibri.build"](doc.uri);
   assert.deepStrictEqual(fake.started.pop().execution.args, ["build", file("main.coli")]);
+  fake.settings.runAgainWhenSaved = true;
+  await run(doc.uri);
+  assert.deepStrictEqual(fake.started.pop().execution.args, ["watch", file("main.coli")]);
+  delete fake.settings.runAgainWhenSaved;
+  close();
+};
+
+tests["step by step"] = async () => {
+  const doc = open("main.coli", "x = 1\nprint(x)\n", true);
+  await fake.commandsMade["colibri.step"](doc.uri);
+  const first = fake.started.pop();
+  assert.deepStrictEqual([first.type, first.program, first.stopOnEntry], ["colibri", file("main.coli"), true]);
+  assert(!doc.isDirty);
+  fake.debug.breakpoints = [{ enabled: true, location: { uri: doc.uri } }];
+  await fake.commandsMade["colibri.step"](doc.uri);
+  assert.strictEqual(fake.started.pop().stopOnEntry, false);
+  fake.debug.breakpoints = [];
+  const adapter = fake.providers.debugger.createDebugAdapterDescriptor();
+  assert.deepStrictEqual([adapter.command, adapter.args], [COLI, ["step", "--debugger"]]);
   close();
 };
 

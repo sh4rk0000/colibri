@@ -667,6 +667,63 @@ Tab, Entrée, Espace et les flèches marchent partout, et une page trop longue d
 | `fail("why")` | arrêter avec une erreur |
 | `args()` `quit()` | mots donnés au lancement, arrêter |
 
+## Le changer pendant qu'il marche
+
+`coli watch jeu.coli` lance un programme, et le relance à chaque fois que tu l'enregistres. Les fichiers qu'il importe comptent aussi, et les images, les sons et les pages qu'il nomme.
+
+- Tant qu'il y a une erreur, elle est montrée une fois, et la dernière version qui marchait continue.
+- Une fenêtre se rouvre à la même place, et le clavier reste dans ton éditeur. Le programme repart de son début.
+- Avec `web.serve`, les pages ouvertes se rechargent toutes seules.
+- Ctrl+C arrête tout.
+
+## Voir chaque ligne : pas à pas
+
+`coli step jeu.coli` s'arrête avant chaque ligne, et montre les valeurs des variables. Une étoile veut dire qu'une valeur vient de changer.
+
+```
+    1  func twice(n)                                dans twice, appelée à la ligne 7
+>   2      r = n * 2                                * n = 1
+    3      return r                                 le programme principal
+    4                                                 total = 0
+    5  total = 0                                      i = 1
+    6  for i in 1 to 3
+    7      total += twice(i)
+```
+
+| | |
+|:--|:--|
+| Entrée, ou ↓ | la ligne suivante |
+| `i`, ou → | dans la fonction que cette ligne appelle |
+| `o` | sortir de cette fonction |
+| `b`, ou ← | reculer : oui, on peut revenir en arrière |
+| `12` puis Entrée | aller à la ligne 12 |
+| `g` | continuer jusqu'à la fin, ou jusqu'à l'erreur. Une autre touche l'arrête en chemin |
+| `q` | quitter |
+
+Dans Blockibri, le bouton avec l'escalier fait pareil : le bloc qui marche s'allume, de la vitesse d'un escargot à celle d'un lièvre. Dans VS Code, choisis « Pas à pas » dans le menu à côté du bouton ▷, et clique dans la marge là où tu veux t'arrêter.
+
+Pas à pas, un programme ne peut pas tout faire : les fichiers qu'il écrit restent en mémoire, `wait` n'attend pas, la fenêtre d'un jeu n'est pas montrée, et `web.serve`, `net` et `store` ne marchent pas.
+
+## Voir ce qui est lent
+
+`coli speed jeu.coli` lance un programme aussi vite que d'habitude, puis dit où passe le temps :
+
+```
+jeu.coli a duré 344 ms, avec 341 ms de travail.
+
+  ligne 6    81%  █████████   if x in seen
+  ligne 23   13%  ██          words.add("word {i}")
+  ligne 15    4%  █           total += i * i % 7
+
+Mémoire : 199 Mo utilisés. Elle a été nettoyée 2 fois, et ça a pris 2% du temps.
+  ligne 23   99%   197 Mo  words.add("word {i}")
+
+Pour aller plus vite :
+  ligne 6   `seen` est une liste, donc `in` regarde ses éléments l'un après l'autre. Un dictionnaire trouve tout de suite : seen[x] = true pour y mettre x, puis `x in seen`
+```
+
+Le temps passé à attendre, une réponse ou `wait`, n'est pas du travail. Avec `parallel`, le travail de tous les cœurs s'additionne. Pour un jeu, tu as aussi le temps de chaque image, et les plus lentes : ferme la fenêtre pour voir le résultat. Ctrl+C marche aussi.
+
 ## Ranger ton programme
 
 `coli tidy game.coli` met les espaces en ordre : 4 par niveau, un autour de `=` et `+`, un après une virgule, une ligne vide entre les longues fonctions. `coli tidy .` range tous les programmes d'un dossier.

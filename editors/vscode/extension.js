@@ -253,10 +253,18 @@ async function start(action, name, uri) {
       return;
     }
   }
+  if (action === "step") {
+    // from the first line, or directly to the points in the margin
+    const marked = vscode.debug.breakpoints.some((b) => b.enabled && b.location && key(b.location.uri) === key(uri));
+    const config = { type: "colibri", request: "launch", name: `${name} ${path.basename(file)}`, program: file, stopOnEntry: !marked };
+    await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(uri), config);
+    return;
+  }
   await stop(action, file);
 
   // a "process" task has no shell, keeps its terminal open at the end, and can read the keyboard
-  const how = new vscode.ProcessExecution(program, [action, file], { cwd: path.dirname(file), env: coli.language() });
+  const again = action === "run" && vscode.workspace.getConfiguration("colibri").get("runAgainWhenSaved");
+  const how = new vscode.ProcessExecution(program, [again ? "watch" : action, file], { cwd: path.dirname(file), env: coli.language() });
   const scope = vscode.workspace.getWorkspaceFolder(uri) || vscode.TaskScope.Global;
   const task = new vscode.Task({ type: "colibri", action, file }, scope, `${name} ${path.basename(file)}`, "Colibri", how, []);
   task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, focus: action === "run", clear: true, echo: false };
@@ -287,6 +295,22 @@ function command(action, name) {
     return last;
   };
 }
+
+// ------------------------------------------------------------------ step by step
+
+const stepping = {
+  /** `coli step --debugger` speaks the language of the debuggers of VS Code. */
+  createDebugAdapterDescriptor() {
+    const program = trusted(true) && findColi(true);
+    return program ? new vscode.DebugAdapterExecutable(program, ["step", "--debugger"], { env: coli.language() }) : undefined;
+  },
+  /** Without a launch.json: the program on the screen. */
+  resolveDebugConfiguration(folder, config) {
+    if (config.type) return config;
+    command("step", t("Step by step"))();
+    return undefined;
+  },
+};
 
 // ------------------------------------------------------------------ while typing
 
@@ -365,6 +389,9 @@ function activate(context) {
   context.subscriptions.push(
     mistakes,
     vscode.commands.registerCommand("colibri.run", command("run", t("Run"))),
+    vscode.commands.registerCommand("colibri.step", command("step", t("Step by step"))),
+    vscode.debug.registerDebugAdapterDescriptorFactory("colibri", stepping),
+    vscode.debug.registerDebugConfigurationProvider("colibri", stepping),
     vscode.commands.registerCommand("colibri.build", command("build", t("Build"))),
     vscode.languages.registerCompletionItemProvider(files, suggestions, "."),
     vscode.languages.registerHoverProvider(files, tips),

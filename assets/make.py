@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the pictures of the README. Run it after changing the numbers: python3 assets/make.py"""
 import os
-from math import cos, sin, radians
+from math import cos, sin, pi, radians
 here = os.path.dirname(os.path.abspath(__file__))
 SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 MONO = "ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace"
@@ -41,48 +41,128 @@ def feather(x, y, angle, length, width, bend=0.0):
         return f"{x + ux * length * t + vx * k:.1f} {y + uy * length * t + vy * k:.1f}"
     w = width / 2
     return f"M{at(0,-w*.08)}C{at(.3,-w*.9)} {at(.72,-w*1.25)} {at(.97,-w*.25)}Q{at(1.01,0)} {at(.965,w*.3)}C{at(.8,w*1.05)} {at(.35,w*1.0)} {at(0,w*.08)}Z"
-def fan(x, y, a0, a1, l0, l1, w0, w1, n, c0, c1, bend, swing0, swing1, ease=1.0, late=0.0):
-    """Blades from angle a0 to a1. When the wing goes down, the first one turns by swing0, the last by swing1:
-    the wing closes like a fan, and each blade is a little late on the one before."""
+def fan(x, y, a0, a1, length0, length1, w, n, c0, c1, bend):
+    """The tail: blades from angle a0 to a1."""
     out = []
     for i in range(n):
-        t = i / (n - 1); e = t ** ease
-        turn = swing0 + (swing1 - swing0) * t
-        out.append(f'<path class="f" style="--up:{-turn * .16:.1f}deg;--down:{turn:.1f}deg;--d:{late + t * .07:.3f}s;transform-origin:{x}px {y}px" '
-                   f'd="{feather(x, y, a0 + (a1 - a0) * t, l0 + (l1 - l0) * e, w0 + (w1 - w0) * t, bend)}" fill="{mix(c0, c1, t)}"/>')
+        t = i / (n - 1)
+        out.append(f'<path class="t" d="{feather(x, y, a0 + (a1 - a0) * t, length0 + (length1 - length0) * t, w, bend)}" fill="{mix(c0, c1, t)}"/>')
     return "".join(out[::-1])
 
-def bird():
-    back = fan(148, 114, 84, 128, 104, 60, 17, 18, 6, "#4a72ff", "#1b4fb8", -.10, -62, -34, late=.03)
-    front = fan(140, 118, 131, 198, 128, 50, 20, 20, 9, "#35d6ff", "#00a58c", .12, -58, -12, .8)
-    cover = fan(142, 120, 135, 200, 64, 32, 17, 15, 6, "#8df0ff", "#19cfa6", .10, -50, -10, late=.02)
-    tail = fan(110, 178, 208, 250, 58, 50, 13, 13, 5, "#0d6f8c", "#12a08f", .08, 0, 0).replace('class="f"', 'class="t"')
-    # --t moves the whole film: it is only used to look at one image of it
+# A wing is flat drawing (r along the arm, c towards the tail) that is bent, turned and seen in 3D.
+def blade(r0, c0, angle, length, width, bend):
+    """Control points of one feather. Angle 0 = along the arm, 90 = towards the tail."""
+    a = radians(angle); ur, uc = cos(a), sin(a); vr, vc = -uc, ur
+    def at(t, s):
+        k = s + bend * length * t * t
+        return (r0 + ur * length * t + vr * k, c0 + uc * length * t + vc * k)
+    w = width / 2
+    return [at(0, -w*.3), at(.3, -w), at(.72, -w*1.15), at(.96, -w*.3), at(1.01, 0), at(.955, w*.35), at(.8, w*1.1), at(.35, w), at(0, w*.3)]
+
+def lerp(a, b, t): return a + (b - a) * t
+def feathers(fold):
+    """fold 0 = open, 1 = half closed (the way up)."""
+    out = []
+    n = 10
+    for i in range(n):
+        t = i / (n - 1)                       # 0 = tip feather, 1 = next to the body
+        r0 = lerp(46, 4, t ** .9)
+        ang = lerp(3, 82, t ** .92) + fold * lerp(9, 6, t)
+        length = lerp(92, 42, t ** .6)
+        out.append((blade(r0, lerp(0, 5, t), ang, length, lerp(19, 24, t), .10), t, "main"))
+    for i in range(6):
+        t = i / 5
+        out.append((blade(lerp(38, 2, t), 0, lerp(6, 78, t) + fold * 6, lerp(46, 25, t), lerp(15, 18, t), .10), t, "cover"))
+    arm = [(-6, 5), (4, -5), (26, -6), (50, -2), (54, 0), (50, 3), (36, 8), (12, 12), (-6, 5)]
+    out.append((arm, 0, "arm"))
+    return out
+
+UP, DOWN = 78, -44          # how far the wing goes, degrees
+AXIS = radians(20)          # the line the wings turn around, from the horizontal
+YAW, PITCH = radians(20), radians(14)  # where we look from
+def place(pt, phase, side, hinge, size):
+    r, c = pt
+    k = max(0, r) / 130
+    p = 2 * pi * (phase - .085 * k ** 1.3)          # the tip is late
+    phi = radians((UP + DOWN) / 2 + (UP - DOWN) / 2 * cos(p))
+    twist = radians(14 + 26 * sin(p - .5) * (.35 + .65 * k)) # front edge down on the way down, up on the way back
+    sweep = radians(16 + 10 * cos(p))
+    # axes: f = towards the head, u = back of the bird, s = towards us
+    S = (0, sin(phi), cos(phi)); N = (0, cos(phi), -sin(phi))
+    span = (-sin(sweep), S[1] * cos(sweep), S[2] * cos(sweep))
+    ch0 = (-cos(sweep), -S[1] * sin(sweep), -S[2] * sin(sweep))
+    ch = tuple(cos(twist) * a + sin(twist) * b for a, b in zip(ch0, N))
+    f, u, s = (r * a + c * b for a, b in zip(span, ch))
+    s *= side
+    # f/u on the screen, then the camera
+    x = f * cos(AXIS) - u * sin(AXIS); y = f * sin(AXIS) + u * cos(AXIS)
+    x, s = x * cos(YAW) - s * sin(YAW), s * cos(YAW) + x * sin(YAW)
+    y = y * cos(PITCH) - s * sin(PITCH)
+    return hinge[0] + x * size, hinge[1] - y * size
+def path(pts):
+    q = [f"{x:.1f} {y:.1f}" for x, y in pts]
+    if len(q) == 9: return f"M{q[0]}C{q[1]} {q[2]} {q[3]}Q{q[4]} {q[5]}C{q[6]} {q[7]} {q[8]}Z"
+WINGS = {"near": (1, (143, 116), 1.0, dict(main=("#35d6ff", "#00a58c"), cover=("#8df0ff", "#19cfa6"), arm=("#a8f5ff",) * 2)),
+         "far": (-1, (151, 111), .94, dict(main=("#4a72ff", "#1b4fb8"), cover=("#6d90ff", "#2b62cf"), arm=("#7f9dff",) * 2))}
+def frame(which, phase):
+    side, hinge, size, col = WINGS[which]
+    fold = max(0, sin(2 * pi * (phase - .5) )) # closes on the way up
+    out = []
+    for pts, t, kind in feathers(fold):
+        out.append((path([place(p, phase, side, hinge, size) for p in pts]), mix(*col[kind], t), kind))
+    main = [o for o in out if o[2] == "main"][::-1]; cov = [o for o in out if o[2] == "cover"][::-1]
+    return main + cov + [o for o in out if o[2] == "arm"]
+
+def ghost(which, phase):
+    """The outline of the whole wing, for the blur of speed."""
+    side, hinge, size, _ = WINGS[which]
+    tips = [pts[4] for pts, t, kind in feathers(0) if kind == "main"]
+    p = [place(q, phase, side, hinge, size) for q in [(0, 0), (50, -4)] + tips]
+    mid = lambda a, b: f"{(a[0] + b[0]) / 2:.1f} {(a[1] + b[1]) / 2:.1f}"
+    return f"M{mid(p[-1], p[0])}" + "".join(f"Q{x:.1f} {y:.1f} {mid((x, y), p[(i + 1) % len(p)])}" for i, (x, y) in enumerate(p)) + "Z"
+
+BEAT, STEPS, STILL = .46, 16, .06   # seconds for one wingbeat, drawings in it, the moment shown when nothing moves
+def wing(which, still):
+    if still:
+        return "<g>" + "".join(f'<path d="{d}" fill="{c}"/>' for d, c, _ in frame(which, STILL)) + "</g>"
+    film = lambda ds: f'<animate attributeName="d" dur="{BEAT}s" repeatCount="indefinite" values="{";".join(ds)}"/>'
+    shots = [frame(which, i / STEPS) for i in range(STEPS + 1)]
+    out = ""
+    for late, seen in ((.10, .10), (.05, .18)):
+        ds = [ghost(which, i / STEPS - late) for i in range(STEPS + 1)]
+        out += f'<path d="{ds[0]}" fill="{shots[0][-2][1]}" opacity="{seen}">{film(ds)}</path>'
+    for f in zip(*shots):
+        out += f'<path d="{f[0][0]}" fill="{f[0][1]}">{film([x[0] for x in f])}</path>'
+    return f'<g class="moves">{out}</g><g class="still">{wing(which, True)}</g>'
+
+def bird(still=False):
+    back, front = wing("far", still), wing("near", still)
+    tail = fan(110, 178, 208, 250, 58, 50, 13, 5, "#0d6f8c", "#12a08f", .08)
+    style = "" if still else f"""<style>
+.still{{display:none}}
+.t,.beat,.drift,.eye{{animation:tail 2.8s ease-in-out infinite}}
+.t{{transform-origin:110px 178px}}
+.beat{{animation:beat {BEAT}s ease-in-out infinite}}
+.drift{{animation:drift 5.6s ease-in-out infinite}}
+.eye{{animation:blink 4.5s ease-in-out infinite;transform-origin:163px 79px}}
+@keyframes beat{{0%,100%{{transform:translateY(2.5px)}}50%{{transform:translateY(-2.5px)}}}}
+@keyframes drift{{0%,100%{{transform:translate(0,3px)}}25%{{transform:translate(2px,-1px)}}50%{{transform:translate(0,-4px)}}75%{{transform:translate(-2px,0)}}}}
+@keyframes tail{{0%,100%{{transform:rotate(-4deg)}}50%{{transform:rotate(6deg)}}}}
+@keyframes blink{{0%,94%,100%{{transform:scaleY(1)}}97%{{transform:scaleY(.08)}}}}
+@media (prefers-reduced-motion:reduce){{.moves{{display:none}}.still{{display:inline}}.t,.beat,.drift,.eye{{animation:none}}}}
+</style>"""
     return f"""<defs>
 <linearGradient id="body" x1=".8" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#2ff0bb"/><stop offset=".5" stop-color="#00b894"/><stop offset="1" stop-color="#07778a"/></linearGradient>
 <linearGradient id="belly" x1=".9" y1="0" x2=".1" y2="1"><stop offset="0" stop-color="#d3f6e8"/><stop offset="1" stop-color="#8fe6cf"/></linearGradient>
 <linearGradient id="throat" x1=".9" y1="0" x2=".2" y2="1"><stop offset="0" stop-color="#ff3d7f"/><stop offset=".6" stop-color="#ff5f6d"/><stop offset="1" stop-color="#ffa04d"/></linearGradient>
 </defs>
-<style>
-.f,.t,.beat,.drift,.eye{{animation-iteration-count:infinite;animation-timing-function:cubic-bezier(.45,.05,.55,.95);animation-delay:calc(var(--d,0s) - 6s - var(--t,0s))}}
-.f{{animation-name:flap;animation-duration:.56s}}
-.beat{{animation-name:beat;animation-duration:.56s;--d:.05s}}
-.drift{{animation-name:drift;animation-duration:5.6s;animation-timing-function:ease-in-out}}
-.t{{animation-name:tail;animation-duration:2.8s}}
-.eye{{animation-name:blink;animation-duration:4.480s;transform-origin:163px 79px}}
-@keyframes flap{{0%,100%{{transform:rotate(var(--up))}}46%{{transform:rotate(var(--down))}}}}
-@keyframes beat{{0%,100%{{transform:translateY(2.200px)}}50%{{transform:translateY(-2.200px)}}}}
-@keyframes drift{{0%,100%{{transform:translate(0,3px) rotate(0deg)}}25%{{transform:translate(2px,-1px) rotate(-1.500deg)}}50%{{transform:translate(0,-4px) rotate(0deg)}}75%{{transform:translate(-2px,0) rotate(1.500deg)}}}}
-@keyframes tail{{0%,100%{{transform:rotate(-4deg)}}50%{{transform:rotate(6deg)}}}}
-@keyframes blink{{0%,94%,100%{{transform:scaleY(1)}}97%{{transform:scaleY(.08)}}}}
-@media (prefers-reduced-motion:reduce){{.f,.t,.beat,.drift,.eye{{animation:none}}}}
-</style>
+{style}
 <g class="drift"><g class="beat">{back}{tail}
 <path d="M170 78C190 73 214 69 238 70.500 216 74 194 79 173 88z" fill="#2391a6"/>
 <path d="M154 62C168 61 178 70 179 84 180 96 177 104 175 114 170 144 140 170 102 188 104 170 112 152 122 134 131 117 133 104 134 88 135 73 142 63 154 62z" fill="url(#body)"/>
 <path d="M175.800 111C172.500 144 141 171.500 101.500 188.800 124 172 142 154 149 132 152 120 164 112 175 112z" fill="url(#belly)"/>
 <path d="M178.500 86C182 103 176 122 156 131 147 121 148 105 158 96 164 91 171 88 178.500 86z" fill="url(#throat)"/>
-{front}{cover}
+{front}
 <g class="eye"><circle cx="163" cy="79" r="5.600" fill="#04222b"/><circle cx="165" cy="77" r="1.900" fill="#fff"/></g><path d="M151 75q2.500-3.500 6-4" stroke="#eafff8" stroke-width="2.200" stroke-linecap="round" fill="none"/></g></g>"""
 BIRD = bird()
 
@@ -195,6 +275,6 @@ def how(t, c):
     save(f"how-{t}.svg", 960, 226, b + "</g>", "Your code is read, its types are worked out, it becomes C, then Zig and LLVM make the Windows, Linux and Mac programs")
 
 save("logo.svg", 240, 240, BIRD, "Colibri")
-save("../editors/vscode/icon.svg", 240, 240, BIRD[:BIRD.index("<style>")] + BIRD[BIRD.index("</style>") + 8:], "Colibri")  # an icon must stay still
+save("../editors/vscode/icon.svg", 240, 240, bird(still=True), "Colibri")  # an icon must stay still
 for t, c in THEMES.items():
     hero(t, c); code(t, c); speed(t, c); how(t, c)

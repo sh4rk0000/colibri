@@ -83,6 +83,17 @@ fn mistakes_are_explained() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The page in the browser does this loop, so it can't be in tests/ok.
+#[test]
+fn a_loop_to_the_biggest_number_stops() {
+    let f = std::env::temp_dir().join(format!("colibri-big-{}.coli", std::process::id()));
+    let code = "func turns(a, b)\n    n = 0\n    for i in a to b\n        n += 1\n    return n\nprint(turns(1, 3), turns(9223372036854775806, 9223372036854775807))\n";
+    std::fs::write(&f, code).unwrap();
+    let (out, err, _) = coli(&["run", f.to_str().unwrap()], None);
+    std::fs::remove_file(&f).unwrap();
+    assert!(out.is_empty() && err.contains("line 3: this whole number is too big"), "{out}{err}");
+}
+
 #[test]
 fn examples_of_the_docs_work() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

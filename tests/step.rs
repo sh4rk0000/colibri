@@ -112,6 +112,8 @@ fn what_cant_be_done_is_said() {
     assert!(t.starts_with("Error: `web.serve` doesn't work step by step\nHint: "), "{t}");
     let t = step("window", "import game\ngame.open(\"x\", 300, 200)\nwhile game.running()\n    w = game.width()\n", "\n\n\n\nq", "en");
     assert!(t.contains("the window is not shown") && t.contains("w = 300"), "{t}");
+    let t = step("inside", "import ui\nui.open(\"x\")\nn = 5\nwhile ui.running()\n    n += 1\n", "\n\n\n\nq", "en");
+    assert!(t.contains("* n = 6") && !t.contains("ui.letters ="), "{t}");
     let t = step("wrong", "x = nme\n", "q", "en");
     assert!(t.starts_with("Error in a.coli, line 1: `nme` doesn't exist"), "{t}");
 }

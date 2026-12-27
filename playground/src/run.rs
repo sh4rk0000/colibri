@@ -414,7 +414,9 @@ impl<'a, W: World> Run<'a, W> {
                 Code::Func(f) => self.c.insts[h.inst].params.iter().position(|p| *p == i).map(|p| f.params[p].name.clone()),
                 _ => None,
             };
-            if let (true, Some(n)) = (v.kind() == *k, names.get(&(h.inst, i)).cloned().or_else(param)) {
+            // like `ui.letters`: it belongs to a module that comes with Colibri
+            let ours = |n: &String| n.split_once('.').is_some_and(|(m, _)| crate::included::find(std::path::Path::new(m)).is_some());
+            if let (true, Some(n)) = (v.kind() == *k, names.get(&(h.inst, i)).cloned().or_else(param).filter(|n| !ours(n))) {
                 all.push((n, v.clone()));
             }
         }

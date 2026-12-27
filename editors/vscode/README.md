@@ -5,8 +5,9 @@ Everything to write [Colibri](https://github.com/sh4rk0000/colibri) programs (`.
 ## Start
 
 1. [Install Colibri](https://github.com/sh4rk0000/colibri#start).
-2. Make a file `hello.coli` and write in it: `print("Hello")`
-3. Press **F5**, or the ▷ button at the top right.
+2. Download [colibri-vscode.vsix](https://github.com/sh4rk0000/colibri/releases/latest/download/colibri-vscode.vsix). In VS Code: Extensions, the `…` menu, **Install from VSIX**.
+3. Make a file `hello.coli` and write in it: `print("Hello")`
+4. Press **F5**, or the ▷ button at the top right.
 
 ## What it does
 
@@ -41,6 +42,6 @@ You need Python, and nothing else:
 python3 editors/vscode/pack.py
 ```
 
-This makes `colibri-0.3.0.vsix`. In VS Code: Extensions, the `…` menu, **Install from VSIX**.
+This makes `colibri-0.3.0.vsix`, to install in the same way.
 
 To work on the extension: it is plain JavaScript without any dependency. `cargo test --test editor` tests it, and tells when a new function of the language is missing in `words.json`.

@@ -104,7 +104,7 @@ install() {
     printf 'Unpacking...\n'
     why=$(tar -xJf "$new/$pack" -C "$new" 2>&1) || stop "can't unpack the download." "$(printf %.300s "$why")" "Is the disk full? Colibri needs about 600 MB."
     why=$("$new/colibri/coli" version 2>&1) || stop "Colibri doesn't start on this computer." "$(printf %.300s "$why")" \
-        "On Linux it needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36...)."
+        "It should: please tell us, with the name of your system. https://github.com/sh4rk0000/colibri/issues"
     rm -rf "${home:?}/$app"
     mv "$new/colibri" "$home/$app" && ln -s "../$app/coli" "$new/coli" && mv -f "$new/coli" "$home/bin/coli" ||
         stop "can't write in $(short "$home")."

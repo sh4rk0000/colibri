@@ -293,6 +293,7 @@ fn start() {
     let file = |cmd| program(after.first().map(|s| s.as_str()), cmd);
     match args.first().map(|s| s.as_str()) {
         None | Some("help" | "--help" | "-h") => print!("{HELP}"),
+        Some(cmd) if !cmd.ends_with(".coli") && after.first().is_some_and(|a| a == "--help" || a == "-h") => print!("{HELP}"),
         Some("version" | "--version" | "-v") => println!("colibri {VERSION}"),
         Some("new") => command::new(after.first()),
         Some("run") => run(&file("run"), &args[2..]),
@@ -327,9 +328,9 @@ fn start() {
 }
 
 fn main() {
-    // deep programs need a deep stack
-    let t = std::thread::Builder::new().stack_size(1 << 30).spawn(start).expect("start");
-    if t.join().is_err() {
+    // deep programs need a deep stack; a small computer can refuse the biggest one
+    let t = [30, 28, 26].iter().find_map(|n| std::thread::Builder::new().stack_size(1 << n).spawn(start).ok());
+    if t.expect("start").join().is_err() {
         exit(101);
     }
 }

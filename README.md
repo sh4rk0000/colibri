@@ -65,36 +65,50 @@ Most mistakes are found before the program runs. While it runs, a bad position o
 
 ## Start
 
-**Windows:** download [colibri-windows.zip](../../releases/latest/download/colibri-windows.zip), unzip it, open a terminal in the `colibri` folder, then run `.\coli run examples\guess.coli`.
-
-**Mac** (Apple chip):
+**Mac and Linux**, in a terminal:
 
 ```sh
-curl -L https://github.com/sh4rk0000/colibri/releases/latest/download/colibri-mac.tar.xz | tar xJ
+curl -fsSL https://raw.githubusercontent.com/sh4rk0000/colibri/main/install.sh | sh
 ```
 
-**Linux** (on ARM, take `colibri-linux-arm.tar.xz`):
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/sh4rk0000/colibri/main/install.ps1 | iex
+```
+
+Then open a new terminal and make your first program:
 
 ```sh
-curl -L https://github.com/sh4rk0000/colibri/releases/latest/download/colibri-linux.tar.xz | tar xJ
+coli new hello
 ```
-
-Then play your first game:
-
-```sh
-cd colibri && ./coli run examples/guess.coli
-```
-
-Everything is inside. The very first `coli build` takes about half a minute, the next ones a few seconds. To type `coli` from any folder, add the `colibri` folder to your `PATH`.
 
 | Command | What it does |
 |:--|:--|
+| `coli new hello` | makes a folder with a first program |
 | `coli run game.coli` | runs the program |
 | `coli build game.coli` | makes the Windows, Linux and Mac programs |
 | `coli check game.coli` | looks for mistakes without running |
+| `coli tidy game.coli` | puts the spaces in order |
 | `coli add table` | gets a [package](#packages) |
+| `coli update` | gets the newest Colibri |
 
-Colors for VS Code are in [`editors/vscode`](editors/vscode).
+The very first `coli build` takes about half a minute, the next ones a few seconds.
+
+**VS Code:** the extension in [`editors/vscode`](editors/vscode) adds a Run button (F5), underlines mistakes while you type, and suggests functions with examples. Download [colibri-vscode.vsix](../../releases/latest/download/colibri-vscode.vsix), then choose **Install from VSIX** in the `…` menu of the extensions.
+
+<details>
+<summary><b>Without the installer</b></summary>
+<br>
+
+Download one file, unpack it, and open a terminal in the `colibri` folder:
+
+| [Windows](../../releases/latest/download/colibri-windows.zip) | [Linux](../../releases/latest/download/colibri-linux.tar.xz) | [Linux on ARM](../../releases/latest/download/colibri-linux-arm.tar.xz) | [Mac](../../releases/latest/download/colibri-mac.tar.xz) | [Mac with an Intel chip](../../releases/latest/download/colibri-mac-intel.tar.xz) |
+|:--|:--|:--|:--|:--|
+
+Then `./coli run examples/guess.coli` starts a first game. Everything is inside. To type `coli` from any folder, add this one to your `PATH`.
+
+</details>
 
 <details>
 <summary><b>Build Colibri yourself</b></summary>
@@ -281,8 +295,9 @@ Each function is compiled once per kind of value it receives, so nothing is gues
 - [x] Lists, maps, things, files, maths, random
 - [x] Windows, Linux and Mac programs from one computer
 - [x] Catching errors, programs in several files, folders
-- [x] Colors in VS Code
-- [x] Ready-to-use downloads, without Rust or Zig to install
+- [x] VS Code: a Run button, mistakes while you type, suggestions
+- [x] One command to install, without Rust or Zig
+- [x] `coli tidy` puts a program in order
 - [x] Packages: get and `import` what others made
 - [x] Loops that use every core of the processor
 - [x] [A page to try it in the browser](https://sh4rk0000.github.io/colibri/)

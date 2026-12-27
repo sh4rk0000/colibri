@@ -41,14 +41,17 @@ try
 catch e
     print(e)
 u = net.udp(0, "127.0.0.1")
-v = net.udp()
+all = net.udp()                     # a Mac can give its port to another program too: it only sends
+all.send("127.0.0.1", u.port, "ping")
+p = u.read()
+print(p.text, p.host, p.port == all.port)
+v = net.udp(0, "127.0.0.1")
 v.send("127.0.0.1", u.port, "ping")
 p = u.read()
-print(p.text, p.host, p.port == v.port)
 u.send(p.host, p.port, 42)
-print(v.read(2).text, v.read(0.01).port)
+print(v.read(20).text, v.read(0.01).port)
 v.send("127.0.0.1", u.port, "")
-p = u.read(1)
+p = u.read(20)
 print(p.text == "", p.port == v.port)
 u.close()
 try

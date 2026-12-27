@@ -79,6 +79,19 @@ fn our_programs_are_tidy() {
     assert_eq!(code, 0, "{says}");
 }
 
+/// `tidy` keeps the spaces around a sign that it doesn't know: a new one must be in both lists.
+#[test]
+fn tidy_knows_every_sign() {
+    let signs = |file: &str, list: &str| {
+        let src = std::fs::read_to_string(root().join(file)).unwrap();
+        let part = src.split_once(list).unwrap().1.split_once("];").unwrap().0;
+        part.split('"').skip(1).step_by(2).map(|s| s.to_string()).collect::<Vec<_>>()
+    };
+    let known = signs("src/tidy.rs", "const KNOWN: &[&str] = &[");
+    let missing: Vec<_> = signs("src/syntax.rs", "const SYMBOLS: &[&str] = &[").into_iter().filter(|s| s != "." && !known.contains(s)).collect();
+    assert!(known.len() > 20 && missing.is_empty(), "missing in KNOWN: {missing:?}");
+}
+
 /// Other spaces, but the same lines and the same program.
 fn spoil(text: &str, how: usize) -> String {
     let (mut out, mut long) = (String::new(), false);

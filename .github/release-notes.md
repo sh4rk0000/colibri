@@ -24,6 +24,8 @@ Open a new terminal, and make your first program with `coli new hello`. The same
 | Mac with an Apple chip | `colibri-mac.tar.xz` |
 | Mac with an Intel chip | `colibri-mac-intel.tar.xz` |
 
+The Linux ones start on every Linux, old or new.
+
 Unpack it, open a terminal in the `colibri` folder and run your first program:
 
 ```sh
@@ -33,5 +35,7 @@ Unpack it, open a terminal in the `colibri` folder and run your first program:
 Everything is inside, there is nothing else to install. The files are big because they contain [Zig](https://ziglang.org), which writes the programs for every system. The programs you make stay small.
 
 On a Mac, prefer the installer: the files are not signed by Apple, so macOS blocks the ones that come from a browser. `SHA256SUMS` has the sum of each file.
+
+**VS Code:** get `colibri-vscode.vsix`, then in VS Code: Extensions, the `…` menu, **Install from VSIX**.
 
 New here? Read the [guide](https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md) ([en français](https://github.com/sh4rk0000/colibri/blob/main/GUIDE.fr.md)).

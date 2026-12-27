@@ -303,6 +303,19 @@ tests["words, tips and else in the editor"] = async () => {
   close();
 };
 
+tests["Format Document"] = async () => {
+  const format = async (text) => {
+    const doc = open("main.coli", text, true);
+    const changes = (await fake.providers.format.provideDocumentFormattingEdits(doc)).map((e) => e.text);
+    close();
+    return changes;
+  };
+  assert.deepStrictEqual(await format("import nowhere\nif 1<2\n  print( 1,2 )#é"), ["import nowhere\nif 1 < 2\n    print(1, 2) #é\n"]);
+  assert.deepStrictEqual(await format("x=1\r\ny=2\r\n"), ["x = 1\r\ny = 2\r\n"]);
+  assert.deepStrictEqual(await format("x = 1\n"), []);
+  assert.deepStrictEqual(await format("x=(1\n"), []); // a mistake: nothing changes
+};
+
 tests["one message when coli is not there"] = async () => {
   fake.messages.length = 0;
   fake.settings.path = path.join(folder, "nowhere");

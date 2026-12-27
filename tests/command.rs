@@ -27,6 +27,7 @@ fn commands() {
     };
     good("", "coli new hello");
     assert_eq!(coli(""), coli("help"));
+    assert_eq!(coli(""), coli("run --help"));
     bad("run", "which file?\nHint: coli run game.coli   (no program yet? coli new game)");
     bad("new", "which name?\nHint: coli new hello");
     bad("new a/b", "`a/b` can't be the name of a program\nHint: use letters, digits, - and _, for example: coli new hello");

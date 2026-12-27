@@ -30,9 +30,10 @@ fn programs() -> Vec<PathBuf> {
 
 fn run_all(cflags: Option<&str>) {
     let mut bad = vec![];
+    // one folder for each kind of test: they run at the same time and make the same files
+    let tmp = std::env::temp_dir().join(format!("colibri-test-{}-{}", std::process::id(), cflags.is_some()));
+    std::fs::create_dir_all(&tmp).unwrap();
     for p in programs() {
-        let tmp = std::env::temp_dir().join(format!("colibri-test-{}", std::process::id()));
-        std::fs::create_dir_all(&tmp).unwrap();
         let (out, err, code) = coli(&["run", p.to_str().unwrap(), tmp.to_str().unwrap(), "é b"], cflags);
         let want = p.with_extension("out");
         if std::env::var_os("BLESS").is_some() && cflags.is_none() {
@@ -42,6 +43,7 @@ fn run_all(cflags: Option<&str>) {
             bad.push(format!("{} (exit {code:?})\n{err}\n{out}", p.display()));
         }
     }
+    std::fs::remove_dir_all(&tmp).unwrap();
     assert!(bad.is_empty(), "{}", bad.join("\n\n"));
 }
 

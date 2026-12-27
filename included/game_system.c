@@ -64,6 +64,9 @@ static LRESULT CALLBACK win_event(HWND w, UINT m, WPARAM a, LPARAM b) {
         if (m == WM_KEYUP) return 0;
         break;
     case WM_CHAR: win_text((uint32_t)a); return 0;
+    case WM_SYSCOMMAND:
+        if ((a & 0xFFF0) == SC_KEYMENU && b != ' ') return 0; // the Alt key alone would stop the program until another key
+        break;
     case WM_KILLFOCUS: game_event_away(); break;
     case WM_SIZE:
         game_event_size(LOWORD(b), HIWORD(b));
@@ -98,7 +101,7 @@ static void sys_open(const char *title, int line) {
     SetProcessDPIAware();
     timeBeginPeriod(1); // short waits
     WNDCLASSEXW c = {.cbSize = sizeof c, .lpfnWndProc = win_event, .hInstance = GetModuleHandleW(NULL), .hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW),
-                     .hIcon = LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION), .hbrBackground = GetStockObject(BLACK_BRUSH), .lpszClassName = L"Colibri"};
+                     .hIcon = LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION), .hbrBackground = GetStockObject(game.follow ? WHITE_BRUSH : BLACK_BRUSH), .lpszClassName = L"Colibri"};
     RegisterClassExW(&c);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | (game.follow ? WS_THICKFRAME | WS_MAXIMIZEBOX : 0);
     HDC dc = GetDC(NULL);
@@ -794,7 +797,7 @@ static void sys_open(const char *title, int line) {
     int left = (sw - game.w) / 2, top = (sh - game.h) / 2;
     uint32_t place = (uint32_t)(left > 0 ? left : 0) | (uint32_t)(top > 0 ? top : 0) << 16, room = (uint32_t)game.w | (uint32_t)game.h << 16;
     uint32_t wanted = 1 | 2 | 4 | 8 | 64 | 1u << 15 | 1u << 17 | 1u << 21; // keys, buttons, mouse, shown again, size, focus
-    uint32_t make[] = {1 | 10 << 16 | (uint32_t)x11.depth << 8, x11.window, x11.root, place, room, 1u << 16, visual, 1 << 1 | 1 << 11, 0, wanted};
+    uint32_t make[] = {1 | 10 << 16 | (uint32_t)x11.depth << 8, x11.window, x11.root, place, room, 1u << 16, visual, 1 << 1 | 1 << 11, game.follow ? 0xffffff : 0, wanted};
     uint32_t pen[] = {55 | 4 << 16, x11.pen, x11.window, 0}, map[] = {8 | 2 << 16, x11.window};
     x_write(make, sizeof make);
     x_write(pen, sizeof pen);
@@ -915,7 +918,8 @@ static void x_give(const uint8_t *e) { // another program asks for what was copi
     uint32_t q[6], answer[8] = {31};
     memcpy(q, e + 4, 24); // time, owner, who asks, which clipboard, in which form, where to put it
     if (!q[5]) q[5] = q[4];
-    int ok = q[4] == x11.targets ? x_property(q[2], q[5], 4, 32, (uint32_t[]){x11.targets, x11.utf8}, 2) : q[4] == x11.utf8 && x_property(q[2], q[5], x11.utf8, 8, x11.copied, x11.copied_n);
+    uint32_t forms[2] = {x11.targets, x11.utf8};
+    int ok = q[4] == x11.targets ? x_property(q[2], q[5], 4, 32, forms, 2) : q[4] == x11.utf8 && x_property(q[2], q[5], x11.utf8, 8, x11.copied, x11.copied_n);
     answer[1] = q[0], answer[2] = q[2], answer[3] = q[3], answer[4] = q[4], answer[5] = ok ? q[5] : 0;
     uint32_t send_it[3] = {25 | 11 << 16, q[2], 0};
     x_write(send_it, 12);
@@ -1046,6 +1050,16 @@ typedef struct {
     int xbox, right_stick; // right_stick: it has its own axes, so z and rz are the two triggers
 } LinuxPad;
 static LinuxPad linux_pads[PADS] = {{-1}, {-1}, {-1}, {-1}};
+static int pad_button(const LinuxPad *p, int code) { // the place in pad_names, or -1
+    static const int8_t modern[] = {0, 1, -1, 3, 2, -1, 4, 5, 6, 7, 10, 11, -1, 8, 9}, old[] = {3, 1, 0, 2, 4, 5, 6, 7, 10, 11, 8, 9};
+    if (code >= 0x130 && code < 0x130 + 15) {
+        int k = modern[code - 0x130];
+        return p->xbox && (k == 2 || k == 3) ? 5 - k : k; // the Xbox ones say x and y the other way round
+    }
+    if (code >= 0x120 && code < 0x120 + 12) return old[code - 0x120];
+    if (code >= 0x220 && code < 0x224) return "\16\17\14\15"[code - 0x220];
+    return -1;
+}
 static void pad_open(LinuxPad *p, int number) {
     char path[32], name[128] = "";
     uint8_t axes = 0, buttons = 0;
@@ -1057,7 +1071,9 @@ static void pad_open(LinuxPad *p, int number) {
     ioctl(p->fd, 0x80016a11, &axes);
     ioctl(p->fd, 0x80016a12, &buttons);
     ioctl(p->fd, 0x80006a13 | (sizeof name - 1) << 16, name);
-    if (ioctl(p->fd, 0x80406a32, p->axis) < 0 || ioctl(p->fd, 0x84006a34, p->button) < 0 || buttons < 4 || axes < 2) { // not a gamepad
+    int known = ioctl(p->fd, 0x80406a32, p->axis) >= 0 && ioctl(p->fd, 0x84006a34, p->button) >= 0, first = 0;
+    for (int i = 0; i < buttons; i++) first |= pad_button(p, p->button[i]) == 0;
+    if (!known || !first || axes < 2) { // without a button "a": a mouse, a keyboard, a motion sensor...
         close(p->fd);
         p->fd = -1;
         return;
@@ -1065,16 +1081,6 @@ static void pad_open(LinuxPad *p, int number) {
     p->xbox = strcasestr(name, "x-box") || strcasestr(name, "xbox") || strcasestr(name, "microsoft");
     p->right_stick = 0;
     for (int i = 0; i < axes && i < 64; i++) p->right_stick |= p->axis[i] == 3;
-}
-static int pad_button(const LinuxPad *p, int code) { // the place in pad_names, or -1
-    static const int8_t modern[] = {0, 1, -1, 3, 2, -1, 4, 5, 6, 7, 10, 11, -1, 8, 9}, old[] = {3, 1, 0, 2, 4, 5, 6, 7, 10, 11, 8, 9};
-    if (code >= 0x130 && code < 0x130 + 15) {
-        int k = modern[code - 0x130];
-        return p->xbox && (k == 2 || k == 3) ? 5 - k : k; // the Xbox ones say x and y the other way round
-    }
-    if (code >= 0x120 && code < 0x120 + 12) return old[code - 0x120];
-    if (code >= 0x220 && code < 0x224) return "\16\17\14\15"[code - 0x220];
-    return -1;
 }
 static void sys_pads(void) {
     static int turn;
@@ -1109,10 +1115,10 @@ static void sys_pads(void) {
             else if (what == 5) b = 7;
             else if (what == 16 || what == 17) { // the cross
                 int first = what == 16 ? 12 : 14;
-                p->down &= ~(3u << first);
-                if (e.value) p->down |= 1u << (first + (e.value > 0));
+                pad_event(p, first, e.value < 0);
+                pad_event(p, first + 1, e.value > 0);
             }
-            if (b >= 0) p->down = on ? p->down | 1u << b : p->down & ~(1u << b);
+            if (b >= 0) pad_event(p, b, on);
         }
         if (got == 0 || (got < 0 && errno != EAGAIN && errno != EINTR)) { // unplugged
             close(l->fd);

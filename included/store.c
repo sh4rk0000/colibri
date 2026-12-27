@@ -181,7 +181,8 @@ static void store_syncer(void) {
 #ifdef _WIN32
         Sleep(50);
 #else
-        nanosleep(&(struct timespec){0, 50000000}, NULL);
+        struct timespec wait = {0, 50000000};
+        nanosleep(&wait, NULL);
 #endif
         store_lock();
         for (i = 0; i < store_count; i++) {

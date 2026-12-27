@@ -11,6 +11,9 @@
 16 key c true true
 18 click left 5 5 true
 60 50 false true false
+26 key space true true
+27 click left 30 40 true
+28 pad 3 b true
 Né"ß"
 200 150 #3b82f6 #000000
 #ffffff #000000 #000000 #ffffff

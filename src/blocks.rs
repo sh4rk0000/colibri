@@ -390,7 +390,10 @@ impl Server {
             std::fs::write(&temp, &ask.body)?;
             cmd.args(["blocks", "--go"]).arg(&temp).arg(name);
         }
-        cmd.env("COLIBRI_LIVE", "1").env("COLIBRI_LANG", ask.get("language"));
+        cmd.env("COLIBRI_LIVE", "1");
+        if !ask.get("language").is_empty() {
+            cmd.env("COLIBRI_LANG", ask.get("language"));
+        }
         let made = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
         let mut child = match made {
             Ok(c) => c,

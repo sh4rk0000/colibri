@@ -1,10 +1,9 @@
 // Changing what is written in a block: typing in it, choosing in a list, and the menu of a block.
 
-import { enter, leave, step } from "./actions.js";
-import { CALLS, COLORS, KEYS, MODULES, SHADES, SIGN_GROUPS, WORDS, gives, keyOf, paramAt, takes } from "./catalog.js";
+import { CALLS, COLORS, KEYS, MODULES, SHADES, SIGN_GROUPS, WORDS, keyOf, paramAt } from "./catalog.js";
 import { PAINT } from "./draw.js";
 import * as M from "./model.js";
-import { $, askName, close, el, icon, menu, popup, settle, t, toast } from "./ui.js";
+import { $, askName, close, el, menu, popup, settle, t } from "./ui.js";
 
 let app;
 export const start = a => { app = a; };
@@ -50,12 +49,12 @@ function typeIn(e, text, done, { lines = false, chips = [] } = {}) {
   e.replaceChildren(input);
   e.classList.add("open");
   size();
-  let over = false;
+  let over = false, chooser = null;
   const finish = ok => {
     if (over) return;
     over = true;
     typing = null;
-    close();
+    if (chooser?.isConnected) close();
     const v = input.value;
     e.classList.remove("open");
     e.replaceChildren(...before);
@@ -70,7 +69,7 @@ function typeIn(e, text, done, { lines = false, chips = [] } = {}) {
     else if (k.key === "Enter" && !(long && k.shiftKey) && !(lines && !k.ctrlKey && !k.metaKey)) { k.preventDefault(); finish(true); $("canvas").focus({ preventScroll: true }); if (k.ctrlKey || k.metaKey) app.run(); }
     else if (k.key === "Tab") { k.preventDefault(); finish(true); app.nextPlace(k.shiftKey); }
   };
-  if (chips.length) popup(e, box => {
+  if (chips.length) chooser = popup(e, box => {
     box.classList.add("chips");
     box.onpointerdown = p => p.preventDefault(); // the input keeps the focus
     box.append(el("small", {}, t("places")), ...chips.map(([text, look, act]) => el("button." + look, { type: "button", tabindex: -1, onclick() { finish(false); act(); } }, text)));

@@ -28,6 +28,24 @@ coli run hello.coli
 
 Everything is in the folder `.colibri` of your own folder, and the installer adds `coli` to your `PATH`. `coli update` gets the newest version, `coli uninstall` removes it all. On Windows, these two show the line to copy in PowerShell.
 
+## Start with blocks: Blockibri
+
+Never programmed? Move blocks, and they become a real Colibri program that you see growing next to them: [open Blockibri](https://sh4rk0000.github.io/colibri/blocks/). Nothing to install. On your computer, it can also open windows, play games, and make programs for your friends:
+
+```sh
+coli blocks              # the programs of this folder, in your browser
+coli blocks game.coli    # this one
+```
+
+- Drag a block from the left, or tap it. A line goes under another one, a value with round ends goes inside a block, and a leaf means yes or no.
+- Click on what is white to write yours. In a text, `{name}` becomes the value of `name`.
+- When something is wrong, the message is next to its block.
+- The blocks and the text are the same program: change the one that you prefer, the other follows. Every Colibri program can be opened, and nothing is lost, comments included: only the spaces of the text are tidied.
+- With Shift, a block takes those below with it. Drop it on the left to throw it away. Everything can be undone.
+- Everything can be done with the keyboard: arrows to move, Enter to change, `/` to find a block. The menu `…` shows the others.
+
+On the web, your projects stay in your browser, and "Copy a link" gives a copy of one to somebody. With `coli blocks`, they are files, and Save (Ctrl S) writes them. Only your computer can open this page, and it stops by itself when you close it.
+
 ## Show and ask
 
 ```python coli

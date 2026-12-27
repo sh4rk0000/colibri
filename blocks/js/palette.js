@@ -1,12 +1,12 @@
 // The blocks that can be taken: the families, the search, and what the program itself defines.
 
-import { FAMILIES, FIRST_FAMILIES, STARTS, familyOf, gives } from "./catalog.js";
+import { FAMILIES, FIRST_FAMILIES, STARTS } from "./catalog.js";
 import { takeFrom } from "./drag.js";
 import { single } from "./draw.js";
 import { newVariable } from "./edit.js";
 import { isValueBlock } from "./actions.js";
 import * as M from "./model.js";
-import { $, el, icon, keep, kept, menu, t } from "./ui.js";
+import { $, el, icon, keep, kept, t } from "./ui.js";
 
 const LOOPS = { game: ["game.open(\"My game\", 800, 600)\nwhile game.running()\n    game.clear(\"black\")"], ui: ["ui.open(\"My window\", 360, 420)\nwhile ui.running()"] };
 

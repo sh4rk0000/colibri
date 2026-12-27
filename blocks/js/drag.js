@@ -4,7 +4,7 @@
 import { addLines, addValue, asLine, belongs, isValueBlock } from "./actions.js";
 import { fits, single } from "./draw.js";
 import * as M from "./model.js";
-import { $, calm, close, el, sound, t, toast } from "./ui.js";
+import { $, calm, close, el, sound } from "./ui.js";
 
 const HOLD = 170; // a finger that stays this long takes the block; one that moves up or down scrolls
 let press = null, drag = null;

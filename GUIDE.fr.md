@@ -505,6 +505,8 @@ while game.running()                    # 60 fois par seconde, jusqu'à la ferme
 | `open(title, 800, 600, resize = true)` `width()` `height()` | une fenêtre que l'on peut agrandir |
 | `touch(x1, y1, w1, h1, x2, y2, w2, h2)` | deux rectangles se touchent ? |
 | `picture(colors, width, height)` | une liste de couleurs que tu as calculées, ligne par ligne (rouge \* 65536 + vert \* 256 + bleu), étirée à la fenêtre |
+| `make_picture("heros", couleurs, largeur, hauteur)` | la même liste devient une image, que `image("heros", x, y)` montre |
+| `triangles(coins, image)` | beaucoup de triangles à la fois, pour la 3D : voir plus bas |
 | `pixel(x, y)` `close()` | la couleur d'un point, fermer la fenêtre |
 
 (0, 0) est le coin en haut à gauche. Une couleur est un nom, ou `"#ff8800"`, ou `"#ff880080"` pour voir à travers. Regarde [`examples/flappy.coli`](examples/flappy.coli) pour un jeu entier.
@@ -518,6 +520,30 @@ game.image("hero.png", x, y, scale = 4, smooth = false)                      # d
 ```
 
 Un fichier avec plusieurs lignes de dessins a aussi `rows` : `columns = 6, rows = 4, part = 13`.
+
+**La 3D.** En 3D, tout est fait de triangles. Ton programme calcule où sont leurs coins dans la fenêtre, et `game.triangles` les remplit tous à la fois. Ce qui est proche cache ce qui est derrière, dans n'importe quel ordre. Chaque coin a 9 nombres : `x`, `y`, sa distance, rouge, vert, bleu (0 à 255), son opacité (0 à 1), et sa place dans l'image s'il y en a une (de 0 à 1, sinon écris 0) :
+
+```python coli
+import game
+
+func coin(angle, y, couleur)                # un point qui tourne autour du milieu
+    loin = 4 + sin(angle)
+    return [200 + cos(angle) * 400 / loin, 150 + y * 400 / loin, loin] + couleur + [1.0, 0, 0]
+
+game.open("Une pyramide", 400, 300)
+sommet = [200.0, 60, 4, 255, 255, 255, 1, 0, 0]
+while game.running()
+    game.clear("black")
+    coins = []
+    for cote in 0 to 3
+        angle = time() + cote * pi / 2
+        coins += coin(angle, 0.5, [255.0, 60, 60]) + coin(angle + pi / 2, 0.5, [60.0, 60, 255]) + sommet
+    game.triangles(coins)
+```
+
+Avec une distance de 0, un triangle est comme les autres dessins : il va par-dessus ce qui est déjà là. `light = true` ajoute ses couleurs à ce qui est derrière, pour une flamme ou une lampe. Regarde [`examples/nectar`](examples/nectar) pour un jeu 3D entier.
+
+**La carte graphique.** Sur un Mac et dans une page web, c'est la carte graphique qui dessine ton jeu : des milliers d'images peuvent bouger à la fois. Il n'y a rien à changer dans le programme. Partout ailleurs, et quand il n'y a pas de carte utilisable, le processeur dessine la même chose. Lire beaucoup de points avec `pixel` à chaque image redonne ce travail au processeur. `game.has_card()` dit si la carte dessine : un gros jeu peut montrer moins de choses quand c'est faux.
 
 **Les manettes** ont les boutons `a b x y l r l2 r2 l3 r3 select start` et `left right up down` (la croix, ou le stick de gauche). `stick("x")` et `stick("y")` vont de -1 à 1, et `x2` et `y2` sont pour le stick de droite. Pour un deuxième joueur : `game.pad("a", 2)`. On peut les brancher pendant le jeu.
 

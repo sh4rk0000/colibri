@@ -505,6 +505,8 @@ while game.running()                    # 60 times per second, until the window 
 | `open(title, 800, 600, resize = true)` `width()` `height()` | a window that the user can resize |
 | `touch(x1, y1, w1, h1, x2, y2, w2, h2)` | do two rectangles touch? |
 | `picture(colors, width, height)` | a list of colors that you computed, row by row (red \* 65536 + green \* 256 + blue), stretched to the window |
+| `make_picture("hero", colors, width, height)` | the same list becomes a picture, that `image("hero", x, y)` shows |
+| `triangles(corners, picture)` | many triangles at once, for 3D: see below |
 | `pixel(x, y)` `close()` | the color of a point, close the window |
 
 (0, 0) is the top left corner. A color is a name, or `"#ff8800"`, or `"#ff880080"` to see through. See [`examples/flappy.coli`](examples/flappy.coli) for a whole game.
@@ -518,6 +520,30 @@ game.image("hero.png", x, y, scale = 4, smooth = false)                      # b
 ```
 
 A file with several lines of drawings also has `rows`: `columns = 6, rows = 4, part = 13`.
+
+**3D.** Everything in 3D is made of triangles. Your program computes where their corners are in the window, and `game.triangles` fills them all at once. What is close hides what is behind, in any order. Each corner has 9 numbers: `x`, `y`, its distance, red, green, blue (0 to 255), its opacity (0 to 1), and its place in the picture if there is one (from 0 to 1, else write 0):
+
+```python coli
+import game
+
+func corner(angle, y, color)                # a point that turns around the middle
+    far = 4 + sin(angle)
+    return [200 + cos(angle) * 400 / far, 150 + y * 400 / far, far] + color + [1.0, 0, 0]
+
+game.open("A pyramid", 400, 300)
+top = [200.0, 60, 4, 255, 255, 255, 1, 0, 0]
+while game.running()
+    game.clear("black")
+    corners = []
+    for side in 0 to 3
+        angle = time() + side * pi / 2
+        corners += corner(angle, 0.5, [255.0, 60, 60]) + corner(angle + pi / 2, 0.5, [60.0, 60, 255]) + top
+    game.triangles(corners)
+```
+
+With a distance of 0, a triangle is like the other drawings: it goes over what is already there. `light = true` adds its colors to what is behind, for a flame or a lamp. See [`examples/nectar`](examples/nectar) for a whole 3D game.
+
+**The graphics card.** On a Mac and in a web page, the graphics card draws your game, so thousands of pictures can move at once. There is nothing to change in the program. Everywhere else, and when there is no usable card, the processor draws the same thing. Reading many points with `pixel` in each image gives this work back to the processor. `game.has_card()` says if the card is drawing: a big game can show less when it is false.
 
 **Gamepads** have the buttons `a b x y l r l2 r2 l3 r3 select start` and `left right up down` (the cross, or the left stick). `stick("x")` and `stick("y")` go from -1 to 1, and `x2` and `y2` are for the right stick. For a second player: `game.pad("a", 2)`. They can be plugged in while the game runs.
 

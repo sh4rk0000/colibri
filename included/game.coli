@@ -76,7 +76,7 @@ func picture(pixels, width, height)
     _game_pixels(pixels, width, height)
 
 # Many triangles at once, for 3D and for colors that change little by little. In the list, each corner
-# has 9 decimal numbers, so each triangle has 27:
+# has 9 numbers, so each triangle has 27:
 #   x, y                 its place in the window
 #   distance             how far it is: what is close hides what is behind, in any order.
 #                        0: like the other drawings, the last one goes over the others

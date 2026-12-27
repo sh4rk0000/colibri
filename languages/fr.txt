@@ -557,6 +557,8 @@ a {thing} has no function `{name}`
     `{name}=` ne peut pas s'utiliser ici
 this must be a list of whole numbers
     il faut ici une liste de nombres entiers
+this must be a list of numbers
+    il faut ici une liste de nombres
 floor(...) turns a decimal number into a whole one
     floor(...) transforme un nombre à virgule en nombre entier
 the function `{name}` doesn't exist
@@ -1122,6 +1124,10 @@ a picture can't have the size {width} x {height}
     une image ne peut pas faire {width} x {height}
 a picture of {width} x {height} needs {number} colors, but this list has {number2}
     une image de {width} x {height} a besoin de {number} couleurs, mais cette liste en a {number2}
+a picture needs a name
+    une image a besoin d'un nom
+a triangle is made of {number} numbers, 9 for each corner, but this list has {number2}
+    un triangle est fait de {number} nombres, 9 pour chaque coin, mais cette liste en a {number2}
 the key "{name}" doesn't exist (try left, right, up, down, space, enter, escape, or a letter)
     la touche "{name}" n'existe pas (essaie left, right, up, down, space, enter, escape, ou une lettre)
 the mouse has no button "{name}" (there are left, right and middle)

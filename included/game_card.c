@@ -281,7 +281,7 @@ here:
 // ---------------------------------------------------------------- game: the graphics card of a Mac (Metal)
 
 static const char mac_shader[] =
-    "#include <metal_stdlib>\nusing namespace metal;\n#define V2 float2\n#define V3 float3\n#define V4 float4\n"
+    "#include <metal_stdlib>\n" SHADER(using namespace metal;) "\n#define V2 float2\n#define V3 float3\n#define V4 float4\n"
     "#define PICTURES , texture2d<float> pic, texture2d<float> letters, sampler near_by\n"
     "#define PICTURE(at) pic.sample(near_by, at, level(0))\n#define PICTURE_SIZE V2(pic.get_width(), pic.get_height())\n"
     "#define LETTER(at) letters.read(uint2(at)).r\n"
@@ -575,10 +575,11 @@ static void sys_card_stop(void) {
 // The other half is in runtime/card.js. In the card, blue is first, like in game.px. Six shaders,
 // with a 0 between them; in the picture where they draw, the first row is the one at the top.
 
-#define PARTS "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n#define V2 vec2\n#define V3 vec3\n#define V4 vec4\n"
+#define PARTS "#version 300 es\n" SHADER(precision highp float; precision highp int; precision highp sampler2D;) "\n#define V2 vec2\n#define V3 vec3\n#define V4 vec4\n"
 static const char page_shader[] =
-    PARTS "layout(location=0) in V4 box; layout(location=1) in V4 p; layout(location=2) in V4 q; layout(location=3) in V4 s; layout(location=4) in V4 c;"
-    "uniform V2 size; flat out V2 middle; flat out V4 op, oq, os, oc; flat out V2 kind;"
+    PARTS SHADER(
+    layout(location=0) in V4 box; layout(location=1) in V4 p; layout(location=2) in V4 q; layout(location=3) in V4 s; layout(location=4) in V4 c;
+    uniform V2 size; flat out V2 middle; flat out V4 op, oq, os, oc; flat out V2 kind;)
     COMMON_PLACE SHADER(
     void main() {
         V2 at = place(V2(gl_VertexID % 2, gl_VertexID / 2), box, p, q, c.z);
@@ -587,7 +588,7 @@ static const char page_shader[] =
         op = p; oq = q; os = s; oc = V4(rgb(c.x).bgr, c.y); kind = c.zw;
     }) "\0"
     PARTS "#define PICTURES\n#define PICTURE(at) textureLod(pic, at, 0.0)\n#define PICTURE_SIZE V2(textureSize(pic, 0))\n#define LETTER(at) texelFetch(letters, ivec2(at), 0).r\n"
-    "uniform sampler2D pic, letters; flat in V2 middle; flat in V4 op, oq, os, oc; flat in V2 kind; out V4 color;"
+    SHADER(uniform sampler2D pic, letters; flat in V2 middle; flat in V4 op, oq, os, oc; flat in V2 kind; out V4 color;)
     COMMON_SHAPE SHADER(void main() { color = shape(gl_FragCoord.xy, middle, op, oq, os, oc, kind); }) "\0"
     PARTS SHADER(
     layout(location=0) in V3 at; layout(location=1) in V4 c; layout(location=2) in V2 uv;
@@ -596,7 +597,7 @@ static const char page_shader[] =
         gl_Position = V4(at.xy / size * 2.0 - 1.0, 0.0, 1.0) / at.z;
         oc = c.bgra; ouv = uv;
     }) "\0"
-    PARTS "uniform sampler2D pic; in V4 oc; in V2 ouv; out V4 color;"
+    PARTS SHADER(uniform sampler2D pic; in V4 oc; in V2 ouv; out V4 color;)
     COMMON_CORNER SHADER(
     void main() { // the distance goes from 1 / 0.0005 to 0, that is where a decimal number is the most exact
         V4 t = texture(pic, ouv);

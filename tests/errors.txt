@@ -420,6 +420,11 @@ game.picture([0.5, 2.5], 2, 1)
 ---
 line 3: `game.picture` can't work with this: this must be a list of whole numbers
 ===
+import game
+game.triangles(["red"])
+---
+line 2: `game.triangles` can't work with this: this must be a list of numbers
+===
 func one()
     return 1
 print(0 < one() < 2)

@@ -50,25 +50,36 @@ func read(t, sep = "")
         rows.add(row)
     return rows
 
+# The one that is the most often in the first line, without looking between " ".
 func guess(t)
-    first = ""
-    if t != ""
-        first = t.lines()[0]
+    times = {",": 0, ";": 0, "\t": 0}
+    inside = false
+    for c in t
+        if c == "\""
+            inside = not inside
+        elif not inside and c == "\n"
+            break
+        elif not inside and c in times
+            times[c] += 1
     best = ","
-    for s in [";", "\t"]
-        if len(first.split(s)) > len(first.split(best))
+    for s, n in times
+        if n > times[best]
             best = s
     return best
 
 func write_cell(t, sep)
-    if sep in t or "\"" in t or "\n" in t or "\r" in t
-        return "\"" + t.replace("\"", "\"\"") + "\""
+    for s in [sep, ",", ";", "\t", "\"", "\n", "\r"]    # all of these, so that `guess` is never wrong
+        if s in t
+            return "\"" + t.replace("\"", "\"\"") + "\""
     return t
 
 func write_text(rows, sep = ",")
     lines = []
     for row in rows
-        lines.add([write_cell("{x}", sep) for x in row].join(sep) + "\n")
+        line = [write_cell("{x}", sep) for x in row].join(sep)
+        if line == "" and len(row) > 0
+            line = "\"\""               # an empty line would not come back
+        lines.add(line + "\n")
     return lines.join("")
 
 func load(file, sep = "")

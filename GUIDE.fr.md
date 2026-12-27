@@ -235,6 +235,56 @@ Quand une ligne du `try` échoue, le programme saute au `catch`. `fail(...)` cr�
 
 Les erreurs de Colibri sont dans la langue de l'ordinateur où le programme tourne, et leurs mots peuvent changer d'une version à l'autre : affiche-les, mais ne les compare pas. `if error == "can't divide by zero"` marcherait chez toi et pas chez un ami. Vérifie plutôt avant, avec `is_number(...)`, `file_exists(...)` ou `if b != 0`. Le texte que tu donnes à `fail` ne change jamais : lui, tu peux le comparer.
 
+## Beaucoup de choix : `match`
+
+```python coli
+key = "a"
+x = 100
+match key
+    "left", "a"                  # l'une de ces valeurs
+        x -= 5
+    "right", "d"
+        x += 5
+    else                         # toutes les autres ; on peut ne pas le mettre
+        print("?")
+
+for age in [2, 9, 40]
+    match age
+        0 to 3: print("baby")    # la fin est comprise, et les lignes courtes peuvent rester ensemble
+        4 to 17: print("child")
+        else: print("adult")
+```
+
+La première valeur qui convient gagne, et seules ses lignes sont faites. Il n'y a rien à arrêter à la fin : un `break` quitte la boucle autour, comme dans un `if`. Pour les autres tests, comme `x > 10`, utilise `if`.
+
+## Des fonctions comme valeurs
+
+Le nom d'une fonction sans ( ), c'est la fonction elle-même. On peut la donner à une autre fonction, ou la garder dans une variable, une liste, un dictionnaire ou une thing. Avec ( ), on l'appelle.
+
+```python coli
+func double(x)
+    return x * 2
+
+func each(list, f)
+    return [f(x) for x in list]
+print(each([1, 2, 3], double), each(["one", "three"], len))
+
+func jump()
+    print("up!")
+func crouch()
+    print("down!")
+actions = {"up": jump, "down": crouch}
+actions["up"]()
+
+func size(word)
+    return -len(word)
+words = ["fig", "banana", "kiwi"]
+words.sort_by(size)              # trie avec ce que la fonction donne pour chacun
+print(words)
+```
+
+`player.hit` marche aussi, et se souvient de quel joueur. Quand plusieurs fonctions peuvent venir au même endroit et que tu utilises leur résultat, elles doivent toutes donner la même sorte de valeur.
+
 ## Plusieurs fichiers
 
 `use "tools"`, collé au bord gauche, apporte tout ce qu'il y a dans `tools.coli`, dans le même dossier : ses fonctions, ses things et ses variables. Un fichier utilisé plusieurs fois n'est ajouté qu'une fois.

@@ -33,6 +33,8 @@ sources = [open(f).read() for f in glob.glob(here + "/ok/**/*.coli", recursive=T
 words = re.compile(r"\w+|\s+|[^\w\s]")
 pool = [w for s in sources for w in words.findall(s) if w.strip()]
 
+def shape(s): return [not l.strip() for l in s.rstrip().split("\n")]  # the same lines at the same places
+
 def mutate(i):
     r = random.Random(seed * 1000003 + i)
     s = r.choice(sources)
@@ -68,7 +70,7 @@ def mutate(i):
     if t.returncode == 0:
         if subprocess.run([coli, "tidy", "--check", mine], capture_output=True).returncode: return ("tidy twice", src, "")
         new = open(mine).read()
-        if p.returncode == 0 and new.count("\n") == src.count("\n") and subprocess.run([coli, "c", f], capture_output=True).stdout != p.stdout:
+        if p.returncode == 0 and shape(new) == shape(src) and subprocess.run([coli, "c", f], capture_output=True).stdout != p.stdout:
             return ("tidy changes the program", src, new)
     if p.returncode == 0: return "ok"
     os.remove(f)
@@ -78,7 +80,7 @@ class Gen:
     """The same random program in both languages (numbers, decimals, texts, lists, lists of lists, things, functions)."""
     def __init__(self, r):
         self.r = r; self.n = 0; self.loops = 0; self.calls = True
-        self.vars = {"int": ["i0", "gi"], "dec": ["d0", "gd"], "text": ["t0"], "list": ["l0", "l1", "gl"], "grid": ["g0", "gg"], "thing": ["p0", "p1", "gp"]}
+        self.vars = {"int": ["i0", "gi"], "dec": ["d0", "gd"], "text": ["t0"], "list": ["l0", "l1", "gl"], "grid": ["g0", "gg"], "thing": ["p0", "p1", "gp"], "fun": ["fv", "gv"]}
     def list(self):
         r = self.r
         if r.random() < .15: return f"{r.choice(self.vars['thing'])}.items"
@@ -90,12 +92,13 @@ class Gen:
     def int(self, d):
         r = self.r
         if d == 0 or r.random() < .2: return r.choice(self.vars["int"] + [str(r.randrange(-20, 100))])
-        c = r.randrange(13)
+        c = r.randrange(14)
         a, b = self.int(d - 1), self.int(d - 1)
         if c == 9: return f"({a} if {self.bool(0)} else {b})"
         if c == 10: return f"{r.choice(self.vars['thing'])}.a"
         if c == 11 and self.calls: return r.choice([f"rec({a} % 9)", f"bump({a})", f"grow({self.list()}, {a} % 50)", f"peek({self.list()}, {a})", f"{r.choice(self.vars['thing'])}.hit({a} % 90)", f"{r.choice(self.vars['thing'])}.count({a} % 5)"])
-        if c == 12: return r.choice(EDGE) if r.random() < .15 else f"({a} // {b})" if r.random() < .1 else f"max({a}, {b})"
+        if c == 13 and self.calls: return f"{self.fun()}({a})" if r.random() < .7 else f"use({self.fun()}, {a})"
+        if c in (12, 13): return r.choice(EDGE) if r.random() < .15 else f"({a} // {b})" if r.random() < .1 else f"max({a}, {b})"
         if c < 3: return f"({a} {r.choice('+-*')} {b})"
         if c == 3: return f"({a} // {r.choice([-7, -2, -1, 3, 5])})"
         if c == 4: return f"({a} % {r.choice([-7, 3, 10, 256])})"
@@ -104,16 +107,62 @@ class Gen:
         if c == 7: return f"abs({a})"
         l = self.list()
         return f"{l}[{a} % len({l})]" if "(" not in l else a
+    def fun(self):
+        """A function that takes and gives a whole number"""
+        r = self.r
+        p = r.choice(self.vars["thing"])
+        if self.calls and r.random() < .3: return f"fs[{self.int(0)} % len(fs)]"
+        return r.choice(["neg", "bump", "small", f"{p}.act", f"{p}.hit", *self.vars["fun"], *self.vars["fun"]])
+    def match(self, d, ind):
+        """match in Colibri, if elif else in Python"""
+        r = self.r; pad = "    " * ind
+        self.n += 1; m = f"m{self.n}"
+        k = r.choice(["int", "int", "text", "dec"])
+        what = {"int": lambda: r.choice([f"{self.int(1)} % 12", self.int(1)]), "text": lambda: self.text(1), "dec": lambda: self.dec(1)}[k]()
+        out = [(pad + f"match {what}", pad + f"{m} = {what}")]
+        seen = set()
+        for i in range(r.randrange(1, 6)):
+            values, tests = [], []
+            for _ in range(r.choice([1, 1, 2, 3])):
+                c = r.randrange(6)
+                if k == "text":
+                    v = r.choice(LETTERS) if c else self.still(self.text, 1)
+                    if v in seen: continue
+                    seen.add(v)
+                elif c < 2:  # what is entirely above is refused
+                    a = r.randrange(-8, 12); z = a + r.randrange(1, 6)
+                    if all(x in seen for x in range(a, z + 1)): continue
+                    seen.update(range(a, z + 1))
+                    values.append(f"{a} to {z}"); tests.append(f"({a} <= {m} and {m} <= {z})")
+                    continue
+                elif c < 5:
+                    v = r.randrange(-8, 12)
+                    if v in seen: continue
+                    seen.add(v)
+                else: v = self.still(self.int, 1); v = f"({v}) + 0"
+                values.append(str(v)); tests.append(f"{m} == {v}")
+            if not values: continue
+            out.append((pad + "    " + ", ".join(values), pad + ("elif " if len(out) > 1 else "if ") + " or ".join(tests) + ":"))
+            body = self.block(max(d - 1, 0), ind + 1)
+            if self.loops and r.random() < .2: body.append((pad + "    " + r.choice(["break", "continue"]),) * 2)
+            out += [("    " + a, b) for a, b in body]
+        if len(out) == 1: return []
+        if r.random() < .6:
+            out.append((pad + "    else", pad + "else:"))
+            out += [("    " + a, b) for a, b in self.block(max(d - 1, 0), ind + 1)]
+        return out
     def dec(self, d):
         r = self.r
         if d == 0 or r.random() < .2: return r.choice(self.vars["dec"] + [str(r.randrange(-50, 50) / 4)])
         if r.random() < .3: return f"({self.int(d - 1)} / {r.choice([2, 4, -8])})"
         if r.random() < .1: return f"({self.dec(d - 1)} % {r.choice([7.0, -3.0, 2.5])})"
         if r.random() < .1: return f"{r.choice(self.vars['thing'])}.c"
+        if r.random() < .1 and self.calls: return f"([half, neg][{self.int(0)} % 2]({self.int(d - 1)}) + 0.0)"
         return f"({self.dec(d - 1)} {r.choice('+-*')} {self.dec(d - 1) if r.random() < .5 else self.int(d - 1)})"
     def bool(self, d):
         r = self.r
         c = r.randrange(7)
+        if r.random() < .04: return f"({self.fun()} {r.choice(['==', '!='])} {self.fun()})"
         op = r.choice(["<", "<=", "==", "!=", ">", ">="])
         if c == 0 and d: return f"({self.bool(d - 1)} {r.choice(['and', 'or'])} not {self.bool(d - 1)})"
         if c == 1: return f"({self.text(d)} {op} {self.text(d)})"
@@ -188,7 +237,7 @@ class Gen:
         both = lambda s: out.append((pad + s,) * 2)
         saved = {k: list(v) for k, v in self.vars.items()}
         for _ in range(r.randrange(2, 6)):
-            c = r.randrange(24)
+            c = r.randrange(28)
             if c < 4:
                 k = r.choice(["int", "dec", "text"])
                 e = {"int": self.int, "dec": self.dec, "text": self.text}[k](2)
@@ -258,6 +307,11 @@ class Gen:
             elif c == 20:
                 p = r.choice(self.vars["thing"])
                 both(r.choice([f"{p}.a = {self.int(1)} % 1000", f"{p}.a += {self.still(self.int, 0)}", f"{p}.c = {self.dec(1)} % 100.0", f"{p}.items = {r.choice(self.vars['list'])}", f"{r.choice(self.vars['list'])} = {p}.items"]))
+            elif c == 24 and d: out += self.match(d, ind)
+            elif c == 25: both(f"{r.choice(self.vars['fun'] + ['fs[' + self.still(self.int, 1) + ' % len(fs)]', r.choice(self.vars['thing']) + '.act'])} = {self.fun()}")
+            elif c == 26:
+                l = r.choice(self.vars["list"]); f = r.choice(["neg", "small", "half"])
+                out.append((pad + f"{l}.sort_by({f})", pad + f"{l}.sort(key={f})"))
             elif c == 21:
                 x = r.choice(self.vars["int"])
                 if not x.startswith("it"): both(f"{x} {r.choice(['+=', '-=', '*='])} {self.still(self.int, 1)}")
@@ -296,8 +350,17 @@ func peek(l, n)
     for x in l
         total += {r.choice(["1", "x", "x % 10"])}
     return total + l[n % len(l)]
+func neg(n)
+    return {r.choice(["-(n % 1000)", "n % 1000 - 7", "n // 3 % 50"])}
+func small(n)
+    return rec(n % 9)
+func half(n)
+    return n % 1000 / 2
+func use(f, n)
+    return f(n) {r.choice(["+ 1", "+ f(1)", "- n"])}
 thing P
     a = {r.randrange(9)}
+    act = {r.choice(["neg", "bump", "small"])}
     c = 1.5
     items = [1, 2, 3]
     func hit(n)
@@ -314,13 +377,13 @@ thing P
 """
     python = []
     for line in text.split("\n"):  # the same in Python
-        if line.startswith("thing"): line = "class P:\n    def __init__(self): self.a, self.c, self.items = %s, 1.5, [1, 2, 3]" % re.search(r"    a = (\d)", text)[1]
-        elif re.match(r"    (a|c|items) = (\d|\[1)", line): continue
+        if line.startswith("thing"): line = "class P:\n    def __init__(self): self.a, self.c, self.items, self.act = %s, 1.5, [1, 2, 3], %s" % (re.search(r"    a = (\d)", text)[1], re.search(r"    act = (\w+)", text)[1])
+        elif re.match(r"    (a|c|items|act) = (\d|\[1|\w+$)", line): continue
         elif line.startswith("    func"): line = re.sub(r"func (\w+)\(", r"def \1(self, ", line) + ":"
         elif line.startswith("        ") and python and "self" in "".join(python): line = re.sub(r"\b(?<!\.)(a|c|items)\b", r"self.\1", line)
         line = re.sub(r"^func", "def", line).replace(" to 40", ":41").replace(".add(", ".append(")
         line = re.sub(r"for i in 0 to (.*) - 1$", r"for i in range(0, \1)", line)
-        if re.match(r" *(def cut|def rec|def bump|def grow|def peek|if|else|for)", line) and not line.endswith(":"): line += ":"
+        if re.match(r"(def |  *(if|else|for)\b)", line) and not line.endswith(":"): line += ":"
         python.append(line)
     return text, "\n".join(python)
 
@@ -361,16 +424,20 @@ class Like(ast.NodeTransformer):
         return self.visit(ast.Assign([s.target], ast.BinOp(old, s.op, s.value)))
 exec(compile(ast.fix_missing_locations(Like().visit(ast.parse(PROGRAM))), "program", "exec"))
 """
-START = "i0 = 3\nd0 = 1.5\nt0 = \"héllo\"\nl0 = [4, 8, 15, 16]\nl1 = [23, 42]\ng0 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]\np0 = P()\np1 = P()\n"
-MAIN = "gi = 5\ngd = 0.5\ngl = [3, 1, 2]\ngg = [[60, 70, 80, 90], [1, 2, 3, 4]]\ngp = P()\n"
+START = "i0 = 3\nd0 = 1.5\nt0 = \"héllo\"\nl0 = [4, 8, 15, 16]\nl1 = [23, 42]\ng0 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]\np0 = P()\np1 = P()\nfv = neg\n"
+MAIN = "gi = 5\ngd = 0.5\ngl = [3, 1, 2]\ngg = [[60, 70, 80, 90], [1, 2, 3, 4]]\ngp = P()\ngv = small\nfs = [neg, bump, small]\n"
 JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
 engine = None if "web" not in sys.argv else [JSC, here + "/page.js", "--"] if os.path.exists(JSC) else ["node", here + "/page.js"]
 def in_page(f, src, r, want):
-    lines, fields = [], False
+    lines, fields, matches = [], False, []
     for l in src.split("\n"):
         word = l.split("(")[0].split()[:1]
         fields = word == ["thing"] or (fields and l.startswith("    ") and "func" not in word)
-        if word and word[0] not in ("else", "elif", "catch", "func", "thing", "global") and not fields and r.random() < .15: lines.append(l[:len(l) - len(l.lstrip())] + "wait(0)")
+        far = len(l) - len(l.lstrip())
+        while matches and far <= matches[-1]: matches.pop()
+        value = matches and far == matches[-1] + 4  # of a match, a line can't come before
+        if word == ["match"]: matches.append(far)
+        if word and not value and word[0] not in ("else", "elif", "catch", "func", "thing", "global") and not fields and r.random() < .15: lines.append(l[:len(l) - len(l.lstrip())] + "wait(0)")
         lines.append(l)
     src = "\n".join(lines)
     open(f + "w.coli", "w").write(src)
@@ -384,7 +451,7 @@ def compare(i):
     head = functions(r)
     a, b = (START + "\n".join(x[k] for x in body) + "\n" for k in (0, 1))
     if r.random() < .5:  # the variables of a function are not kept like those of the main program
-        inside = lambda s: "    global gi, gd, gl, gg, gp\n" + "".join(f"    {l}\n" for l in s.split("\n"))
+        inside = lambda s: "    global gi, gd, gl, gg, gp, gv\n" + "".join(f"    {l}\n" for l in s.split("\n"))
         a, b = f"func main()\n{inside(a)}main()\n", f"def main():\n{inside(b)}main()\n"
     a = head[0] + MAIN + a
     b = "PROGRAM = " + ascii(head[1] + "\n" + MAIN + b) + "\n" + PYTHON

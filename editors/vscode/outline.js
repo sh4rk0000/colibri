@@ -183,7 +183,8 @@ function split(code) {
 
 /**
  * Where an `else`, `elif` or `catch` belongs: the spaces to put in front of it, or null when it is
- * already lined up with an `if` or a `try`, or when there is none above.
+ * already lined up with an `if` or a `try`, or when there is none above. In a `match`, an `else` is
+ * lined up with the values.
  */
 function lineUp(text, line, word) {
   const lines = onlyCode(text).split(/\r?\n/);
@@ -191,8 +192,14 @@ function lineUp(text, line, word) {
   const now = width(lines[line]);
   let level = Infinity;
   let best = null;
+  let inside = null; // the line one level deeper
   for (let i = line - 1; i >= 0 && level > 0; i--) {
     if (!lines[i].trim() || width(lines[i]) >= level) continue;
+    if (word === "else" && inside !== null && /^match\s+[^\s=.]/.test(lines[i].trim())) {
+      if (level === now) return null;
+      if (best === null) best = /^\s*/.exec(lines[inside])[0];
+    }
+    inside = i;
     level = width(lines[i]);
     if (!head.test(lines[i].trim())) continue;
     if (level === now) return null;

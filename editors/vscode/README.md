@@ -19,10 +19,10 @@ Everything to write [Colibri](https://github.com/sh4rk0000/colibri) programs (`.
 | **Functions that are not checked** | Three small dots under the name of a function that nothing calls yet: Colibri can't fully check it. |
 | **Suggestions** | The ready-to-use functions with an example, what `web`, `json`, `net`, `store`, `game` and `ui` contain, what can follow a dot, and the names of your files. |
 | **Tips** | Leave the mouse on a function to see what it does. |
-| **Snippets** | Type `func`, `thing`, `if`, `ifelse`, `for`, `foreach`, `while`, `repeat`, `try`, `game`, `server` or `client`, then Enter. |
+| **Snippets** | Type `func`, `thing`, `if`, `ifelse`, `match`, `for`, `foreach`, `while`, `repeat`, `try`, `game`, `server` or `client`, then Enter. |
 | **Format Document** | Puts the spaces in order, with `coli tidy`. |
 
-`else`, `elif` and `catch` go back under their `if` or `try` by themselves.
+`else`, `elif` and `catch` go back under their `if`, `match` or `try` by themselves.
 
 ## Setting
 

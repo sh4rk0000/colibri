@@ -132,7 +132,7 @@ fn sources() -> Vec<(String, bool)> {
             out.push((t.to_string(), words && must(t) && !NOT_MESSAGES.contains(&t.trim_end()) && !NOT_MESSAGES.contains(&t)));
         }
     };
-    for f in files("src", ".rs").into_iter().chain(["run.rs", "json.rs"].map(|f| root().join("playground/src").join(f))) {
+    for f in files("src", ".rs").into_iter().chain([root().join("playground/src/run.rs")]) {
         let inside = ["gen.rs", "language.rs"].iter().any(|n| f.ends_with(n)); // they say nothing
         // JSON, and colors around what `say` already translates
         let said = |t: &str| !t.contains("\": ") && !t.contains(" | ") && !t.contains(&format!("{HOLE}Error"));
@@ -172,6 +172,13 @@ fn sources() -> Vec<(String, bool)> {
     let examples = script.split_once("};").unwrap().0;
     add(examples.lines().filter_map(|l| l.strip_prefix("  \"")?.split_once("\": `")).map(|x| x.0.to_string()).collect(), false, &|_| true);
     add(examples.lines().map(|l| l.replace('{', "{{").replace('}', "}}")).collect(), false, &|_| false);
+    // the page of the packages, and what each official one is for
+    let packages = root().join("playground/site/packages");
+    add(after(&text(&packages.join("packages.js")), "t("), false, &|_| true);
+    shown(&text(&packages.join("index.html")), &mut add);
+    for (_, t) in official::ALL {
+        add(vec![official::about(t).to_string()], false, &|_| true);
+    }
     // the worker sends these to the page
     add(texts(&text(&root().join("playground/site/worker.js")), "//"), false, &|t| t.len() > 30 && !t.contains(';'));
     out

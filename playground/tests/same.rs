@@ -48,7 +48,7 @@ fn programs() {
         let p = f.unwrap().path();
         let name = p.file_stem().unwrap().to_str().unwrap().to_string();
         // real files, windows, network, memory and cores: only on a computer
-        if p.extension().is_none_or(|e| e != "coli") || ["files", "folders", "module_game", "module_input", "module_ui", "module_net", "module_site", "module_store", "parallel", "parallel_often", "memory"].contains(&name.as_str()) {
+        if p.extension().is_none_or(|e| e != "coli") || ["files", "folders", "module_game", "module_input", "module_ui", "module_net", "module_site", "module_store", "parallel", "parallel_often", "memory", "packages_tiles"].contains(&name.as_str()) {
             continue;
         }
         n += 1;

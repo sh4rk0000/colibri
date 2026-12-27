@@ -14,6 +14,7 @@ Colibri, the tiny fast language
   coli tidy game.coli       put its spaces and empty lines in order (or a whole folder)
   coli build game.coli      make the programs for Windows, Linux and Mac
 
+  coli find game            look for a package, official or made by others
   coli add table            get a package, then write `import table`
   coli add user/project     the same, from github.com/user/project
   coli add                  get again all those of packages.txt
@@ -29,7 +30,7 @@ Other:
 
 The guide: https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md
 ";
-const COMMANDS: &[&str] = &["new", "run", "check", "tidy", "build", "add", "remove", "help", "version", "update", "uninstall"];
+const COMMANDS: &[&str] = &["new", "run", "check", "tidy", "build", "find", "add", "remove", "help", "version", "update", "uninstall"];
 
 fn hint(msg: String, hint: String) -> ! {
     stop(&format!("Error: {msg}\nHint: {hint}"))

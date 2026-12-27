@@ -15,10 +15,13 @@ macro_rules! eprintln {
 
 mod check;
 mod command;
+mod find;
 mod gen;
 mod included;
+mod json;
 mod language;
 mod names;
+mod official;
 mod packages;
 mod ranges;
 mod ready;
@@ -498,6 +501,7 @@ fn start() {
             }
         }
         Some("add") => packages::add(after),
+        Some("find") => find::find(after),
         Some("remove") => packages::remove(after),
         Some(what @ ("update" | "uninstall")) => command::installer(what),
         Some("c") => {

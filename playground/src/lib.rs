@@ -5,24 +5,20 @@
 mod check;
 #[path = "../../src/included.rs"]
 mod included;
+#[path = "../../src/json.rs"]
 mod json;
 #[path = "../../src/language.rs"]
 pub mod language;
 #[path = "../../src/names.rs"]
 mod names;
 pub mod run;
+#[path = "../../src/official.rs"]
+mod official;
 #[path = "../../src/syntax.rs"]
 mod syntax;
 
 use run::{End, Run, World};
 use std::path::{Path, PathBuf};
-
-const PACKAGES: [(&str, &str); 4] = [
-    ("table", include_str!("../../packages/table/table.coli")),
-    ("csv", include_str!("../../packages/csv/csv.coli")),
-    ("stats", include_str!("../../packages/stats/stats.coli")),
-    ("chart", include_str!("../../packages/chart/chart.coli")),
-];
 
 /// The text of an error, like the `coli` command shows it.
 fn explain(files: &syntax::Files, e: &syntax::Error) -> String {
@@ -45,7 +41,7 @@ pub fn play<W: World>(name: &Path, source: Option<String>, world: W, seed: u64, 
     let mut files = syntax::Files::default();
     if let Some(s) = source {
         files.ready.push((name.to_path_buf(), s));
-        files.ready.extend(PACKAGES.map(|(n, t)| (PathBuf::from(format!("packages/{n}/{n}.coli")), t.to_string())));
+        files.ready.extend(official::ALL.map(|(n, t)| (PathBuf::from(format!("packages/{n}/{n}.coli")), t.to_string())));
     }
     let checked = match syntax::parse(&mut files, name).and_then(check::check) {
         Ok(c) => c,

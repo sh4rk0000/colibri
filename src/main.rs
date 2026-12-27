@@ -593,6 +593,9 @@ fn build_page(file: &str, name: &str, with: &[String]) {
     if !files.left_out.is_empty() {
         println!("not inside, because the program writes it: {} (--with puts it in)", files.left_out.join(", "));
     }
+    if !files.links.is_empty() {
+        println!("not inside, because these are links to other places: {}", files.links.join(", "));
+    }
 }
 
 fn start() {

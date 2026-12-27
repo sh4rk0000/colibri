@@ -816,7 +816,7 @@ Only spaces and empty lines change, never what the program does. Comments and nu
 
 `coli build --web game.coli` makes one page, `game.html`. A double click opens it. To give it to everybody, put it on any site: GitHub Pages, or itch.io (kind of project: HTML). It works in the browsers made since 2022, on phones too, almost as fast as on a computer.
 
-- **Files.** The pictures, sounds and texts that your program names, like `"bird.png"`, go in the page. For a folder, the name must end with a `/`, like in `"levels/{n}.txt"`. The command says what it put in. `--with levels` adds a file or a folder.
+- **Files.** The pictures, sounds and texts that your program names, like `"bird.png"`, go in the page. For a folder, the name must end with a `/`, like in `"levels/{n}.txt"`. The command says what it put in. `--with levels` adds a file or a folder. Links that lead to another place stay out: what is behind can be private.
 - **What the program saves**, with `write_file` or `store`, stays in the browser of each player.
 - **On a phone**, a finger is the mouse. A game that looks at the arrows, at space or at a few letters gets buttons for them.
 - A program without a window shows its text in the page, and `ask` works.

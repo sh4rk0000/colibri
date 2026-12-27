@@ -381,7 +381,7 @@ typedef struct {
             double ax, ay, bx, by, r;
         } line;
         struct {
-            const Drawn *d;
+            Drawn *d;
             int x, y; // the top left corner
         } letter;
         struct {
@@ -776,7 +776,7 @@ struct Drawn {
     int c, step; // step: 0 to 3 quarters of a point to the right
     int x, y, w, h;
     uint8_t *a; // how much of each point is covered
-    int card_x, card_y; // its place in the graphics card, when card_x > 0
+    int card_x, card_y, card_age; // its place in the graphics card, see card_letter
 };
 static Drawn glyph_draw(int c, double u, int step) {
     Glyph g = glyph_read(c);
@@ -836,7 +836,7 @@ static void game_text(Text *t, double x, double y, Text *paint, double size, int
             count++;
             bytes += (size_t)kept[k].w * (size_t)kept[k].h;
         }
-        const Drawn *d = &kept[k];
+        Drawn *d = &kept[k];
         int x0 = (int)floor(at) + d->x, y0 = (int)y + d->y;
         Op *o = op_new(LETTER, cut_x(x0), cut_y(y0), cut_x(x0 + d->w), cut_y(y0 + d->h), c);
         if (o) o->letter.d = d, o->letter.x = x0, o->letter.y = y0;

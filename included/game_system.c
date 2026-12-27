@@ -328,21 +328,20 @@ static void mac_size(void) {
     game.base = mac_dots;
     game_event_size((int)(r.w * mac_dots), (int)(r.h * mac_dots));
 }
-static void sys_open(const char *title, int line) {
-    void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY), *kit = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY);
-    void *cg = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY);
-    if (!objc || !kit || !cg) fail(line, "can't open a window");
-#define FIND(to, lib, name) if (!(*(void **)&to = dlsym(lib, name))) fail(line, "can't open a window (%s)", name)
-    FIND(mac_class, objc, "objc_getClass");
-    FIND(mac_sel, objc, "sel_registerName");
-    FIND(mac_send, objc, "objc_msgSend");
-#ifdef __x86_64__
-    FIND(mac_send_rect, objc, "objc_msgSend_stret");
-#else
+#define FOUND(to, lib, name) ((*(void **)&to = dlsym(lib, name)) != NULL)
+static int mac_start(void) { // the language of the system
+    void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY);
+    if (!objc || !FOUND(mac_class, objc, "objc_getClass") || !FOUND(mac_sel, objc, "sel_registerName") || !FOUND(mac_send, objc, "objc_msgSend")) return 0;
     mac_send_rect = mac_send;
+#ifdef __x86_64__
+    if (!FOUND(mac_send_rect, objc, "objc_msgSend_stret")) return 0;
 #endif
-    FIND(mac_push, objc, "objc_autoreleasePoolPush");
-    FIND(mac_pop, objc, "objc_autoreleasePoolPop");
+    return FOUND(mac_push, objc, "objc_autoreleasePoolPush") && FOUND(mac_pop, objc, "objc_autoreleasePoolPop");
+}
+static void sys_open(const char *title, int line) {
+    void *kit = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY), *cg = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY);
+    if (!mac_start() || !kit || !cg) fail(line, "can't open a window");
+#define FIND(to, lib, name) if (!FOUND(to, lib, name)) fail(line, "can't open a window (%s)", name)
     FIND(mac_space, cg, "CGColorSpaceCreateDeviceRGB");
     FIND(mac_provider, cg, "CGDataProviderCreateWithData");
     FIND(mac_picture, cg, "CGImageCreate");

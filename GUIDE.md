@@ -543,7 +543,7 @@ while game.running()
 
 With a distance of 0, a triangle is like the other drawings: it goes over what is already there. `light = true` adds its colors to what is behind, for a flame or a lamp. See [`examples/nectar`](examples/nectar) for a whole 3D game.
 
-**The graphics card.** On a Mac and in a web page, the graphics card draws your game, so thousands of pictures can move at once. There is nothing to change in the program. Everywhere else, and when there is no usable card, the processor draws the same thing. Reading many points with `pixel` in each image gives this work back to the processor. `game.has_card()` says if the card is drawing: a big game can show less when it is false.
+**The graphics card.** On a Mac and in a web page, the graphics card draws your game, so thousands of pictures can move at once. There is nothing to change in the program. Everywhere else, and when there is no usable card, the processor draws the same thing. Reading many points with `pixel` in each image gives this work back to the processor. `game.has_card()` says if the card is drawing: a big game can show less when it is false. If something looks wrong on a computer, `COLIBRI_CARD=0` in front of the command turns the card off.
 
 **Gamepads** have the buttons `a b x y l r l2 r2 l3 r3 select start` and `left right up down` (the cross, or the left stick). `stick("x")` and `stick("y")` go from -1 to 1, and `x2` and `y2` are for the right stick. For a second player: `game.pad("a", 2)`. They can be plugged in while the game runs.
 

@@ -543,7 +543,7 @@ while game.running()
 
 Avec une distance de 0, un triangle est comme les autres dessins : il va par-dessus ce qui est déjà là. `light = true` ajoute ses couleurs à ce qui est derrière, pour une flamme ou une lampe. Regarde [`examples/nectar`](examples/nectar) pour un jeu 3D entier.
 
-**La carte graphique.** Sur un Mac et dans une page web, c'est la carte graphique qui dessine ton jeu : des milliers d'images peuvent bouger à la fois. Il n'y a rien à changer dans le programme. Partout ailleurs, et quand il n'y a pas de carte utilisable, le processeur dessine la même chose. Lire beaucoup de points avec `pixel` à chaque image redonne ce travail au processeur. `game.has_card()` dit si la carte dessine : un gros jeu peut montrer moins de choses quand c'est faux.
+**La carte graphique.** Sur un Mac et dans une page web, c'est la carte graphique qui dessine ton jeu : des milliers d'images peuvent bouger à la fois. Il n'y a rien à changer dans le programme. Partout ailleurs, et quand il n'y a pas de carte utilisable, le processeur dessine la même chose. Lire beaucoup de points avec `pixel` à chaque image redonne ce travail au processeur. `game.has_card()` dit si la carte dessine : un gros jeu peut montrer moins de choses quand c'est faux. Si quelque chose s'affiche mal sur un ordinateur, `COLIBRI_CARD=0` devant la commande coupe la carte.
 
 **Les manettes** ont les boutons `a b x y l r l2 r2 l3 r3 select start` et `left right up down` (la croix, ou le stick de gauche). `stick("x")` et `stick("y")` vont de -1 à 1, et `x2` et `y2` sont pour le stick de droite. Pour un deuxième joueur : `game.pad("a", 2)`. On peut les brancher pendant le jeu.
 

@@ -121,7 +121,7 @@ fn is_quiet(f: &str) -> bool {
         fail fail_big fail_own fail_text fabs floor ceil round sqrt sin cos tan asin acos atan atan2 exp pow to_whole now_seconds random_dec random_int \
         t_len t_eq t_cmp t_cmp_letter t_at_cmp t_is t_in memchr t_has t_starts t_ends t_find t_from_bool slot_eq map_at map_look map_remove map_clear sort_by game_need \
         game_clear game_rect game_circle game_line game_text game_text_width game_pixels game_clip game_key game_mouse game_button game_wheel \
-        game_writing game_pad game_stick game_has_pad game_size game_caller game_beep ";
+        game_writing game_pad game_stick game_has_pad game_has_card game_size game_caller game_beep ";
     const STARTS: [&str; 9] = ["i_", "f_", "sum_", "min_", "max_", "sort_", "out_", "range_count_", "__"];
     const LISTS: [&str; 8] = ["at", "pop", "remove", "remove_at", "reverse", "shuffle", "pick", "find"];
     NAMES.contains(&format!(" {f} "))

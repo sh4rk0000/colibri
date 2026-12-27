@@ -125,7 +125,7 @@ static void triangle_paint(const Op *o, const float *a, int y0, int y1) {
             double x = edge_at(p, q, y);
             left = fmin(left, x), end = fmax(end, x);
         }
-        int x0 = (int)fmax(o->x0, ceil(left - .5)), x1 = (int)fmin(o->x1, ceil(end - .5));
+        int x0 = (int)fmin(o->x1, fmax(o->x0, ceil(left - .5))), x1 = (int)fmax(x0, fmin(o->x1, ceil(end - .5)));
         if (x0 >= x1) continue;
         double dx = x0 + .5 - a[0], dy = y - a[1];
         for (int k = 0; k < 7; k++) v[k] = (float)(at[k] + dx * right[k] + dy * down[k]);

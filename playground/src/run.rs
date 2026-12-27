@@ -1474,7 +1474,16 @@ impl<'a, W: World> Run<'a, W> {
                         V::F(x) => a.numbers.push(*x),
                         V::B(x) => a.numbers.push(*x as u8 as f64),
                         V::T(x) => a.texts.push(x.clone()),
-                        V::L(x) => a.colors = x.v.borrow().iter().map(|c| if let V::I(c) = c { *c } else { 0 }).collect(),
+                        V::L(x) => {
+                            let decimals = native.takes.contains('D'); // the same 8 bytes, for the C code
+                            let number = |c: &V| match c {
+                                V::I(c) if decimals => (*c as f64).to_bits() as i64,
+                                V::I(c) => *c,
+                                V::F(c) => c.to_bits() as i64,
+                                _ => 0,
+                            };
+                            a.colors = x.v.borrow().iter().map(number).collect();
+                        }
                         _ => unreachable!(),
                     }
                 }

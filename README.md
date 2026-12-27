@@ -109,7 +109,7 @@ The first `coli run` or `coli build` takes a few seconds, the next ones less tha
 
 **VS Code:** the extension in [`editors/vscode`](editors/vscode) adds a Run button (F5), underlines mistakes while you type, and suggests functions with examples. Download [colibri-vscode.vsix](../../releases/latest/download/colibri-vscode.vsix), then choose **Install from VSIX** in the `…` menu of the extensions.
 
-Colibri speaks your language: mistakes and their hints come in English or French, and [one text file](languages/fr.txt) is enough to add yours.
+Colibri speaks English. It knows French too: put `COLIBRI_LANG=fr` in front of a command, or choose it in the menu of a page. [One text file](languages/fr.txt) is enough to add your language.
 
 <details>
 <summary><b>Without the installer</b></summary>
@@ -277,6 +277,8 @@ table.show([["Zoe", "12"], ["Max", "7.5"]], "name, points")
 ## Speed
 
 Out of eleven small programs, eight are faster in Colibri than in Rust, one takes the same time, and two are slower: `image` (1.1 times) and `nbody` (1.4 times). And Colibri always checks that whole numbers don't overflow.
+
+Points, vectors and colors cost nothing to make: a small thing made of numbers that only one place knows never goes through the memory.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">

@@ -94,6 +94,13 @@
           "scope": "machine",
           "description": "Where the program coli is, for example /Users/me/colibri/coli or C:\\colibri\\coli.exe. When it is empty, it is looked for in the PATH, then where the installer puts it."
         },
+        "colibri.language": {
+          "type": "string",
+          "enum": ["", "en", "fr", "es"],
+          "enumItemLabels": ["English", "English", "Français", "Español"],
+          "default": "",
+          "description": "The language of what Colibri says. When it is empty: English, or what COLIBRI_LANG asks for."
+        },
         "colibri.runAgainWhenSaved": {
           "type": "boolean",
           "default": false,

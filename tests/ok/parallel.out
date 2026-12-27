@@ -25,3 +25,5 @@ a `parallel` can't change something that was made outside of it
 [9, 9, 9] [0] 0 {"x": 2}
 100
 8 [7]
+[Spot(x=3, y=5), Spot(x=6, y=6), Spot(x=9, y=7)] [4, 7, 10]
+a `parallel` can't change something that was made outside of it

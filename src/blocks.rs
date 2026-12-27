@@ -595,7 +595,7 @@ fn page(c: &mut TcpStream, path: &str) -> std::io::Result<()> {
         _ => "text/plain; charset=utf-8",
     };
     if *name == "index.html" {
-        let text = String::from_utf8_lossy(bytes).replace("data-place=\"web\"", "data-place=\"computer\"");
+        let text = String::from_utf8_lossy(bytes).replace("data-place=\"web\"", &format!("data-place=\"computer\" data-language=\"{}\"", language::current()));
         return send(c, "200", kind, text.as_bytes());
     }
     send(c, "200", kind, bytes)

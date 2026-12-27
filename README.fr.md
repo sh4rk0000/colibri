@@ -12,8 +12,8 @@ Un petit langage de programmation qui crée de petits programmes rapides pour Wi
 </div>
 
 - **Facile.** Pas de types à écrire, pas de `:`, pas de `self.`, pas de null. Tout le langage tient sur [une page](GUIDE.fr.md).
-- **Rapide.** Aussi rapide que Rust sur la plupart des petits programmes, et 8 à 260 fois plus rapide que Python : [les mesures](README.md#speed).
-- **Sûr.** La plupart des erreurs sont trouvées avant de lancer le programme, et expliquées en français.
+- **Rapide.** Aussi rapide que Rust sur la plupart des petits programmes, et 8 à 260 fois plus rapide que Python : [les mesures](README.md#speed). Les points, les vecteurs et les couleurs ne coûtent rien à créer : une petite chose faite de nombres, connue d'un seul endroit, ne passe jamais par la mémoire.
+- **Sûr.** La plupart des erreurs sont trouvées avant de lancer le programme, et expliquées simplement : en anglais, ou en français avec `COLIBRI_LANG=fr`.
 - **Tout seul.** `coli build` crée un fichier par système, d'environ 100 Ko pour un petit programme. Rien à installer de l'autre côté.
 
 ## Commencer
@@ -95,7 +95,7 @@ catch error                          # rien ne plante
 
 Et tout est déjà là : Internet, sites web, JSON, réseau, fichiers, fenêtres, boutons et jeux, même [en 3D](examples/nectar/nectar.coli). Regarde [le guide](GUIDE.fr.md) et [les exemples](examples).
 
-**Des erreurs qui aident**
+**Des erreurs qui aident** (ici en français, avec `COLIBRI_LANG=fr coli run game.coli` ; sinon elles sont en anglais)
 
 ```text
 Erreur dans game.coli, ligne 2 : `nmae` n'existe pas

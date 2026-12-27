@@ -29,6 +29,8 @@ Everything to write [Colibri](https://github.com/sh4rk0000/colibri) programs (`.
 
 `colibri.path`: where the program `coli` is. You only need it when Colibri is in an unusual place. When it is empty, `coli` is looked for in your `PATH`, then in `.colibri` in your own folder, where the installer puts it.
 
+`colibri.language`: Colibri speaks English. Choose `fr` for French, or `es` for a little Spanish. The names of the commands and of the settings stay in English.
+
 `colibri.runAgainWhenSaved`: the program that you run starts again each time that you save one of its files. While there is a mistake, the last version that worked goes on.
 
 ## Safety

@@ -8,7 +8,7 @@
         for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
         return btoa(s);
     };
-    const words = WORDS[navigator.language.slice(0, 2)] || {}; // from languages/
+    const words = WORDS.words || {}; // the language of who made the page, see src/language.rs
     const say = t => words[t] || t;
     let program;       // see web.js
     let opened = false; // it has a window
@@ -154,7 +154,7 @@
     const host = {
         out,
         say,
-        env: { LANG: navigator.language },
+        env: { COLIBRI_LANG: WORDS.name || "en" },
         save: (name, b) => saves.set(name, b && b.slice()),
         now: () => (performance.timeOrigin + performance.now()) / 1000,
         page: {

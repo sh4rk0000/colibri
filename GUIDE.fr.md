@@ -37,6 +37,7 @@ coli blocks              # les programmes de ce dossier, dans ton navigateur
 coli blocks jeu.coli     # celui-là
 ```
 
+- La page commence en anglais : choisis « Français » dans le menu en haut, et elle s'en souvient. Ou lance `COLIBRI_LANG=fr coli blocks`.
 - Glisse un bloc depuis la gauche, ou touche-le. Une ligne va sous une autre, une valeur aux bouts ronds va dans un bloc, et une feuille veut dire oui ou non.
 - Clique sur ce qui est blanc pour écrire ce que tu veux. Dans un texte, `{nom}` devient la valeur de `nom`.
 - Quand quelque chose ne va pas, le message est à côté de son bloc.
@@ -251,7 +252,7 @@ func pay(money, price)
 
 Quand une ligne du `try` échoue, le programme saute au `catch`. Pour ne rien y faire, écris `pass` : c'est une ligne qui ne fait rien, utile partout où quelque chose viendra plus tard. `fail(...)` crée ta propre erreur. Sans `try`, une erreur arrête le programme avec un message clair.
 
-Les erreurs de Colibri sont dans la langue de l'ordinateur où le programme tourne, et leurs mots peuvent changer d'une version à l'autre : affiche-les, mais ne les compare pas. `if error == "can't divide by zero"` marcherait chez toi et pas chez un ami. Vérifie plutôt avant, avec `is_number(...)`, `file_exists(...)` ou `if b != 0`. Le texte que tu donnes à `fail` ne change jamais : lui, tu peux le comparer.
+Les mots des erreurs de Colibri peuvent changer d'une version à l'autre, et on peut les demander dans une autre langue : affiche-les, mais ne les compare pas. `if error == "can't divide by zero"` pourrait marcher chez toi et pas chez un ami. Vérifie plutôt avant, avec `is_number(...)`, `file_exists(...)` ou `if b != 0`. Le texte que tu donnes à `fail` ne change jamais : lui, tu peux le comparer.
 
 ## Beaucoup de choix : `match`
 
@@ -829,5 +830,5 @@ Seuls les espaces et les lignes vides changent, jamais ce que fait le programme.
 - Un nombre entier va jusqu'à environ 9 milliards de milliards. Au-delà, le programme s'arrête avec une erreur au lieu de donner un résultat faux.
 - Les nombres à virgule affichent 15 chiffres au maximum.
 - Une fonction que personne n'appelle n'est pas vérifiée entièrement. `coli check` te dit lesquelles.
-- Colibri parle la langue de l'ordinateur : le français ou l'anglais, et un peu l'espagnol. Pour choisir, mets `COLIBRI_LANG=fr` ou `COLIBRI_LANG=en` devant la commande : `COLIBRI_LANG=en coli run game.coli`. Dans PowerShell : `$env:COLIBRI_LANG = "en"`. Pour ajouter ta langue, traduis une copie de [`languages/fr.txt`](languages/fr.txt).
+- Colibri parle anglais sur tous les ordinateurs. Pour le français, ou un peu d'espagnol, mets `COLIBRI_LANG=fr` ou `COLIBRI_LANG=es` devant la commande : `COLIBRI_LANG=fr coli run game.coli`. Dans PowerShell : `$env:COLIBRI_LANG = "fr"`. Les programmes que tu fais l'écoutent aussi, et une page faite avec `COLIBRI_LANG=fr coli build --web game.coli` reste en français. Les pages web ont un menu pour ça, et VS Code le réglage `colibri.language`. Pour ajouter ta langue, traduis une copie de [`languages/fr.txt`](languages/fr.txt).
 - Quelques erreurs ne se rattrapent pas, comme un ordinateur qui n'a plus de mémoire.

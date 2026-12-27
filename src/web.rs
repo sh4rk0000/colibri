@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 pub const TRIES: &str = "#define TRIES 1\n";
 /// Makes a thing for a C function, that can't be left in the middle.
-pub const FRESH: &str = "no_clean++, no_pause++; void *p = fnN(); no_clean--, no_pause--; return p;";
+pub const FRESH: &str = "no_clean++, no_pause++; MAKE no_clean--, no_pause--; return p;";
 /// The page calls this one until the program ends.
 pub const START: &str = "
 FOR_PAGE(turn) void page_turn(void) {

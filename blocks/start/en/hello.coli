@@ -4,7 +4,7 @@ print("Hello {name}!")
 animal = ask("What is your favorite animal? ")
 
 if animal == "colibri"
-    print("Mine too! It flies backwards.")
+    print("Mine too! It can fly backwards.")
 else
     print("I like the {animal} too.")
 

@@ -13,6 +13,7 @@ macro_rules! eprintln {
     ($($x:tt)*) => { std::eprintln!("{}", crate::language::lines(&format!($($x)*))) };
 }
 
+mod alone;
 mod blocks;
 mod check;
 mod command;

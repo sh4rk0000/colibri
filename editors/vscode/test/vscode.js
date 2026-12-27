@@ -110,7 +110,6 @@ const vscode = {
   messages: [], underlined: new Map(), uris: new Map(), settings: {}, commandsMade: {}, providers: {}, started: [],
 
   env: { language: "en" },
-  l10n: { t: (text, ...values) => text.replace(/\{(\d)\}/g, (_, n) => values[n]) },
   languages: {
     createDiagnosticCollection: () => ({
       forEach: (f) => vscode.uris.forEach((uri) => f(uri)),

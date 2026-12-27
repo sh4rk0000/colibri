@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>Blockibri</title>
-<meta name="description" content="Blockibri: move blocks and make real programs with Colibri.">
+<meta name="description" data-t="content:motto" content="Blockibri: move blocks and make real programs with Colibri.">
 <meta name="theme-color" content="#f4f8f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0a1412" media="(prefers-color-scheme:dark)">
 <link rel="icon" href="../icon.svg">
 <link rel="stylesheet" href="style.css">
@@ -67,7 +67,7 @@
   <select id="language" data-t="aria-label:language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
   <button id="more" class="round" type="button" data-t="title:menu aria-label:menu"><svg class="icon"><use href="#i-dots"/></svg></button>
   <button id="slow" class="round" type="button" data-t="title:steps aria-label:steps"><svg class="icon"><use href="#i-steps"/></svg></button>
-  <button id="run" class="run" type="button" title="Ctrl Enter"></button>
+  <button id="run" class="run" type="button" data-t="title:runKeys"></button>
 </header>
 <main>
   <aside id="palette" data-t="aria-label:blocks">
@@ -82,7 +82,7 @@
       <div id="program" class="list" data-of="0"></div>
       <p class="nothing"><b data-t="text:empty"></b><span data-t="text:emptyTap"></span></p></div>
     </div>
-    <div class="zoom"><button id="smaller" class="round" type="button" aria-label="−"><svg class="icon"><use href="#i-minus"/></svg></button><button id="bigger" class="round" type="button" aria-label="+"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+    <div class="zoom"><button id="smaller" class="round" type="button" data-t="title:smaller aria-label:smaller"><svg class="icon"><use href="#i-minus"/></svg></button><button id="bigger" class="round" type="button" data-t="title:bigger aria-label:bigger"><svg class="icon"><use href="#i-plus"/></svg></button></div>
   </section>
   <div id="side">
     <section id="text" data-t="aria-label:text">

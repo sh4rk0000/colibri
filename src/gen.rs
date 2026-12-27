@@ -1,6 +1,7 @@
 //! Typed program -> C. Every step gets its own temporary, so the order of
 //! evaluation is always the order of the source; the C optimizer removes them.
 
+use crate::alone::Alone;
 use crate::check::*;
 use crate::ranges::{self, hull, meet, Range, Ranges, ALL};
 use crate::syntax::*;
@@ -71,6 +72,10 @@ struct Gen<'a> {
     seen: HashMap<u32, Range>,
     /// This line is never reached.
     dead: bool,
+    /// The things that need no memory of their own, and their C variables in this function.
+    alone: Alone<'a>,
+    stack: String,
+    stack_size: usize,
     /// For `coli speed`: the C code says the line of the program that it comes from. 0: not wanted.
     at: u32,
 }
@@ -160,7 +165,13 @@ fn is_text(t: &Ty) -> u8 {
 /// Gives what goes in front (the runtime, the same for many programs) and the program itself.
 /// `lines`: with the lines of the program, see speed.rs.
 pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool, lines: bool) -> (String, String) {
+    let shared_work = c.parallel.iter().flat_map(|(f, _)| c.reach(*f).into_iter().chain([*f])).collect();
+    let pausing = if web { web::pausing(c) } else { HashSet::new() };
     let mut g = Gen {
+        alone: Alone::new(c, &pausing, &shared_work),
+        movers: movers(c),
+        stack: String::new(),
+        stack_size: 0,
         c,
         out: String::new(),
         texts: HashMap::new(),
@@ -176,16 +187,15 @@ pub fn generate(c: &Checker, files: &[String], runtime: &str, web: bool, lines: 
         jumps: false,
         workers: String::new(),
         loops: 0,
-        shared_work: c.parallel.iter().flat_map(|(f, _)| c.reach(*f).into_iter().chain([*f])).collect(),
+        shared_work,
         in_parallel: false,
-        movers: movers(c),
         near: HashMap::new(),
         uses: uses(c),
         letters: HashMap::new(),
         tries: false,
         owner: None,
         web,
-        pausing: if web { web::pausing(c) } else { HashSet::new() },
+        pausing,
         frame: vec![],
         framed: HashSet::new(),
         can_wait: false,
@@ -355,7 +365,7 @@ impl Gen<'_> {
     }
     fn gives(&self) -> bool {
         let inst = &self.c.insts[self.inst];
-        inst.ret.is_some() || matches!(inst.code, Code::Init)
+        inst.ret.is_some() || matches!(inst.code, Code::Init) && !self.alone.small[inst.thing.unwrap()]
     }
     /// Goes back to where the function was, when the page starts it again.
     fn go_back(places: &[(usize, String)]) -> String {
@@ -372,9 +382,12 @@ impl Gen<'_> {
     fn signature(&self, i: usize) -> String {
         let inst = &self.c.insts[i];
         let mut params = vec![];
-        if let Code::Init = inst.code {
-            let t = inst.thing.unwrap();
-            return format!("static inline struct Thing{t} *fn{i}(void)");
+        if let (Code::Init, Some(t)) = (&inst.code, inst.thing) {
+            return if self.alone.small[t] { format!("static inline void fn{i}(struct Thing{t} *self)") } else { format!("static inline struct Thing{t} *fn{i}(void)") };
+        }
+        let gives = self.alone.gives(i);
+        if gives {
+            params.push(format!("{}out", ctype(&self.c.ty(inst.ret.as_ref().unwrap()))));
         }
         if let Some(t) = inst.thing {
             params.push(format!("struct Thing{t} *self"));
@@ -382,7 +395,7 @@ impl Gen<'_> {
         for (k, a) in inst.args.iter().enumerate() {
             params.push(format!("{}p{k}", ctype(&self.c.ty(a))));
         }
-        let ret = inst.ret.as_ref().map_or("void ".to_string(), |t| ctype(&self.c.ty(t)));
+        let ret = inst.ret.as_ref().filter(|_| !gives).map_or("void ".to_string(), |t| ctype(&self.c.ty(t)));
         format!("static {ret}fn{i}({})", if params.is_empty() { "void".into() } else { params.join(", ") })
     }
 
@@ -455,15 +468,20 @@ impl Gen<'_> {
             sig = sig.replacen("static ", "INLINE ", 1).replacen(&format!("fn{i}("), &format!("fn{i}_{copy}("), 1);
         }
         self.line(&format!("\n{sig} {{"));
+        self.stack_size = 0;
         if self.web {
             self.line("@function");
-            if inst.thing.is_some() && matches!(inst.code, Code::Func(_)) {
+            if inst.thing.is_some_and(|t| matches!(inst.code, Code::Func(_)) || self.alone.small[t]) {
                 self.line("@def self");
+            }
+            if self.alone.gives(i) {
+                self.line("@def out");
             }
             if self.can_wait {
                 self.line("@frame");
             }
         }
+        let top = self.out.len();
         if let Code::Init = inst.code {
             let t = inst.thing.unwrap();
             let info = &c.things[t];
@@ -474,14 +492,17 @@ impl Gen<'_> {
                 let v = self.coerced(e, &ty);
                 vals.push(v);
             }
-            let atomic = !info.fields.iter().any(|f| is_ptr(&c.ty(&f.1)));
-            self.line(&format!("struct Thing{t} *self = gc_alloc(sizeof *self, {});", atomic as u8));
+            let small = self.alone.small[t]; // then the caller has made it
+            if !small {
+                let make = self.new_thing(t);
+                self.line(&format!("struct Thing{t} *self = {make};"));
+            }
             for (v, (n, ..)) in vals.iter().zip(&info.ast.fields) {
                 self.line(&format!("self->f_{n} = {v};"));
             }
             self.leave_frame();
-            self.line("return self;\n}");
-            return;
+            self.line(if small { "}" } else { "return self;\n}" });
+            return self.open_stack(top);
         }
         let prog = c.program();
         walk(
@@ -503,6 +524,7 @@ impl Gen<'_> {
             if self.can_wait {
                 self.framed.insert(k);
             }
+            let init = if let (Ty::Thing(t), true) = (&ty, self.alone.is_var(i, VarRef::Local(k))) { self.on_stack(*t) } else { init };
             let (new, name) = self.var(&format!("{}{}", ctype(&ty), self.keep()), &format!("v{k}"));
             self.line(&format!("{new}{name} = {init};"));
             self.def(&name, &ty);
@@ -530,6 +552,34 @@ impl Gen<'_> {
             Code::Init => {}
         }
         self.line("}");
+        self.open_stack(top);
+    }
+    /// Writes the variables of `on_stack` at the top of their function.
+    fn open_stack(&mut self, top: usize) {
+        let all = std::mem::take(&mut self.stack);
+        self.out.insert_str(top, &all);
+    }
+    /// A place on the stack for a thing: a pointer to a new C variable.
+    fn on_stack(&mut self, t: usize) -> String {
+        let n = self.new_tmp();
+        let _ = writeln!(self.stack, "struct Thing{t} u{n};");
+        let size = self.c.things[t].fields.len();
+        self.stack_size += size;
+        self.tmp += size; // see `function`
+        format!("(&u{n})")
+    }
+    /// A place for the new thing that `e` gives.
+    fn room(&mut self, t: usize, e: &Expr) -> String {
+        // no program needs so many in one function, and the stack isn't endless
+        if self.alone.is_short(self.inst, e.id) && self.stack_size < 1000 {
+            return self.on_stack(t);
+        }
+        let make = self.new_thing(t);
+        self.hold(&Ty::Thing(t), &make)
+    }
+    fn new_thing(&self, t: usize) -> String {
+        let atomic = !self.c.things[t].fields.iter().any(|f| is_ptr(&self.c.ty(&f.1)));
+        format!("gc_alloc(sizeof(struct Thing{t}), {})", atomic as u8)
     }
 
     // -------------------------------------------------------------- constants
@@ -572,7 +622,11 @@ impl Gen<'_> {
                 let _ =
                     writeln!(self.desc_defs, "static const Type *const D{n}t[] = {{{}}};", [types, vec!["0".into()]].concat().join(", "));
                 let _ = writeln!(self.desc_defs, "static const uint32_t D{n}o[] = {{{}}};", [offs, vec!["0".into()]].concat().join(", "));
-                let _ = writeln!(self.desc_defs, "static void *D{n}f(void) {{ {} }}", if self.web { web::FRESH } else { "return fnN();" }.replace('N', &info.init.unwrap().to_string()));
+                let _ = writeln!(self.desc_defs, "static void *D{n}f(void) {{ {} }}", {
+                    let init = info.init.unwrap();
+                    let make = if self.alone.small[*i] { format!("void *p = {}; fn{init}(p);", self.new_thing(*i)) } else { format!("void *p = fn{init}();") };
+                    if self.web { web::FRESH } else { "MAKE return p;" }.replace("MAKE", &make)
+                });
                 format!(
                     ".kind = K_THING, .name = \"{}\", .fields = {}, .names = D{n}n, .types = D{n}t, .offsets = D{n}o, .fresh = D{n}f",
                     info.ast.name.rsplit('.').next().unwrap(),
@@ -721,6 +775,13 @@ impl Gen<'_> {
         self.line(&format!("{c}*{n} = {p};"));
         Target::Place(format!("*{n}"), ty)
     }
+    /// `x` is what `t` is in the program.
+    fn assign(&mut self, x: &Expr, t: &Target, v: &str, line: u32) {
+        match t {
+            Target::Place(p, _) if self.alone.in_place(self.inst, x) => self.line(&format!("*{p} = *{v};")),
+            _ => self.store(t, v, line),
+        }
+    }
     fn store(&mut self, t: &Target, v: &str, line: u32) {
         let s = match t {
             Target::Place(p, _) if self.tries && self.near.keys().any(|i| *p == format!("s{i}")) => format!("G.v{} = {p} = {v};", &p[1..]),
@@ -818,7 +879,7 @@ impl Gen<'_> {
                 let t = self.target(&l[0]);
                 self.own_target(line);
                 let v = self.convert(&v, &vt, &Self::target_type(&t), line);
-                self.store(&t, &v, line);
+                self.assign(&l[0], &t, &v, line);
                 self.set_range(l[0].id, self.range(&r[0]));
             }
             Do::Assign(l, r) => {
@@ -827,7 +888,7 @@ impl Gen<'_> {
                     let t = self.target(x);
                     self.own_target(line);
                     let v = self.convert(&v, &vt, &Self::target_type(&t), line);
-                    self.store(&t, &v, line);
+                    self.assign(x, &t, &v, line);
                     self.set_range(x.id, self.range(e));
                 }
             }
@@ -946,7 +1007,11 @@ impl Gen<'_> {
                 self.leave_try(true);
                 self.put_back();
                 self.leave_frame();
-                self.line(&format!("return {v};"));
+                if self.alone.gives(self.inst) {
+                    self.line(&format!("*out = *{v};\nreturn;"));
+                } else {
+                    self.line(&format!("return {v};"));
+                }
                 self.dead = true;
             }
             Do::Break | Do::Continue => {
@@ -2100,10 +2165,12 @@ impl Gen<'_> {
         let (jumps, was) = (std::mem::replace(&mut self.jumps, false), std::mem::replace(&mut self.in_parallel, true));
         let framed = std::mem::take(&mut self.framed);
         let can_wait = std::mem::take(&mut self.can_wait);
+        let stack = std::mem::take(&mut self.stack);
         self.line(&format!("static void turns{n}(Job *job, int64_t from, int64_t to, void *mine, int64_t *at) {{"));
         if self.web {
             self.line("@function\n@def mine");
         }
+        let top = self.out.len();
         for (ty, name, _) in &seen {
             self.line(&format!("{ty}{name} = ((struct Seen{n} *)job->seen)->{name};"));
             if self.web && ty.ends_with('*') {
@@ -2130,6 +2197,8 @@ impl Gen<'_> {
         }
         self.close_loop();
         self.line("}");
+        self.open_stack(top);
+        self.stack = stack;
         let body = std::mem::replace(&mut self.out, outside);
         self.framed = framed;
         self.can_wait = can_wait;
@@ -2282,6 +2351,12 @@ impl Gen<'_> {
         if included[f.at.file as usize] && !included[e.at.file as usize] {
             self.line(&format!("at_line = {};", e.at.code())); // where to show the errors
         }
+        if self.alone.gives(i) {
+            let Ty::Thing(t) = self.c.ty(inst.ret.as_ref().unwrap()) else { unreachable!() };
+            args.insert(0, self.room(t, e));
+            self.line(&format!("fn{i}{copy}({});", args.join(", ")));
+            return Some(args.swap_remove(0));
+        }
         let s = format!("fn{i}{copy}({})", args.join(", "));
         self.call_c(self.can_wait(i), &s, inst.ret.as_ref().map(|t| self.c.ty(t)))
     }
@@ -2320,9 +2395,16 @@ impl Gen<'_> {
                     let v = self.coerced(x, &self.c.ty(&info.fields[k].1));
                     sets.push((k, v));
                 }
-                let r = self.call_c(self.can_wait(i), &format!("fn{i}()"), Some(Ty::Thing(t))).unwrap();
+                let r = if self.alone.small[t] {
+                    let r = self.room(t, e);
+                    self.call_c(self.can_wait(i), &format!("fn{i}({r})"), None);
+                    r
+                } else {
+                    self.call_c(self.can_wait(i), &format!("fn{i}()"), Some(Ty::Thing(t))).unwrap()
+                };
                 for (k, v) in sets {
-                    self.line(&format!("{r}->f_{} = {v};", names[k].0));
+                    let over = if self.alone.can_copy(self.inst, t, k) { "*" } else { "" };
+                    self.line(&format!("{over}{r}->f_{} = {over}{v};", names[k].0));
                 }
                 return Some(r);
             }

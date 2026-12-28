@@ -1,0 +1,16 @@
+# Each number is a note. Change them to make your song!
+import game
+
+notes = [262, 294, 330, 262, 330, 349, 392, 349, 392]
+colors = ["red", "orange", "yellow", "red", "yellow", "green", "blue", "green", "blue"]
+now = 0
+game.open("Little song", 640, 300)
+
+while game.running()
+    game.clear("black")
+    for i, note in notes
+        size = 38 if i == now else 20
+        game.circle(60 + i * 65, 400 - note * 0.7, size, colors[i])
+    game.beep(notes[now], 0.3)
+    wait(0.4)
+    now = (now + 1) % len(notes)

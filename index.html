@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title data-t="text">Try Colibri</title>
+<meta name="description" content="Colibri, an easy language for servers, tools and apps, that become one small fast file. Try it here, without installing anything.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="header.css">
+<script src="language.js"></script>
+<style>
+html,body{height:100%}
+body{display:flex;flex-direction:column}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1px;background:var(--edge)}
+section{display:flex;flex-direction:column;min-height:0;background:var(--back);overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;height:46px;flex:none;padding-left:16px;background:var(--card);border-bottom:1px solid var(--edge)}
+.bar h2{margin:0 auto 0 0;font-size:15px;font-weight:650}
+.bar button,.bar select,#ask button{white-space:nowrap;height:32px;padding:0 14px;border:0;background:var(--hit);cursor:pointer}
+.bar select{padding:0 8px;max-width:180px;min-width:0}
+.bar button:hover,.bar select:hover{background:var(--line)}
+.bar #run{height:32px;margin-right:7px;background:var(--brand);color:var(--on);font-weight:700;min-width:84px}
+.bar :focus-visible{outline-offset:2px}
+.edit{position:relative;flex:1;min-height:0;overflow:auto}
+.edit>div{position:relative;min-height:100%;width:max-content;min-width:100%}
+pre,textarea,#ask input{font:15px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;tab-size:4}
+.edit pre,textarea{margin:0;padding:14px 16px 60px;border:0;white-space:pre}
+.edit pre{pointer-events:none;color:var(--ink)}
+textarea{position:absolute;inset:0;width:100%;height:100%;resize:none;overflow:hidden;background:none;color:transparent;caret-color:var(--ink);outline:none}
+textarea::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
+.k{color:var(--key)}.s{color:var(--str)}.n{color:var(--num)}.f{color:var(--fn)}.c{color:var(--com)}
+#out{line-height:1.28;flex:1;min-height:0;overflow:auto;margin:0;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+#out .bad{color:var(--red)}#out .me{color:var(--brand)}#out .note{color:var(--soft)}
+#stage{display:flex;justify-content:center;background:var(--deep);border-bottom:1px solid var(--edge)}
+#screen{display:block;outline:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#typist{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px}
+#keys button{position:fixed;z-index:1;min-width:58px;height:58px;padding:0 12px;border:1px solid var(--line);background:var(--card);font-size:20px;opacity:.85;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#keys button.down{background:var(--hit)}
+#ask{display:flex;gap:1px;padding:7px;background:var(--card);border-top:1px solid var(--edge)}
+#ask input{flex:1;min-width:0;height:32px;padding:0 10px;border:0;background:var(--deep)}
+@media (max-width:800px){
+  body{height:auto;min-height:100%}
+  main{grid-template-columns:minmax(0,1fr)}
+  .edit{height:52vh;flex:none}#out{min-height:32vh}
+  #name{position:absolute;opacity:0;pointer-events:none}
+  .bar{padding-left:7px}.bar select{flex:1;min-width:0;max-width:none}
+}
+@media (prefers-reduced-motion:reduce){#run:active{transform:none}}
+</style>
+<header>
+  <img src="icon.svg" alt="">
+  <h1 data-t="text">Try Colibri</h1>
+  <nav><a href="blocks/">Blockibri</a><a data-t="text" href="games.html">Games</a><a data-t="text" href="packages/">Packages</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri#start">Get it for your computer</a></nav>
+  <select id="language" data-t="aria-label" aria-label="Language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
+  <button id="look-of-page" type="button" data-t="title aria-label" title="Light or dark" aria-label="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>
+</header>
+<main>
+  <section data-t="aria-label" aria-label="Program">
+    <div class="bar">
+      <h2 id="name" data-t="text">Program</h2>
+      <select id="pick" data-t="aria-label" aria-label="Examples"></select>
+      <button id="share" data-t="text">Copy link</button>
+      <button id="run" data-t="text title" title="Ctrl + Enter">Run</button>
+    </div>
+    <div class="edit"><div><pre id="look" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-labelledby="name"></textarea></div></div>
+  </section>
+  <section data-t="aria-label" aria-label="Result">
+    <div class="bar"><h2 data-t="text">Result</h2><span id="state" role="status" style="color:var(--soft);padding-right:12px"></span></div>
+    <div id="stage" hidden><canvas id="screen" tabindex="0"></canvas></div>
+    <pre id="out" tabindex="0" data-t="aria-label" aria-label="What the program shows"></pre>
+    <form id="ask" hidden><input id="answer" data-t="aria-label placeholder" aria-label="Your answer" placeholder="Your answer" autocomplete="off"><button data-t="text">Answer</button></form>
+  </section>
+</main>
+<input id="typist" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" tabindex="-1" aria-hidden="true" hidden>
+<div id="keys" hidden></div>
+<script src="window.js"></script>
+<script>
+const EXAMPLES = {
+  "First steps": `name = "Ada"
+print("Hello {name}, 2 + 2 = {2 + 2}")
+
+for i in 1 to 3
+    print("number {i}")
+
+fruits = ["kiwi", "apple", "banana"]
+fruits.sort()
+print(fruits, "the first one is", fruits[0])
+
+func double(x)                 # works with numbers, texts, lists...
+    return x * 2
+print(double(21), double("ha"))
+print([double(i) for i in 1 to 5 if i != 3])
+
+try
+    print(100 / number("zero"))
+catch error                    # nothing crashes
+    print("Oops: {error}")
+`,
+  "Guess the number": `secret = random(1, 100)
+print("I am thinking of a number from 1 to 100.")
+tries = 0
+repeat
+    t = ask("Your guess? ")
+    if not is_number(t)
+        print("A number, please.")
+        continue
+    tries += 1
+    if number(t) < secret
+        print("Higher!")
+    elif number(t) > secret
+        print("Lower!")
+    else
+        print("Yes! In {tries} tries.")
+        break
+`,
+  "Things": `thing Player
+    name = "Bob"
+    life = 100
+    bag = []
+
+    func hit(damage)
+        life = max(life - damage, 0)
+    func take(item)
+        bag.add(item)
+        print("{name} takes the {item}")
+
+zoe = Player("Zoe")
+max_ = Player("Max", life = 50)
+zoe.take("sword")
+max_.hit(random(10, 60))
+for p in [zoe, max_]
+    state = "ok" if p.life > 30 else "in danger"
+    print("{p.name}: {p.life} HP, {state}")
+print(zoe)
+`,
+  "Tables and charts": `import table
+import chart
+import stats
+
+points = {"Zoe": 120, "Max": 75, "Li": 98}
+rows = [[name, "{p}"] for name, p in points]
+table.show(rows, "name, points")
+
+print()
+chart.bars(points, 24)
+print()
+print("mean:", round(stats.mean(points.values()), 1))
+print(chart.line([round(sin(i / 4) * 10) for i in 0 to 50]))
+`,
+  "A small game": `import game
+
+game.open("Catch the lemons", 400, 420)
+x = 200                        # the basket
+lemons = [[random(20, 380), i * -120] for i in 1 to 4]
+score = 0
+missed = 0
+while game.running()
+    if game.key("left")
+        x = max(x - 6, 40)
+    if game.key("right")
+        x = min(x + 6, 360)
+    game.clear("#0e2a38")
+    for lemon in lemons
+        lemon[1] += 2 + score // 5
+        caught = lemon[1] > 370 and abs(lemon[0] - x) < 48
+        if caught
+            score += 1
+            game.beep(500 + score * 10)
+        else if lemon[1] > 420
+            missed += 1
+        if caught or lemon[1] > 420
+            lemon[0] = random(20, 380)
+            lemon[1] = -20
+        game.circle(lemon[0], lemon[1], 11, "yellow")
+    game.rect(x - 40, 380, 80, 22, "orange", 8)
+    game.text("{score}", 20, 12, size = 34)
+    game.text("missed: {missed} / 10", 210, 20, "gray", 18)
+    if missed >= 10
+        break
+print("You caught {score} lemons!")
+`,
+  "Prime numbers": `# all the prime numbers up to a million
+size = 1000000
+prime = [true] * (size + 1)
+start = time()
+i = 2
+while i * i <= size
+    if prime[i]
+        for k in i * i to size step i
+            prime[k] = false
+    i += 1
+found = [n for n in 2 to size if prime[n]]
+print("{len(found)} primes, the last one is {found[-1]}")
+print("in {round(time() - start, 2)} seconds here. The real Colibri is about 100 times faster!")
+`,
+  "The weather": `import web
+import json
+
+city = ask("Which city? ")
+found = json.read(web.get("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + web.encode(city)))
+if not found.has("results.0")
+    print("I don't know {city}.")
+    quit()
+place = found.get("results.0")
+where = "latitude={place.number("latitude")}&longitude={place.number("longitude")}"
+now = json.read(web.get("https://api.open-meteo.com/v1/forecast?current=temperature_2m&{where}"))
+print("{place.text("name")}, {place.text("country")}: {now.number("current.temperature_2m")} °C")
+`,
+};
+const $ = id => document.getElementById(id), code = $("code"), out = $("out");
+
+/** The lines of an example that have a translation. */
+const example = k => EXAMPLES[k].split("\n").map(l => l.replace(/\S.*/, t)).join("\n");
+async function speak(name) {
+  const before = shown && code.value === example(shown);
+  await translate(name);
+  $("language").value = language;
+  $("pick").innerHTML = `<option value="" disabled selected>${t("Examples")}</option>` + Object.keys(EXAMPLES).map(k => `<option value="${k}">${t(k)}</option>`).join("");
+  if (before) put(example(shown));
+}
+$("language").onchange = e => {
+  if (busy) run();
+  out.textContent = $("state").textContent = "";
+  try { localStorage.setItem("language", e.target.value); } catch {}
+  speak(e.target.value);
+};
+
+const KEYS = new Set("if else elif while repeat for in func thing return break continue and or not true false global self try catch to step import use as parallel match pass".split(" "));
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function paint(t) {
+  return t.replace(/("(?:\\[^]|\{[^}\n]*\}|[^"\\\n])*"?)|(#.*)|(\b\d[\d.]*)|([\p{L}_][\p{L}\p{N}_]*)(?=(\s*\()?)|([&<])/gu, (m, s, c, n, w, call, x) =>
+    s ? `<span class=s>${esc(s)}</span>` : c ? `<span class=c>${esc(c)}</span>` : n ? `<span class=n>${n}</span>`
+    : w ? (KEYS.has(w) ? `<span class=k>${w}</span>` : call ? `<span class=f>${w}</span>` : w) : esc(x));
+}
+const look = () => { $("look").innerHTML = paint(code.value) + "\n"; };
+code.addEventListener("input", look);
+code.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); return run(); }
+  const { value: v, selectionStart: a, selectionEnd: b } = code, from = v.lastIndexOf("\n", a - 1) + 1;
+  const put = t => { e.preventDefault(); document.execCommand("insertText", false, t); };
+  if (e.key === "Tab" && !e.shiftKey && !e.altKey && a === b) put("    ");
+  else if (e.key === "Tab" && e.shiftKey && a === b && v.slice(from).startsWith("    ")) { e.preventDefault(); code.setSelectionRange(from, from + 4); document.execCommand("delete"); code.setSelectionRange(Math.max(from, a - 4), Math.max(from, a - 4)); }
+  else if (e.key === "Enter") {
+    const line = v.slice(from, a), more = /^\s*((if|else|elif|while|repeat|for|func|thing|try|catch)\b|match\s+["'\w])/.test(line) ? "    " : "";
+    put("\n" + line.match(/^ */)[0] + more);
+  } else if (e.key === "Backspace" && a === b && a > from && /^( {4})+$/.test(v.slice(from, a))) { e.preventDefault(); code.setSelectionRange(a - 4, a); document.execCommand("delete"); }
+  else if (e.key === "Escape") $("run").focus(); // so that Tab can also leave the program
+});
+
+let worker, room = 0, busy = false, answers = [], seed, seen, skip;
+function say(kind, t) {
+  if (!t) return;
+  const low = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+  if (kind) { const s = document.createElement("span"); s.className = kind; s.textContent = t; out.append(s); } else out.append(t);
+  room += t.length;
+  while (room > 60000 && out.childNodes.length > 1) { room -= out.firstChild.textContent.length; out.firstChild.remove(); } // only the end of a very long result
+  if (low) out.scrollTop = out.scrollHeight;
+}
+function show(t) { // the program starts again after each answer: what was already shown is skipped
+  const n = Math.min(skip, t.length);
+  skip -= n;
+  t = t.slice(n);
+  const bad = t.indexOf("\x01");
+  if (bad < 0) { seen += t.length; say("", t); } else { say("", t.slice(0, bad)); say("bad", t.slice(bad + 1)); }
+}
+function state(on, now) { busy = on; $("run").textContent = on ? t("Stop") : t("Run"); $("state").textContent = now; }
+function make() {
+  worker = new Worker("worker.js");
+  worker.onmessage = e => {
+    if (e.data.out !== undefined) return show(e.data.out);
+    if (e.data.state === undefined) return inWindow(e.data);
+    if (e.data.state === 2) { $("ask").hidden = false; $("answer").value = ""; $("answer").focus(); state(true, t("waiting for you")); return; }
+    if (e.data.problem) say("bad", t("Error: {message}").replace("{message}", t(e.data.problem)) + "\n");
+    win.stop();
+    if (!out.textContent && $("stage").hidden) say("note", t("The program is finished. It showed nothing: use print(...)"));
+    state(false, e.data.state ? t("stopped by an error") : t("finished"));
+  };
+  worker.onerror = () => { say("bad", t("This browser can't run Colibri.")); state(false, ""); };
+}
+function go() { skip = seen; state(true, t("running")); worker.postMessage({ code: code.value, answers, seed, language, dots: Math.min(devicePixelRatio || 1, 2) }); }
+
+// ---- the window of the program
+let last = {};
+const win = makeWindow({
+  screen: $("screen"), typist: $("typist"), keys: $("keys"),
+  room: () => [out.clientWidth, Math.max(out.parentNode.clientHeight - 54 - 70, 200)], // the bar above, some text below
+  mine: () => [$("screen"), $("typist")].includes(document.activeElement),
+  call: new Proxy({}, { get: (_, call) => (...args) => worker.postMessage({ call, args }) }),
+  state: () => last,
+  wake() {}, // what happens wakes the worker
+});
+function inWindow(m) {
+  if (m.open) { $("stage").hidden = false; win.open(...m.open); $("stage").scrollIntoView({ block: "nearest" }); }
+  if (m.show) win.show(...m.show);
+  if (m.after) { last = m.after; win.after(); }
+  if (m.hear) win.sound(), win.hear(m.hear);
+  if (m.copy !== undefined) win.copy(m.copy);
+  if (m.full !== undefined) win.full(m.full);
+  if (m.close) $("stage").hidden = true;
+}
+function run() {
+  if (busy) { worker.terminate(); win.stop(); make(); $("ask").hidden = true; say("note", "\n" + t("Stopped.")); return state(false, t("stopped")); }
+  out.textContent = ""; $("stage").hidden = true; room = 0; answers = []; seen = 0; seed = Math.random();
+  $("ask").hidden = true;
+  go();
+}
+$("run").onclick = run;
+$("ask").onsubmit = e => {
+  e.preventDefault();
+  const a = $("answer").value.replace(/\0/g, "");
+  say("me", a + "\n");
+  answers.push(a);
+  $("ask").hidden = true;
+  go();
+};
+const put = t => { code.value = t; look(); };
+let shown = ""; // the example in the page
+$("pick").onchange = e => { if (busy) run(); put(example(shown = e.target.value)); out.textContent = ""; $("state").textContent = ""; history.replaceState(null, "", location.pathname); };
+$("share").onclick = async () => {
+  history.replaceState(null, "", "#" + encodeURIComponent(code.value));
+  try { await navigator.clipboard.writeText(location.href); $("share").textContent = t("Copied"); } catch { $("share").textContent = t("It's in the address bar"); }
+  setTimeout(() => { $("share").textContent = t("Copy link"); }, 1800);
+};
+let given = "";
+try { given = decodeURIComponent(location.hash.slice(1)); } catch {}
+onhashchange = () => { if (location.hash) location.reload(); }; // a link opened over this page
+if (given) put(given); else put(example(shown = "First steps"));
+make();
+speak(wanted());
+</script>

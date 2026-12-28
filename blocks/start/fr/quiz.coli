@@ -1,0 +1,20 @@
+# Écris tes propres questions, puis pose-les à tes amis
+questions = [
+    "Quelle est la plus grande planète ?",
+    "Combien de pattes a une araignée ?",
+    "Que fabriquent les abeilles ?",
+]
+réponses = ["jupiter", "8", "du miel"]
+score = 0
+
+for i, question in questions
+    réponse = ask(question + " ").lower()
+    if réponse == réponses[i]
+        print("Oui !")
+        score += 1
+    else
+        print("Non, c'était {réponses[i]}.")
+
+print("Ton score : {score} sur {len(questions)}")
+if score == len(questions)
+    print("Bravo !")

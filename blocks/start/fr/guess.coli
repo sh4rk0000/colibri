@@ -1,0 +1,17 @@
+# Pour que ce soit plus dur, change le 20
+secret = random(1, 20)
+print("Je pense à un nombre de 1 à 20.")
+essais = 0
+trouvé = false
+
+while not trouvé
+    nombre = number(ask("Ton nombre ? "))
+    essais += 1
+    if nombre < secret
+        print("C'est plus !")
+    else if nombre > secret
+        print("C'est moins !")
+    else
+        trouvé = true
+
+print("Oui ! Tu as trouvé en {essais} essais.")

@@ -1,0 +1,23 @@
+/* The colors and the top of all the pages: those of Blockibri (blocks/style.css). Dark, or light when the
+   button of the header asked for it: see language.js. */
+:root{color-scheme:dark;--back:#1a1a1a;--card:#242424;--deep:#161616;--edge:#0b0b0b;--ink:#ededed;--soft:#a9a9a9;--line:#3d3d3d;--brand:#fff;--on:#111;--hit:#333;--red:#ff7a7a;--now:#ffd60a;--warn:#2f2a12;--warn-line:#7a6a1c;--key:#ff86c2;--str:#8be07b;--num:#7dbbff;--fn:#cfa3ff;--com:#979797}
+:root[data-look=light]{color-scheme:light;--back:#f7f7f7;--card:#e6e6e6;--deep:#fff;--edge:#b4b4b4;--ink:#141414;--soft:#545454;--line:#b4b4b4;--brand:#141414;--on:#fff;--hit:#d2d2d2;--red:#b3202c;--now:#141414;--warn:#fff3c4;--warn-line:#c9a227;--key:#b01568;--str:#1c6b2b;--num:#1450c4;--fn:#7a2fd0;--com:#666}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--back);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--ink);text-underline-offset:3px;text-decoration-color:var(--soft)}a:hover{text-decoration-color:currentColor}
+button,select,input{font:inherit;color:inherit;border-radius:0}
+:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+header{display:flex;flex-wrap:wrap;align-items:stretch;min-height:46px;background:var(--card);border-bottom:1px solid var(--edge)}
+header img{display:block;width:30px;height:30px;margin:8px 0 8px 12px}
+h1{margin:0;font-size:15px;font-weight:650;align-self:center;padding:0 12px 0 9px}
+nav{margin-left:auto;display:flex;white-space:nowrap}
+nav a{display:flex;align-items:center;padding:0 12px;color:var(--soft);text-decoration:none}
+nav a:hover,header select:hover,#look-of-page:hover{background:var(--hit);color:var(--ink)}
+header select,#look-of-page{flex:none;border:0;padding:0 8px;background:none;cursor:pointer}header option{background:var(--card)}
+#look-of-page{width:42px;display:grid;place-items:center}#look-of-page svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+@media (max-width:900px){ /* the links go under the title */
+  h1{flex:1;min-width:0;line-height:1.2}
+  nav{order:1;width:100%;margin:0;min-height:40px;overflow-x:auto;scrollbar-width:none;border-top:1px solid var(--edge)}
+  header select{font-size:16px;max-width:112px}
+}

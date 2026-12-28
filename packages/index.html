@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<!-- What strangers wrote is shown here. Only our own files run, no picture or link of theirs loads, and
+     only GitHub is asked. In this page nothing is ever put as HTML: see `el` in packages.js. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title data-t="text">Colibri packages</title>
+<meta name="description" content="Ready-made pieces for your Colibri programs: the official ones, and those of everybody.">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../header.css">
+<link rel="stylesheet" href="packages.css">
+<script src="../language.js"></script>
+<header>
+  <a href="#" data-t="aria-label" aria-label="All the packages"><img src="../icon.svg" alt=""></a>
+  <h1 data-t="text">Colibri packages</h1>
+  <nav><a data-t="text" href="../">Try Colibri</a><a href="../blocks/">Blockibri</a><a data-t="text" href="../games.html">Games</a><a data-t="text href" href="https://github.com/sh4rk0000/colibri/blob/main/GUIDE.md">Guide</a></nav>
+  <select id="language" data-t="aria-label" aria-label="Language"><option value="en" lang="en">English</option><option value="fr" lang="fr">Français</option></select>
+  <button id="look-of-page" type="button" data-t="title aria-label" title="Light or dark" aria-label="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>
+</header>
+<main id="list">
+  <p class="lead" data-t="text">Something ready-made to import in your programs. Copy the command into your terminal, in the folder of your program.</p>
+  <input id="search" type="search" maxlength="80" autocomplete="off" spellcheck="false" data-t="placeholder aria-label" placeholder="Search: games, dates, tables..." aria-label="Search a package">
+  <section id="ours" aria-labelledby="ours-title">
+    <h2 id="ours-title" data-t="text">Official</h2>
+    <ul id="official"></ul>
+  </section>
+  <section aria-labelledby="theirs-title">
+    <h2 id="theirs-title" data-t="text">Made by everybody</h2>
+    <p class="soft" data-t="text">Anybody can publish a package, and nobody checks them. A package can do all that your programs can, like read and delete your files: look at it first.</p>
+    <p id="state" role="status"></p>
+    <ul id="others"></ul>
+  </section>
+  <section id="yours" aria-labelledby="yours-title">
+    <h2 id="yours-title" data-t="text">Yours here</h2>
+    <p data-t="text">Put hello.coli in a public GitHub project named hello, and give the project this topic (the wheel next to About):</p>
+    <p><code>colibri-package</code></p>
+    <p class="soft" data-t="text">It appears here by itself a little later. There is no account to make, and nobody to ask.</p>
+  </section>
+</main>
+<main id="one" tabindex="-1" hidden></main>
+<noscript><p>This page needs JavaScript. The official packages are also on GitHub: github.com/sh4rk0000/colibri/tree/main/packages</p></noscript>
+<script src="read.js"></script>
+<script src="packages.js"></script>

@@ -27,3 +27,15 @@ jobs:
       - run: bash .github/show.sh python3 tests/install.py
       - run: bash .github/show.sh python3 tests/cross.py build
       - run: bash .github/show.sh python3 tests/cross.py run
+
+  # the download, made exactly like in release.yml: there, Zig is in toolchain/zig and not in the PATH
+  pack:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash .github/show.sh bash .github/zig.sh aarch64-macos
+      - run: bash .github/show.sh rustup target add aarch64-apple-darwin
+      - run: bash .github/show.sh cargo test --release --no-fail-fast --target aarch64-apple-darwin
+      - run: bash .github/show.sh cargo build --release --target aarch64-apple-darwin
+      - run: bash .github/show.sh bash .github/pack.sh mac aarch64-apple-darwin

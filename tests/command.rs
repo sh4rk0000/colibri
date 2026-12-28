@@ -92,6 +92,7 @@ fn apple_tools_that_do_not_start() {
     let ours = std::env::var_os("COLIBRI_ZIG").and_then(|z| Some(std::path::PathBuf::from(z).parent()?.to_path_buf()));
     let mut path: Vec<_> = std::env::split_paths(&std::env::var_os("PATH").unwrap()).collect();
     path.extend(ours);
+    path.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("toolchain/zig")); // where .github/zig.sh puts it
     if !path.iter().any(|d| d.join("zig").is_file()) {
         assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "GitHub has Zig");
         return;
